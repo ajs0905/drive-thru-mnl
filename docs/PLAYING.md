@@ -70,4 +70,5 @@ Added to the address, for development and bug reports:
 | `?cam=x,y,z,tx,ty,tz` | Put the camera at a spot looking at another (three.js coordinates); include it with bug screenshots |
 | `?render=always` | Draw every frame, even when nothing changes |
 | `?drive=patrol-sedan` | Drive a Kamote Mode cop car instead of the Sedan: `patrol-sedan`, `tuner`, `light-suv`, `suv` or `interceptor` |
+| `?chase` | Start a Kamote Mode chase a moment after driving starts (as KAMOTE in the modes menu does): a patrol car comes after you from behind |
 | `?cops` | Park the five cop cars in a row behind the start, light bars on; drive about 60 m away to see them switch to their lighter far models |

@@ -129,3 +129,52 @@ describe("Kamote Mode's violation watch", () => {
     expect(game.toasts).toEqual([]);
   });
 });
+
+describe("Kamote Mode's chase", () => {
+  const ready = () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    return game;
+  };
+  const near = (seen: boolean, distance: number, speed = 0): CarState => ({ ...car([0, 0], 0, speed), cop: { seen, distance } });
+
+  it('starts from KAMOTE, not during a run, and locks out runs and teleports while on', () => {
+    const game = ready();
+    const id = game.runs[0].id;
+    expect(game.startChase()).toBe(true);
+    expect(game.chasing).toBe(true);
+    expect(game.startChase()).toBe(false);
+    game.teleportStart(id);
+    game.driveThere(id);
+    expect(game.run).toBeNull();
+    game.endChase();
+    game.teleportStart(id);
+    expect(game.run).not.toBeNull();
+    expect(game.startChase()).toBe(false);
+  });
+
+  it('waits for its cop, then busts a player stopped beside it, which stops the game for the result', () => {
+    const game = ready();
+    game.startChase();
+    for (let t = 0; t < 10; t += 0.1) game.tick(car([0, 0], 0), 0.1); // no cop on the road yet
+    expect(game.chase?.time).toBe(0);
+    for (let t = 0; t < 7; t += 0.1) game.tick(near(true, 6), 0.1);
+    expect(game.chase?.phase).toBe('busted');
+    expect(game.chasing).toBe(false);
+    expect(game.blocking).toBe(true);
+    game.endChase();
+    expect(game.chase).toBeNull();
+    expect(game.blocking).toBe(false);
+  });
+
+  it('lets the player get away out of sight, and counts a fresh cop for each chase', () => {
+    const game = ready();
+    game.startChase();
+    const first = game.chaseId;
+    for (let t = 0; t < 13; t += 0.1) game.tick(near(false, 200, 20), 0.1);
+    expect(game.chase?.phase).toBe('escaped');
+    game.endChase();
+    game.startChase();
+    expect(game.chaseId).toBe(first + 1);
+  });
+});

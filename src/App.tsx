@@ -43,7 +43,7 @@ import { loadReduceFlashing, loadShowStats, saveReduceFlashing, saveShowStats } 
 import { useSideways } from './ui/sideways';
 import { TouchControls } from './ui/TouchControls';
 import { ModesMenu } from './ui/ModesMenu';
-import { RunIntro, RunResult } from './ui/RunPanels';
+import { ChaseResult, RunIntro, RunResult } from './ui/RunPanels';
 import { Welcome } from './ui/Welcome';
 import './ui/ui.css';
 
@@ -62,6 +62,8 @@ const DEBUG = MAP_VIEW || PARAMS.has('debug');
 /** For testing Kamote Mode's cars: `?drive=tuner` (or another cop id) drives that cop, `?cops` parks all five behind the start. */
 const DRIVE_CAR = PARAMS.get('drive');
 const COP_LINEUP = PARAMS.has('cops');
+/** For testing Kamote Mode's chase: `?chase` starts one a moment after driving starts (as KAMOTE in the modes menu does). */
+const AUTO_CHASE = PARAMS.has('chase');
 /** Seconds of driving physics before the first welcome card opens: the car has landed and the camera has settled. */
 const WELCOME_AFTER = 0.9;
 
@@ -298,6 +300,8 @@ export default function App() {
   // Kamote Mode's violations show as toasts with ?debug, until there are cops to see them.
   const [game] = useState(() => Object.assign(new GameSession(), { watchViolations: DEBUG }));
   const runPhase = useSyncExternalStore(game.subscribe, () => game.run?.phase ?? null);
+  const chasePhase = useSyncExternalStore(game.subscribe, () => game.chase?.phase ?? null);
+  const chaseOver = chasePhase === 'busted' || chasePhase === 'escaped';
   // "How to play": 'first' on the very first drive (once the car has landed), 'menu' from the pause menu.
   const [help, setHelp] = useState<'first' | 'menu' | null>(null);
   const [welcomeDue, setWelcomeDue] = useState(false);
@@ -306,7 +310,16 @@ export default function App() {
   const loading = driving && drive.step < STEP.done;
   // The intro holds the car (game.holding) but keeps the physics running, so the teleport to the pickup shows behind it.
   const runCard = runPhase === 'intro' || runPhase === 'done' || runPhase === 'failed';
-  const holdPhysics = loading || drive.waiting || paused || bigMap || panel !== null || help !== null || modes || (runCard && runPhase !== 'intro');
+  const holdPhysics = loading || drive.waiting || paused || bigMap || panel !== null || help !== null || modes || (runCard && runPhase !== 'intro') || chaseOver;
+  // ?chase: a chase a moment after the car is on the road (once).
+  const autoChase = useRef(AUTO_CHASE);
+  useEffect(() => {
+    if (!autoChase.current || !driving || holdPhysics) return;
+    const t = setTimeout(() => {
+      if (session.car.placed && game.startChase()) autoChase.current = false;
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [driving, holdPhysics, game, session]);
 
   const start = useMemo(() => (map ? curbStart(map) : null), [map]);
   useEffect(() => {
@@ -346,6 +359,7 @@ export default function App() {
   const leaveDriving = useCallback(() => {
     session.releaseTouch();
     game.abandon();
+    game.endChase();
     setModes(false);
     setHelp(null);
     setWelcomeDue(false);
@@ -421,7 +435,7 @@ export default function App() {
         return;
       }
       // The modes menu and a run's cards handle their own keys.
-      if (modes || runCard) return;
+      if (modes || runCard || chaseOver) return;
       if (loading) return;
       if (e.code === 'Escape') {
         if (bigMap) setBigMap(false);
@@ -431,7 +445,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [screen, driving, loading, drive.waiting, help, closeHelp, modes, runCard, bigMap, panel, paused, cityReady, startDriving, startPlaying]);
+  }, [screen, driving, loading, drive.waiting, help, closeHelp, modes, runCard, chaseOver, bigMap, panel, paused, cityReady, startDriving, startPlaying]);
 
   // Leaving the tab (another app, the home screen) while driving pauses the game, so it's waiting on the pause menu
   // when you come back instead of catching up on the time away.
@@ -601,7 +615,7 @@ export default function App() {
 
       {driving && viewData && streetAt && drive.step === STEP.done && !drive.waiting && (
         <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onModes={() => setModes(true)} game={game} touch={TOUCH} active={!holdPhysics}>
-          {TOUCH && !paused && !bigMap && !panel && !modes && !runCard && <TouchControls session={session} onPause={() => setPaused(true)} />}
+          {TOUCH && !paused && !bigMap && !panel && !modes && !runCard && !chaseOver && <TouchControls session={session} onPause={() => setPaused(true)} />}
         </Hud>
       )}
 
@@ -617,6 +631,7 @@ export default function App() {
       {driving && modes && viewData && <ModesMenu game={game} view={viewData} touch={TOUCH} onClose={() => setModes(false)} />}
       {driving && runPhase === 'intro' && viewData && <RunIntro game={game} view={viewData} touch={TOUCH} />}
       {driving && (runPhase === 'done' || runPhase === 'failed') && <RunResult game={game} touch={TOUCH} />}
+      {driving && chaseOver && <ChaseResult game={game} touch={TOUCH} />}
 
       {driving && paused && !panel && help === null && !modes && (
         <PauseMenu

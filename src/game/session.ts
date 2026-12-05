@@ -17,6 +17,7 @@ import { lastCheckpoint, newRun, startCountdown, stepRun, type CarSignals, type 
 import { buyCar, creditRun, loadSave, writeSave, type Save, type SaveStorage } from './save';
 import { Signals } from '../traffic/signals';
 import { stopSignEdges, ViolationWatch, VIOLATIONS, type Violation } from '../kamote/violations';
+import { newChase, stepChase, type ChaseState } from '../kamote/chase';
 
 /** Where to put the car: map position, heading (radians counter-clockwise from east), height of the road (m). */
 export interface Pose {
@@ -42,11 +43,17 @@ export const GPS = {
   checkpointEnd: 150,
 };
 
-/** What the car reports each frame: the run's signals plus where it points and how high it is, and street furniture knocked over so far. */
+/**
+ * What the car reports each frame: the run's signals plus where it points and how high it
+ * is, street furniture knocked over and hits on cops so far, and in a chase, whether a cop
+ * sees it and how close the nearest one is (m, center to center).
+ */
 export interface CarState extends CarSignals {
   heading: number;
   height: number;
   damage?: number;
+  copHits?: number;
+  cop?: { seen: boolean; distance: number };
 }
 
 /** Seconds a violation's toast stays up, and the most shown at once. */
@@ -72,6 +79,9 @@ export class GameSession {
   /** The violations seen this session, and the toasts showing (text, until when on the game clock). */
   readonly violations: Violation[] = [];
   toasts: { key: number; text: string; until: number }[] = [];
+  /** Kamote Mode's chase (kamote/chase.ts), if one is on or just ended; `chaseId` counts them, so each gets a fresh cop. */
+  chase: ChaseState | null = null;
+  chaseId = 0;
 
   setTeleport(fn: (pose: Pose) => void) {
     this.teleport = fn;
@@ -203,9 +213,40 @@ export class GameSession {
     return true;
   }
 
+  /**
+   * A route between two road positions (the cops' way to the player), or null if either
+   * is off the network or there's no way.
+   */
+  routeBetween(from: Pose, to: Pose): Route | null {
+    const a = snap(this.world.graph, from.p, { heading: from.heading, z: from.z, reach: 60 });
+    const b = snap(this.world.graph, to.p, { heading: to.heading, z: to.z, reach: 60 });
+    return a && b ? this.world.router.route(a, b) : null;
+  }
+
+  /** A chase is on: no runs or teleports until it ends (busted or escaped). */
+  get chasing(): boolean {
+    return this.chase?.phase === 'chasing';
+  }
+
+  /** KAMOTE from the modes menu: a cop starts right behind the player. Not during a run. */
+  startChase(): boolean {
+    if (this.run || this.chasing) return false;
+    this.chase = newChase();
+    this.chaseId++;
+    this.changed();
+    return true;
+  }
+
+  /** Back to free roam after a chase's result (or when leaving the drive). */
+  endChase() {
+    if (!this.chase) return;
+    this.chase = null;
+    this.changed();
+  }
+
   /** TELEPORT & START: the car to the pickup, and the run's intro. */
   teleportStart(runId: string) {
-    if (!this.startRun(runId, true)) return;
+    if (this.chasing || !this.startRun(runId, true)) return;
     const a = this.place(this.run!.def.from)!;
     this.teleport({ p: a.p, heading: a.heading, z: 0 });
     this.gps = null;
@@ -214,7 +255,7 @@ export class GameSession {
 
   /** DRIVE THERE: a GPS route to the pickup; the intro opens once the car stops there. */
   driveThere(runId: string) {
-    if (!this.startRun(runId, false)) return;
+    if (this.chasing || !this.startRun(runId, false)) return;
     const a = this.place(this.run!.def.from)!;
     const route = this.routeFromCar(a.anchor);
     this.gps = route && { route, s: 0, target: a.p, kind: 'pickup' };
@@ -239,10 +280,10 @@ export class GameSession {
     return p === 'intro' || p === 'countdown';
   }
 
-  /** An overlay is up that stops the game (the results). */
+  /** An overlay is up that stops the game (the results, a chase's end). */
   get blocking(): boolean {
     const p = this.run?.phase;
-    return p === 'done' || p === 'failed';
+    return p === 'done' || p === 'failed' || (this.chase !== null && this.chase.phase !== 'chasing');
   }
 
   /** Back to free roam. */
@@ -285,11 +326,18 @@ export class GameSession {
     }
     if (this.watchViolations && this.map) {
       this.watch ??= new ViolationWatch({ graph: this.graph, roads: this.map.roads, signals: this.signals, stopEdges: stopSignEdges(this.graph, this.map.dressing ?? []) });
-      for (const v of this.watch.step({ p: car.p, heading: car.heading, height: car.height, speed: car.speed, damage: car.damage ?? 0, copHits: 0 }, dt)) {
+      for (const v of this.watch.step({ p: car.p, heading: car.heading, height: car.height, speed: car.speed, damage: car.damage ?? 0, copHits: car.copHits ?? 0 }, dt)) {
         this.violations.push(v);
         this.toasts = [...this.toasts, { key: ++this.toastKey, text: VIOLATIONS[v.kind].label, until: this.clock + TOAST.time }].slice(-TOAST.most);
         changed = true;
       }
+    }
+    if (this.chase?.phase === 'chasing' && car.cop) {
+      const before = this.chase;
+      const { state, events } = stepChase(before, { seen: car.cop.seen, copDistance: car.cop.distance, speed: car.speed }, dt);
+      this.chase = state;
+      // The banner shows the BUSTED bar and the seconds to get away: a few updates a second.
+      if (events.length || Math.floor(state.time * 4) !== Math.floor(before.time * 4)) changed = true;
     }
     if (this.toasts.some((t) => t.until < this.clock)) {
       this.toasts = this.toasts.filter((t) => t.until >= this.clock);

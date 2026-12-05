@@ -980,6 +980,77 @@ kbd.wide {
 .touch .run-flash {
   font-size: 36px;
 }
+/* Kamote Mode's chase: a blue tint at the edges while a cop sees the player (a short pulse when it starts), the banner, the BUSTED bar. */
+.chase-tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(20, 60, 140, 0) 45%, rgba(20, 60, 140, 0.42) 100%), rgba(30, 70, 150, 0.1);
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+.chase-tint.seen {
+  opacity: 1;
+  transition: opacity 0.3s ease;
+  animation: chase-pulse 0.9s ease-out;
+}
+@keyframes chase-pulse {
+  30% {
+    opacity: 1;
+    filter: brightness(1.8);
+  }
+}
+.chase-banner {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--sign-blue);
+  border-radius: 10px;
+  padding: 4px;
+  white-space: nowrap;
+}
+.chase-banner .face {
+  padding: 6px 14px 4px;
+  gap: 2px;
+  align-items: center;
+}
+.chase-banner b {
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+.chase-banner small {
+  font-size: 12px;
+  font-weight: 800;
+  opacity: 0.9;
+}
+.chase-banner .bust {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+.chase-banner .bust > i {
+  width: 120px;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+.chase-banner .bust > i > i {
+  display: block;
+  height: 100%;
+  background: #ff3b30;
+}
+.touch .chase-banner {
+  top: 54px;
+}
+.touch .chase-banner b {
+  font-size: 14px;
+}
 /* Kamote Mode's violations, stacked under the run banner (with ?debug until there are cops). */
 .violation-toasts {
   position: absolute;
@@ -1012,6 +1083,12 @@ kbd.wide {
 }
 .touch .violation-toasts {
   top: 92px;
+}
+.chase-banner ~ .violation-toasts {
+  top: 160px;
+}
+.touch .chase-banner ~ .violation-toasts {
+  top: 124px;
 }
 .touch .violation-toast {
   font-size: 12px;
@@ -1121,6 +1198,32 @@ kbd.wide {
 }
 .sheet-head .chip.mode:not(.soon) {
   background: rgba(255, 255, 255, 0.18);
+}
+.sheet-head button.chip.mode {
+  cursor: pointer;
+  background: transparent;
+}
+.sheet-head button.chip.mode.on {
+  background: #ffffff;
+  color: var(--sign-blue);
+}
+.kamote-body {
+  align-content: start;
+  gap: 16px;
+}
+.kamote-body .text {
+  display: grid;
+  gap: 8px;
+  max-width: 560px;
+}
+.kamote-body .go {
+  max-width: 460px;
+  align-items: center;
+}
+.kamote-body .go small {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.85;
 }
 .sheet-head .divider {
   width: 2px;

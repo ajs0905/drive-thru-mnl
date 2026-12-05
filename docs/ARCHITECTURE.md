@@ -72,7 +72,8 @@ src/
               rules and receipt, run state machine, the game
               session (wallet, GPS), saved progress (validated)
   kamote/     Kamote Mode: traffic violations (red lights,       pure TS, no three.js, no React
-              counterflow, speeding, stop signs, damage)
+              counterflow, speeding, stop signs, damage), the
+              chase (seen, BUSTED bar), how cops drive
   routing/    road graph, closures, A* and ALT routes, tracking  pure TS, no three.js, no React
   sim/        headless drive (the game's physics without a       pure TS, no three.js, no React
               screen), replays, autopilot                          (Rapier passed in)
@@ -99,7 +100,7 @@ docs/         this folder
 | `src/geometry` | `src/map/types`, other geometry files | three.js, React, `src/scene`, `pipeline` |
 | `src/car` | `src/map/types`, Rapier (types; the engine is passed in) | three.js, React, `src/scene`, `pipeline` |
 | `src/game` | `src/map`, `src/geometry`, `src/car`, `src/routing`, `src/traffic` (the signals and junctions; the sim's types only, so it stays out of the main bundle), `src/kamote` | three.js, React, `src/scene`, `pipeline` |
-| `src/kamote` | `src/map`, `src/geometry`, `src/routing`, `src/traffic` (the signals and junctions, like `src/game`) | three.js, React, `src/scene`, `pipeline` |
+| `src/kamote` | `src/map`, `src/geometry`, `src/car`, `src/routing`, `src/traffic` (the signals and junctions, like `src/game`) | three.js, React, `src/scene`, `pipeline` |
 | `src/routing` | `src/map`, `src/geometry` | three.js, React, `src/scene`, `pipeline` |
 | `src/sim` | `src/car`, `src/geometry`, `src/map`, `src/routing`, Rapier (passed in) | three.js, React, `src/scene`, `pipeline` |
 | `src/traffic` | `src/map`, `src/geometry`, `src/routing` | three.js, React, `src/scene`, `pipeline` |

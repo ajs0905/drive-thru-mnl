@@ -15,8 +15,9 @@
  * alongside (RunDriver.tsx). On tiers
  * that have it, fast driving blurs the screen's edges (SpeedBlur.tsx).
  *
- * For testing Kamote Mode's cars, `car` swaps the player's car (`?drive=` a cop) and
- * `lineup` parks the five cops behind the start (`?cops`, CopLineup.tsx).
+ * Kamote Mode: a chase's cop (Chase.tsx) while the game has one. For testing its cars,
+ * `car` swaps the player's car (`?drive=` a cop) and `lineup` parks the five cops behind
+ * the start (`?cops`, CopLineup.tsx).
  */
 import { useThree } from '@react-three/fiber';
 import { CuboidCollider, Physics, RigidBody, TrimeshCollider, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
@@ -31,6 +32,7 @@ import { restLift, SEDAN } from '../car/spec';
 import { buildCollision } from '../geometry/collision';
 import type { Dressing, MapData } from '../map/types';
 import { Car } from './Car';
+import { Chase } from './Chase';
 import { CopLineup } from './CopLineup';
 import { DamageCount } from './DamageCount';
 import { ROAD_Y } from './cityGeometry';
@@ -133,6 +135,8 @@ export default function Drive({
   // The pieces the car can knock over or break, for Kamote Mode's property damage.
   const damageStores = useMemo(() => [props?.knockPoses, props?.breakPoses, roadblocks?.poses].filter((p): p is ParkedPoses => p !== undefined), [props, roadblocks]);
   const walls = useRef<RapierCollider>(null);
+  const structures = useRef<RapierCollider>(null);
+  const sightBlockers = useMemo(() => [walls, structures], []);
   const carBody = useRef<RapierRigidBody>(null);
 
   return (
@@ -143,7 +147,7 @@ export default function Drive({
         {/* Low friction so the car scrapes along walls instead of sticking to them. (Rapier can't build an empty mesh: the sample map has none.) */}
         {solid.walls.indices.length > 0 && <TrimeshCollider ref={walls} args={[solid.walls.vertices, solid.walls.indices]} friction={0.2} restitution={0.1} />}
         {/* Decks need road grip; their sides are thin enough that it barely matters. */}
-        {solid.structures.indices.length > 0 && <TrimeshCollider args={[solid.structures.vertices, solid.structures.indices]} friction={1} restitution={0.1} />}
+        {solid.structures.indices.length > 0 && <TrimeshCollider ref={structures} args={[solid.structures.vertices, solid.structures.indices]} friction={1} restitution={0.1} />}
       </RigidBody>
       <Car spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} />
       {lineup && (
@@ -158,6 +162,7 @@ export default function Drive({
       )}
       {game && session && <RunDriver game={game} session={session} paused={paused} />}
       {session && damageStores.length > 0 && <DamageCount stores={damageStores} session={session} />}
+      {game && session && <Chase game={game} session={session} groundY={GROUND_Y} findReset={findReset} blockers={sightBlockers} paused={paused} reduceFlashing={reduceFlashing} />}
       {game && <RunMarkers game={game} />}
       {game && map.dressing && <SignalLights game={game} pieces={map.dressing} near={signalsNear} paused={paused} knock={props?.knock} knockPoses={props?.knockPoses} />}
       {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} />}

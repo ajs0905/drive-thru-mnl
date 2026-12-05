@@ -24,6 +24,7 @@ type Tab = 'modes' | 'cars';
 export function ModesMenu({ game, view, touch, onClose }: { game: GameSession; view: MapViewData; touch: boolean; onClose: () => void }) {
   useSyncExternalStore(game.subscribe, game.getVersion);
   const [tab, setTab] = useState<Tab>('modes');
+  const [mode, setMode] = useState<'cargo' | 'kamote'>(game.chasing ? 'kamote' : 'cargo');
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -49,11 +50,13 @@ export function ModesMenu({ game, view, touch, onClose }: { game: GameSession; v
             {tab === 'modes' && (
               <>
                 <i className="divider" aria-hidden="true" />
-                <div className="tabs">
-                  <span className="chip mode">CARGO RUN</span>
-                  <span className="chip mode soon" aria-disabled="true">
-                    KAMOTE <small>SOON</small>
-                  </span>
+                <div className="tabs" role="tablist">
+                  <button type="button" role="tab" aria-selected={mode === 'cargo'} className={mode === 'cargo' ? 'chip mode on' : 'chip mode'} onClick={() => setMode('cargo')}>
+                    CARGO RUN
+                  </button>
+                  <button type="button" role="tab" aria-selected={mode === 'kamote'} className={mode === 'kamote' ? 'chip mode on' : 'chip mode'} onClick={() => setMode('kamote')}>
+                    KAMOTE
+                  </button>
                 </div>
               </>
             )}
@@ -65,8 +68,33 @@ export function ModesMenu({ game, view, touch, onClose }: { game: GameSession; v
               <Close />
             </button>
           </div>
-          {tab === 'modes' ? <RunsTab game={game} view={view} touch={touch} onClose={onClose} /> : <CarsTab game={game} />}
+          {tab === 'cars' ? <CarsTab game={game} /> : mode === 'kamote' ? <KamoteTab game={game} touch={touch} onClose={onClose} /> : <RunsTab game={game} view={view} touch={touch} onClose={onClose} />}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Kamote Mode: start a chase. One patrol car for now, starting right behind the player. */
+function KamoteTab({ game, touch, onClose }: { game: GameSession; touch: boolean; onClose: () => void }) {
+  const busy = game.run ? 'Finish or abandon your run first.' : game.chasing ? 'A chase is on already.' : null;
+  const start = () => {
+    if (game.startChase()) onClose();
+  };
+  return (
+    <div className="sheet-body kamote-body">
+      <div className="text">
+        <p>
+          Drive like a kamote and the cops come after you. For now one patrol car starts right behind you. Get out of its sight long enough and you get away. Stop with it right beside
+          you and you get busted.
+        </p>
+        <p>More cops, alert levels, fines and hiding spots are on the way.</p>
+      </div>
+      <div className="go">
+        <button type="button" className="chip on" disabled={busy !== null} onClick={start} autoFocus={!touch}>
+          START A CHASE
+        </button>
+        {busy && <small>{busy}</small>}
       </div>
     </div>
   );

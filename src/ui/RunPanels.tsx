@@ -218,3 +218,32 @@ export function RunResult({ game, touch }: { game: GameSession; touch: boolean }
     </div>
   );
 }
+
+/** The end of a Kamote Mode chase: busted, or got away. Back to free roam. */
+export function ChaseResult({ game, touch }: { game: GameSession; touch: boolean }) {
+  useSyncExternalStore(game.subscribe, game.getVersion);
+  const chase = game.chase;
+  const close = () => game.endChase();
+  useKeys(close, close);
+  if (!chase || chase.phase === 'chasing') return null;
+  const busted = chase.phase === 'busted';
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-label={busted ? 'Busted' : 'Got away'}>
+      <div className={busted ? 'sign sheet small failed' : 'sign sheet small blue'}>
+        <div className="face">
+          <div className="sheet-head">
+            <h2>{busted ? 'BUSTED' : 'YOU GOT AWAY'}</h2>
+          </div>
+          <p>
+            {busted ? `Pulled over after a ${clock(chase.time)} chase.` : `Lost the cops after a ${clock(chase.time)} chase.`} Out of their sight {chase.breaks} {chase.breaks === 1 ? 'time' : 'times'}.
+          </p>
+          <div className="go">
+            <button type="button" className="chip on" onClick={close} autoFocus>
+              FREE ROAM{touch ? '' : ' (ENTER)'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

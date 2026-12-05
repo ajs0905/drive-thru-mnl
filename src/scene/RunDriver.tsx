@@ -33,6 +33,8 @@ function step(game: GameSession, session: DriveSession, car: CarState, paused: b
   car.impact = c.impact;
   car.crashing = c.crashing;
   car.damage = c.damage;
+  car.copHits = c.copHits;
+  car.cop = session.cop.placed ? { seen: session.cop.seen, distance: session.cop.distance } : undefined;
   // A long gap (a slow frame) isn't time to count against the run.
   game.tick(car, Math.min(dt, 0.1));
   session.setHold(game.holding);
