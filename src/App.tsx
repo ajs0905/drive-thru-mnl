@@ -295,7 +295,8 @@ export default function App() {
   // The modes and the progress kept between visits (game/session.ts), "How to play" from the
   // pause menu, and the modes and cars menu. The game is read through small snapshots, so
   // the run's clock ticking doesn't re-render the whole app.
-  const [game] = useState(() => new GameSession());
+  // Kamote Mode's violations show as toasts with ?debug, until there are cops to see them.
+  const [game] = useState(() => Object.assign(new GameSession(), { watchViolations: DEBUG }));
   const runPhase = useSyncExternalStore(game.subscribe, () => game.run?.phase ?? null);
   // "How to play": 'first' on the very first drive (once the car has landed), 'menu' from the pause menu.
   const [help, setHelp] = useState<'first' | 'menu' | null>(null);

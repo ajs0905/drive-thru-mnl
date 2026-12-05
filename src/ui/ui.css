@@ -980,6 +980,42 @@ kbd.wide {
 .touch .run-flash {
   font-size: 36px;
 }
+/* Kamote Mode's violations, stacked under the run banner (with ?debug until there are cops). */
+.violation-toasts {
+  position: absolute;
+  top: 122px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.violation-toast {
+  padding: 5px 12px 3px;
+  border-radius: 6px;
+  background: rgba(150, 18, 18, 0.88);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  animation: toast-in 0.25s ease-out;
+}
+@keyframes toast-in {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+}
+.touch .violation-toasts {
+  top: 92px;
+}
+.touch .violation-toast {
+  font-size: 12px;
+}
 .touch .run-flash.count {
   font-size: 64px;
 }

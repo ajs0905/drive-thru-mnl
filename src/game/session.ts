@@ -16,6 +16,7 @@ import { playableRuns, resolvePlaces, type Place, type RunDef } from './events';
 import { lastCheckpoint, newRun, startCountdown, stepRun, type CarSignals, type Checkpoint, type RunState } from './run';
 import { buyCar, creditRun, loadSave, writeSave, type Save, type SaveStorage } from './save';
 import { Signals } from '../traffic/signals';
+import { stopSignEdges, ViolationWatch, VIOLATIONS, type Violation } from '../kamote/violations';
 
 /** Where to put the car: map position, heading (radians counter-clockwise from east), height of the road (m). */
 export interface Pose {
@@ -41,11 +42,15 @@ export const GPS = {
   checkpointEnd: 150,
 };
 
-/** What the car reports each frame: the run's signals plus where it points and how high it is. */
+/** What the car reports each frame: the run's signals plus where it points and how high it is, and street furniture knocked over so far. */
 export interface CarState extends CarSignals {
   heading: number;
   height: number;
+  damage?: number;
 }
+
+/** Seconds a violation's toast stays up, and the most shown at once. */
+export const TOAST = { time: 2.5, most: 3 };
 
 export class GameSession {
   save: Save;
@@ -59,6 +64,14 @@ export class GameSession {
   clock = 0;
   /** Moves the car (set by the drive, `setTeleport`). */
   teleport: (pose: Pose) => void = () => {};
+  /**
+   * Kamote Mode's violation watch (kamote/violations.ts). Off unless turned on: for now
+   * (until there are cops) only with `?debug`, which shows each violation as a toast.
+   */
+  watchViolations = false;
+  /** The violations seen this session, and the toasts showing (text, until when on the game clock). */
+  readonly violations: Violation[] = [];
+  toasts: { key: number; text: string; until: number }[] = [];
 
   setTeleport(fn: (pose: Pose) => void) {
     this.teleport = fn;
@@ -72,6 +85,8 @@ export class GameSession {
   private readonly storage: SaveStorage | null | undefined;
   private offRoute = 0;
   private lastCar: CarState | null = null;
+  private watch: ViolationWatch | null = null;
+  private toastKey = 0;
 
   constructor(storage?: SaveStorage | null) {
     this.storage = storage;
@@ -83,6 +98,7 @@ export class GameSession {
     this.map = map;
     this.built = null;
     this.lights = null;
+    this.watch = null;
     this.plans.clear();
   }
 
@@ -265,6 +281,18 @@ export class GameSession {
     let changed = false;
     if (this.flash && this.clock > this.flash.until) {
       this.flash = null;
+      changed = true;
+    }
+    if (this.watchViolations && this.map) {
+      this.watch ??= new ViolationWatch({ graph: this.graph, roads: this.map.roads, signals: this.signals, stopEdges: stopSignEdges(this.graph, this.map.dressing ?? []) });
+      for (const v of this.watch.step({ p: car.p, heading: car.heading, height: car.height, speed: car.speed, damage: car.damage ?? 0, copHits: 0 }, dt)) {
+        this.violations.push(v);
+        this.toasts = [...this.toasts, { key: ++this.toastKey, text: VIOLATIONS[v.kind].label, until: this.clock + TOAST.time }].slice(-TOAST.most);
+        changed = true;
+      }
+    }
+    if (this.toasts.some((t) => t.until < this.clock)) {
+      this.toasts = this.toasts.filter((t) => t.until >= this.clock);
       changed = true;
     }
     if (this.run) {

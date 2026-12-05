@@ -12,7 +12,7 @@ import type { DriveSession } from './driveSession';
 const BODY_ABOVE_ROAD = 0.6;
 
 export function RunDriver({ game, session, paused }: { game: GameSession; session: DriveSession; paused: boolean }) {
-  const car = useMemo<CarState>(() => ({ p: [0, 0], heading: 0, height: 0, speed: 0, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false }), []);
+  const car = useMemo<CarState>(() => ({ p: [0, 0], heading: 0, height: 0, speed: 0, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false, damage: 0 }), []);
   useFrame((_, dt) => step(game, session, car, paused, dt));
   return null;
 }
@@ -32,6 +32,7 @@ function step(game: GameSession, session: DriveSession, car: CarState, paused: b
   car.impacts = c.impacts;
   car.impact = c.impact;
   car.crashing = c.crashing;
+  car.damage = c.damage;
   // A long gap (a slow frame) isn't time to count against the run.
   game.tick(car, Math.min(dt, 0.1));
   session.setHold(game.holding);

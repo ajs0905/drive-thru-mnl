@@ -40,6 +40,15 @@ export function RunHud({ game }: { game: GameSession }) {
           {Math.ceil(run.countdown)}
         </div>
       )}
+      {game.toasts.length > 0 && (
+        <div className="violation-toasts" aria-live="polite">
+          {game.toasts.map((t) => (
+            <div key={t.key} className="violation-toast">
+              {t.text}
+            </div>
+          ))}
+        </div>
+      )}
       {game.flash && run?.phase !== 'countdown' && (
         <div className="run-flash" key={game.flash.text + game.flash.until}>
           {game.flash.text}

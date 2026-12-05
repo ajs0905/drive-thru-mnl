@@ -97,3 +97,35 @@ describe('a delivery, start to finish', () => {
     expect(game.gps).toBeNull();
   });
 });
+
+describe("Kamote Mode's violation watch", () => {
+  /** A fake car speeding along the first run's route at 100 km/h for `seconds`. */
+  const speed = (game: GameSession, seconds: number) => {
+    const plan = game.plan(game.runs[0].id)!;
+    for (let t = 0; t < seconds; t += 0.05) {
+      const at = pointOnRoute(plan.route, 50 + (t * 100) / 3.6);
+      game.tick(car(at.p, at.heading, 100 / 3.6), 0.05);
+    }
+  };
+
+  it('is off unless turned on (?debug for now)', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    speed(game, 3);
+    expect(game.violations).toEqual([]);
+    expect(game.toasts).toEqual([]);
+  });
+
+  it('turned on, shows a violation as a toast for a moment', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    game.watchViolations = true;
+    speed(game, 3);
+    expect(game.violations.map((v) => v.kind)).toContain('speeding');
+    expect(game.toasts.map((t) => t.text)).toContain('OVERSPEEDING');
+    // A few seconds later, gone (the car stopped where it was).
+    const last = game.lastCarPosition!;
+    for (let t = 0; t < 4; t += 0.1) game.tick(car(last, 0), 0.1);
+    expect(game.toasts).toEqual([]);
+  });
+});

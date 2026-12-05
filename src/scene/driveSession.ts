@@ -16,9 +16,10 @@ export class DriveSession {
   /**
    * Written by the car every frame: map position (m), height (m), map heading (rad), forward
    * speed (m/s); and for the cargo runs, its smoothed forward acceleration (m/s^2), drifting,
-   * and its crash counter, the last crash's speed change (m/s) and whether one is going on.
+   * and its crash counter, the last crash's speed change (m/s) and whether one is going on;
+   * and for Kamote Mode, the street furniture knocked over or broken so far (DamageCount.tsx).
    */
-  readonly car = { x: 0, y: 0, height: 0, heading: 0, speed: 0, placed: false, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false };
+  readonly car = { x: 0, y: 0, height: 0, heading: 0, speed: 0, placed: false, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false, damage: 0 };
   /** Held by the touch controls; merged with the keyboard's. */
   readonly touch: DriveKeys = { ...NO_KEYS };
   /** The car is held still (a run's countdown): input is ignored, the handbrake is on. */

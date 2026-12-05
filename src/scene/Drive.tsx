@@ -32,6 +32,7 @@ import { buildCollision } from '../geometry/collision';
 import type { Dressing, MapData } from '../map/types';
 import { Car } from './Car';
 import { CopLineup } from './CopLineup';
+import { DamageCount } from './DamageCount';
 import { ROAD_Y } from './cityGeometry';
 import { ParkedPhysics } from './ParkedPhysics';
 import type { DriveSession } from './driveSession';
@@ -129,6 +130,8 @@ export default function Drive({
     [map, finder, avoid],
   );
   const spawnAt = useMemo((): [number, number] => [spawn.position[0], -spawn.position[2]], [spawn]);
+  // The pieces the car can knock over or break, for Kamote Mode's property damage.
+  const damageStores = useMemo(() => [props?.knockPoses, props?.breakPoses, roadblocks?.poses].filter((p): p is ParkedPoses => p !== undefined), [props, roadblocks]);
   const walls = useRef<RapierCollider>(null);
   const carBody = useRef<RapierRigidBody>(null);
 
@@ -154,6 +157,7 @@ export default function Drive({
         <ParkedPhysics cars={roadblocks.loose} poses={roadblocks.poses} spawn={spawnAt} options={ROADBLOCK_POOL} groundY={ROADBLOCK_Y} />
       )}
       {game && session && <RunDriver game={game} session={session} paused={paused} />}
+      {session && damageStores.length > 0 && <DamageCount stores={damageStores} session={session} />}
       {game && <RunMarkers game={game} />}
       {game && map.dressing && <SignalLights game={game} pieces={map.dressing} near={signalsNear} paused={paused} knock={props?.knock} knockPoses={props?.knockPoses} />}
       {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} />}
