@@ -297,8 +297,8 @@ export default function App() {
   // The modes and the progress kept between visits (game/session.ts), "How to play" from the
   // pause menu, and the modes and cars menu. The game is read through small snapshots, so
   // the run's clock ticking doesn't re-render the whole app.
-  // Kamote Mode's violations show as toasts with ?debug, until there are cops to see them.
-  const [game] = useState(() => Object.assign(new GameSession(), { watchViolations: DEBUG }));
+  // Kamote Mode's violations show as toasts when they count (a cop saw it, a run, the cops alerted); with ?debug, all of them.
+  const [game] = useState(() => Object.assign(new GameSession(), { allToasts: DEBUG }));
   const runPhase = useSyncExternalStore(game.subscribe, () => game.run?.phase ?? null);
   const chasePhase = useSyncExternalStore(game.subscribe, () => game.chase?.phase ?? null);
   const chaseOver = chasePhase === 'busted' || chasePhase === 'escaped';
@@ -326,6 +326,7 @@ export default function App() {
     if (map) game.setMap(map);
     game.setTeleport((pose) => session.requestTeleport(pose));
   }, [map, game, session]);
+  useEffect(() => game.setCopCap(settings.cops), [game, settings]);
   const viewData = useMemo(() => (map ? mapViewData(map) : null), [map]);
   const streetAt = useMemo(() => (map ? streetNameLookup(map) : null), [map]);
   const roadblocks = useMemo(() => (map ? roadblocksFor(map, ROAD_Y) : null), [map]);

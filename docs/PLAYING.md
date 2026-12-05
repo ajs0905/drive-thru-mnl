@@ -36,6 +36,17 @@ Seven runs between curbside loading bays and landmarks, picked from MODES / CARS
 - **Pay:** a delivery receipt with the base and distance fee, a bonus for integrity, 12% VAT and 5% withholding tax, paid into your peso wallet. Over twice the target time, or cargo destroyed, and the run fails.
 - **Best times** are kept per run, in your browser.
 
+## Kamote Mode (in progress)
+
+Patrol cars cruise the streets around you and a few more wait parked on side streets, lights off. Break the rules where one can see you (a red light, counterflow, over 80 km/h, rolling a stop sign, wrecking street furniture, hitting a cop car) and the chase is on. You can also start one from MODES / CARS, KAMOTE.
+
+- **Alert levels:** the violations the cops see, and time in their sight, slowly raise the alert level, 1 to 4 (the four bars by the minimap); the same violation again soon after adds nothing more. Each level brings more cops and faster cars: Patrol Sedans, then Tuners, then Tuners with Light SUVs coming at you head on from the road ahead, then Interceptors with SUVs. The old cars keep chasing until the new ones reach you. Cops spread out round you (behind, beside the doors, ahead) instead of queueing behind, and ones left far behind drop out, with backup coming a few seconds later.
+- **The radio:** the cop that sees you calls in where you are and which way you're heading every few seconds, and the rest head there, so they close in from all around a moment behind. A patrol or parked cop that spots you mid-chase joins in.
+- **Busted:** stop with a cop right beside you and the BUSTED bar fills in about 6 s, a bit faster with more cops round you. Still rolling under 10 km/h it fills slower, so a slow car has time to get away; get going again and it drains. Full, and you're fined by the alert level: ₱500, ₱1,200, ₱2,500 or ₱4,500 (the wallet doesn't go below zero).
+- **Getting away:** out of every cop's sight, the EVADE bar fills (slower with a cop close). Then they search round where they last saw you (the orange ring on the minimap) while the COOLDOWN bar fills, longer at higher levels and faster outside the ring. Seen again, both empty. COOLDOWN full, and you get away with a payout for the chase's time, level and violations.
+- **After a cargo run:** the cops leave you alone during a run, but violations count. Finish one with any and the cops are alerted near the drop-off: drive clean until the LAY LOW bar runs out (speeding now goes by the posted limits). A violation a cop sees starts a chase; one they don't adds time.
+- No cargo runs or teleports during a chase or while the cops are alerted.
+
 ## Cars
 
 The Sedan is yours from the start. The CARS tab shows the next ones with their prices to save up for: a Cargo Van (₱6,000), a Muscle Car (₱15,000) and a Sports Coupe (₱30,000). They arrive with the coming updates; see [Planned](../README.md#planned).
@@ -54,6 +65,7 @@ Settings (from the menu or the pause menu) has three tiers. The game picks one o
 | Trees | Simple | Full | Full |
 | Traffic | 24 cars | 32 cars | 40 cars |
 | Speed blur | Off | On | On |
+| Cop cars on the road at once | 4 | 6 | 8 |
 | Resolution | 60 to 100% | 75 to 125% | 100 to 125% |
 
 The resolution moves within its range with the frame rate. Settings also has "Show FPS & render stats" (frame rate, draw calls and triangles while driving) and "Reduce flashing": police light bars glow steady instead of flashing, and the car doesn't blink after a reset. It starts on if the device is set to reduce motion.
@@ -65,7 +77,7 @@ Added to the address, for development and bug reports:
 | Option | What it does |
 | --- | --- |
 | `?q=low`, `?q=medium`, `?q=high` | Force a quality tier |
-| `?debug` | Frame rate, draw calls, triangles and build time, on the menu too. While driving, Kamote Mode's traffic violations pop up as they happen (beating the red light, counterflow, overspeeding over 80 km/h, disregarding a stop sign, reckless property damage), until there are cops to see them. In a chase, the minimap shows the cop's route (light blue) and what it's doing |
+| `?debug` | Frame rate, draw calls, triangles and build time, on the menu too. While driving, every Kamote Mode traffic violation pops up as it happens, seen by a cop or not. The minimap shows every cop car near you, with its route (light blue) and what it's doing |
 | `?view=map` | Free camera map view, the one map QA's links open |
 | `?cam=x,y,z,tx,ty,tz` | Put the camera at a spot looking at another (three.js coordinates); include it with bug screenshots |
 | `?render=always` | Draw every frame, even when nothing changes |

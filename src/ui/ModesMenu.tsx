@@ -85,12 +85,12 @@ function KamoteTab({ game, touch, onClose }: { game: GameSession; touch: boolean
     <div className="sheet-body kamote-body">
       <div className="text">
         <p>
-          Drive like a kamote and the cops come after you. Cops wait at junctions around the city: break the rules in their sight and the chase is on. Or start one here, with a patrol car
-          right behind you.
+          Drive like a kamote and the cops come after you. Patrol cars cruise the city and a few wait on side streets: break the rules in their sight and the chase is on. Or start one
+          here, with a patrol car right behind you.
         </p>
         <p>
-          The violations they see raise the alert level, and more and faster cops join. Stay out of their sight until the EVADE bar fills to get away and get paid. Stop with a cop right
-          beside you and you get busted and fined.
+          The violations they see, and time in their sight, raise the alert level, and more and faster cops join. Out of their sight the EVADE bar fills, then they search for you while the
+          COOLDOWN bar fills: stay hidden to get away and get paid. Stop with a cop right beside you and you get busted and fined.
         </p>
       </div>
       <div className="go">

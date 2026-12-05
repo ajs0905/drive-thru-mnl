@@ -11,14 +11,34 @@ import { curbFinder } from '../car/curbSpot';
 import type { MapData, Point } from '../map/types';
 import { anchorPose, buildRoadGraph, snap, type Anchor, type RoadGraph } from '../routing/graph';
 import { pointOnRoute, progressOnRoute, Router, type Route } from '../routing/route';
+
+/** How far right of a road's middle a patrol drives (m): about a lane. */
+const PATROL_LANE = 1.8;
+
+/** A route moved `off` m to the right of the way it goes (the right-hand lane). */
+function keepRight(route: Route, off: number): Route {
+  const pts = route.points;
+  const points: Point[] = pts.map((p, i) => {
+    const [a, b] = [pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)]];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const l = Math.hypot(dx, dy) || 1;
+    return [p[0] + (dy / l) * off, p[1] - (dx / l) * off];
+  });
+  const acc = [0];
+  for (let i = 1; i < points.length; i++) acc.push(acc[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+  return { ...route, points, acc, length: acc[acc.length - 1] };
+}
 import { targetTime } from './cargo';
 import { playableRuns, resolvePlaces, type Place, type RunDef } from './events';
 import { lastCheckpoint, newRun, startCountdown, stepRun, type CarSignals, type Checkpoint, type RunState } from './run';
-import { buyCar, creditRun, loadSave, writeSave, type Save, type SaveStorage } from './save';
+import { buyCar, creditGetaway, creditRun, loadSave, payFine, writeSave, type Save, type SaveStorage } from './save';
 import { Signals } from '../traffic/signals';
-import { stopSignEdges, ViolationWatch, VIOLATIONS, type Violation } from '../kamote/violations';
-import { newChase, stepChase, type ChaseState } from '../kamote/chase';
-import { PURSUIT } from '../kamote/pursuit';
+import { streetNameLookup } from '../geometry/mapView';
+import { stopSignEdges, ViolationWatch, VIOLATIONS, type Violation, type ViolationKind } from '../kamote/violations';
+import { addViolation, CHASE, fineFor, newChase, payoutFor, stepChase, type ChaseEvent, type ChaseState, type PlayerSpot } from '../kamote/chase';
+import { newLayLow, stepLayLow, unseenViolation, LAY_LOW, type LayLow } from '../kamote/layLow';
+import { PURSUIT, type Spot } from '../kamote/pursuit';
+import { searchSpot, Units, type UnitReport } from '../kamote/units';
 
 /** Where to put the car: map position, heading (radians counter-clockwise from east), height of the road (m). */
 export interface Pose {
@@ -44,21 +64,42 @@ export const GPS = {
   checkpointEnd: 150,
 };
 
+/** A cop car the drive has on the road (kamote/units.ts): where it is, whether it sees the player, how close it is (m, center to center). */
+export interface CopSighting {
+  id: number;
+  p: Point;
+  seen: boolean;
+  distance: number;
+}
+
 /**
  * What the car reports each frame: the run's signals plus where it points and how high it
- * is, street furniture knocked over and hits on cops so far, and in a chase, whether a cop
- * sees it and how close the nearest one is (m, center to center).
+ * is, street furniture knocked over and hits on cops so far, and the cop cars on the road.
  */
 export interface CarState extends CarSignals {
   heading: number;
   height: number;
   damage?: number;
   copHits?: number;
-  cop?: { seen: boolean; distance: number };
+  cops?: CopSighting[];
 }
 
 /** Seconds a violation's toast stays up, and the most shown at once. */
 export const TOAST = { time: 2.5, most: 3 };
+
+/** Seconds the ALERT LEVEL panel and the AMBUSH AHEAD warning stay up; idle units waiting near a drop-off once the cops are alerted. */
+export const KAMOTE_HUD = { alertUp: 2.6, ambush: 3, nearDropoff: 3 };
+
+/** How a chase ended, for its result: the fine or the payout, the wallet before and after, where, the citation number, a new best getaway. */
+export interface ChaseEnd {
+  fine: number | null;
+  payout: ReturnType<typeof payoutFor> | null;
+  before: number;
+  after: number;
+  where: string;
+  number: number;
+  best: boolean;
+}
 
 export class GameSession {
   save: Save;
@@ -73,19 +114,37 @@ export class GameSession {
   /** Moves the car (set by the drive, `setTeleport`). */
   teleport: (pose: Pose) => void = () => {};
   /**
-   * Kamote Mode's violation watch (kamote/violations.ts). Off unless turned on: for now
-   * (until there are cops) only with `?debug`, which shows each violation as a toast.
+   * Kamote Mode's violation watch (kamote/violations.ts): on, as the cops watch the roads.
+   * Toasts show for the violations that count (a cop saw it, during a run, while alerted);
+   * `allToasts` (`?debug`) shows every one.
    */
-  watchViolations = false;
-  /** The violations seen this session, and the toasts showing (text, until when on the game clock). */
+  watchViolations = true;
+  allToasts = false;
+  /** The violations seen this session, and the toasts showing (text, a note, until when on the game clock). */
   readonly violations: Violation[] = [];
-  toasts: { key: number; text: string; until: number }[] = [];
-  /** Kamote Mode's chase (kamote/chase.ts), if one is on or just ended; `chaseId` counts them, so each gets a fresh cop. */
+  toasts: { key: number; text: string; note?: string; until: number }[] = [];
+  /** Kamote Mode's chase (kamote/chase.ts), if one is on or just ended; `chaseId` counts them. */
   chase: ChaseState | null = null;
   chaseId = 0;
+  /** How the last chase ended (set when it does, for its result). */
+  chaseEnd: ChaseEnd | null = null;
+  /** The ALERT LEVEL panel (the level, until when on the game clock), and the AMBUSH AHEAD warning (until when). */
+  alertUp: { level: number; until: number } | null = null;
+  ambushUntil = 0;
+  /** The chase's units count went up (1) or down (-1) last, for the HUD's pop; 0 at a chase's start. */
+  unitsChange = 0;
+  /** COPS ALERTED after a run with violations: the LAY LOW bar. */
+  layLow: LayLow | null = null;
+  /** The most cop cars on the road at once (the quality's: `setCopCap`). */
+  copCap = 6;
 
   setTeleport(fn: (pose: Pose) => void) {
     this.teleport = fn;
+  }
+
+  /** The most cop cars on the road at once (the graphics quality's). */
+  setCopCap(n: number) {
+    this.copCap = n;
   }
 
   private map: MapData | null = null;
@@ -99,6 +158,12 @@ export class GameSession {
   private lastCar: CarState | null = null;
   private watch: ViolationWatch | null = null;
   private toastKey = 0;
+  private force: Units | null = null;
+  private forceVersion = -1;
+  private unitsShown = 0;
+  private streets: ((p: Point, raised?: boolean, heading?: number) => string | undefined) | null = null;
+  /** Violations during the run in play (cops are off then; they count once it's over). */
+  private runViolations = 0;
 
   constructor(storage?: SaveStorage | null) {
     this.storage = storage;
@@ -112,6 +177,8 @@ export class GameSession {
     this.lights = null;
     this.copRoads = null;
     this.watch = null;
+    this.force = null;
+    this.streets = null;
     this.plans.clear();
   }
 
@@ -252,17 +319,69 @@ export class GameSession {
     return best;
   }
 
+  /**
+   * The cops (kamote/units.ts), made on first use with the road graph: the drive draws a
+   * cop car for each live unit (scene/Cops.tsx).
+   */
+  get units(): Units {
+    this.force ??= new Units(this.graph, Math.random, (this.map?.parked ?? []).map((c) => c.p));
+    return this.force;
+  }
+
+  /**
+   * A patrol's route to its next stop: by the rules (the GPS's roads, one-ways kept),
+   * moved over to the right-hand lane. Null if there's no way.
+   */
+  patrolRoute(from: Pose, to: Pose): Route | null {
+    const g = this.world.graph;
+    const a = snap(g, from.p, { heading: from.heading, z: from.z, reach: 60 });
+    const b = snap(g, to.p, { heading: to.heading, z: to.z, reach: 60 });
+    const route = a && b ? this.world.router.route(a, b) : null;
+    return route && keepRight(route, PATROL_LANE);
+  }
+
+  /** A spot on the roads round where the player was last seen, for a searching cop. */
+  searchSpot(center: Point, near: number, far: number): Spot | null {
+    return searchSpot(this.graph, center, near, far, Math.random);
+  }
+
   /** A chase is on: no runs or teleports until it ends (busted or escaped). */
   get chasing(): boolean {
     return this.chase?.phase === 'chasing';
   }
 
+  /** Why runs and teleports wait now (a chase, or the cops alerted), or null. */
+  get locked(): string | null {
+    if (this.chasing) return 'Lose the cops first.';
+    if (this.layLow) return 'Lay low first: the cops are alerted.';
+    return null;
+  }
+
+  /** Where the player is, as the chase and the cops take it. */
+  private get player(): PlayerSpot {
+    const c = this.lastCar;
+    return c ? { p: [c.p[0], c.p[1]], heading: c.heading, speed: c.speed, z: c.height } : { p: [0, 0], heading: 0, speed: 0, z: 0 };
+  }
+
+  /** A chase begins: with the unit that saw it (or a new one behind the player), and the violations that started it. */
+  private beginChase(from?: number, started: ViolationKind[] = []) {
+    const player = this.player;
+    this.layLow = null;
+    this.chase = newChase(player, started);
+    this.chaseId++;
+    this.chaseEnd = null;
+    this.alertUp = null;
+    this.ambushUntil = 0;
+    this.unitsChange = 0;
+    this.units.startChase(player, from);
+    this.unitsShown = this.units.active.length;
+    this.changed();
+  }
+
   /** KAMOTE from the modes menu: a cop starts right behind the player. Not during a run. */
   startChase(): boolean {
-    if (this.run || this.chasing) return false;
-    this.chase = newChase();
-    this.chaseId++;
-    this.changed();
+    if (this.run || this.chase) return false;
+    this.beginChase();
     return true;
   }
 
@@ -270,12 +389,83 @@ export class GameSession {
   endChase() {
     if (!this.chase) return;
     this.chase = null;
+    this.chaseEnd = null;
+    this.alertUp = null;
+    this.force?.endChase();
     this.changed();
+  }
+
+  /** The street at a point, for a result ("5th Avenue, BGC"). */
+  private whereIs(p: Point): string {
+    if (!this.map) return 'BGC';
+    this.streets ??= streetNameLookup(this.map);
+    const name = this.streets(p);
+    return name ? `${name}, BGC` : 'BGC';
+  }
+
+  /** A chase just ended: the fine paid or the payout credited, and what the result shows. */
+  private settleChase(c: ChaseState) {
+    const before = this.save.pesos;
+    const where = this.whereIs(this.player.p);
+    if (c.phase === 'busted') {
+      const fine = fineFor(c.level);
+      this.updateSave((s) => payFine(s, fine));
+      this.chaseEnd = { fine, payout: null, before, after: this.save.pesos, where, number: this.save.busted, best: false };
+    } else {
+      const payout = payoutFor(c);
+      const best = c.level > this.save.bestGetaway;
+      this.updateSave((s) => creditGetaway(s, payout.total, c.level));
+      this.chaseEnd = { fine: null, payout, before, after: this.save.pesos, where, number: this.save.escaped, best };
+    }
+  }
+
+  /** A violation: in a chase a cop saw, it heats things up; in free roam or while alerted, a cop that sees it starts a chase; during a run, it counts for after. */
+  private onViolation(v: Violation, reports: Map<number, UnitReport>): boolean {
+    this.violations.push(v);
+    const label = VIOLATIONS[v.kind].label;
+    const toast = (note?: string) => {
+      this.toasts = [...this.toasts, { key: ++this.toastKey, text: label, note, until: this.clock + TOAST.time }].slice(-TOAST.most);
+    };
+    if (this.chase) {
+      if (this.chasing && this.chase.seen) {
+        const r = addViolation(this.chase, v.kind);
+        this.chase = r.state;
+        this.chaseEvents(r.events);
+        toast();
+      } else if (this.allToasts) toast();
+      return true;
+    }
+    if (this.run) {
+      if (this.run.phase === 'running' || this.run.phase === 'countdown') {
+        this.runViolations++;
+        toast();
+      } else if (this.allToasts) toast();
+      return true;
+    }
+    const watching = this.units.watching(reports, v.p);
+    if (watching.length) {
+      toast();
+      this.beginChase(watching[0].id, [v.kind]);
+    } else if (this.layLow) {
+      this.layLow = unseenViolation(this.layLow);
+      toast(`+0:${String(LAY_LOW.unseen).padStart(2, '0')} unseen`);
+    } else if (this.allToasts) toast();
+    return true;
+  }
+
+  /** What a chase's events show: the ALERT LEVEL panel; and at the end, the fine or the payout. */
+  private chaseEvents(events: ChaseEvent[]) {
+    const c = this.chase;
+    if (!c) return;
+    for (const e of events) {
+      if (e === 'level') this.alertUp = { level: c.level, until: this.clock + KAMOTE_HUD.alertUp };
+      if (e === 'busted' || e === 'escaped') this.settleChase(c);
+    }
   }
 
   /** TELEPORT & START: the car to the pickup, and the run's intro. */
   teleportStart(runId: string) {
-    if (this.chasing || !this.startRun(runId, true)) return;
+    if (this.locked || this.chase || !this.startRun(runId, true)) return;
     const a = this.place(this.run!.def.from)!;
     this.teleport({ p: a.p, heading: a.heading, z: 0 });
     this.gps = null;
@@ -284,7 +474,7 @@ export class GameSession {
 
   /** DRIVE THERE: a GPS route to the pickup; the intro opens once the car stops there. */
   driveThere(runId: string) {
-    if (this.chasing || !this.startRun(runId, false)) return;
+    if (this.locked || this.chase || !this.startRun(runId, false)) return;
     const a = this.place(this.run!.def.from)!;
     const route = this.routeFromCar(a.anchor);
     this.gps = route && { route, s: 0, target: a.p, kind: 'pickup' };
@@ -296,6 +486,7 @@ export class GameSession {
   begin() {
     if (!this.run || this.run.phase !== 'intro') return;
     this.run = startCountdown(this.run, { impacts: this.lastCar?.impacts ?? 0 });
+    this.runViolations = 0;
     const plan = this.plan(this.run.def.id);
     const b = this.place(this.run.def.to);
     this.gps = plan && b ? { route: plan.route, s: 0, target: b.p, kind: 'dropoff' } : null;
@@ -353,20 +544,54 @@ export class GameSession {
       this.flash = null;
       changed = true;
     }
+    const reports = new Map<number, UnitReport>();
+    for (const c of car.cops ?? []) reports.set(c.id, { p: c.p, seen: c.seen });
     if (this.watchViolations && this.map) {
       this.watch ??= new ViolationWatch({ graph: this.graph, roads: this.map.roads, signals: this.signals, stopEdges: stopSignEdges(this.graph, this.map.dressing ?? []) });
-      for (const v of this.watch.step({ p: car.p, heading: car.heading, height: car.height, speed: car.speed, damage: car.damage ?? 0, copHits: car.copHits ?? 0 }, dt)) {
-        this.violations.push(v);
-        this.toasts = [...this.toasts, { key: ++this.toastKey, text: VIOLATIONS[v.kind].label, until: this.clock + TOAST.time }].slice(-TOAST.most);
+      // While alerted, speeding goes by the posted limits.
+      this.watch.alerted = this.layLow !== null;
+      for (const v of this.watch.step({ p: car.p, heading: car.heading, height: car.height, speed: car.speed, damage: car.damage ?? 0, copHits: car.copHits ?? 0 }, dt)) changed = this.onViolation(v, reports) || changed;
+    }
+    if (this.chase?.phase === 'chasing') {
+      // The chasing cops on the road (none yet: the chase waits for its first).
+      const active = new Set(this.units.active.map((u) => u.id));
+      // A patrol or a parked unit that sees the player joins in.
+      for (const u of this.units.watching(reports, car.p)) this.units.spotted(u.id, car.p, reports);
+      const on = (car.cops ?? []).filter((c) => active.has(c.id) || this.units.get(c.id)?.role === 'chase');
+      // Waiting for its first cop to be on the road; after that it goes on even with none
+      // (all dropped out, backup on its way).
+      if (on.length || this.chase.time > 0) {
+        const before = this.chase;
+        const seer = on.find((c) => c.seen);
+        const near = on.filter((c) => c.distance < CHASE.bustNear).length;
+        const { state, events } = stepChase(before, { seen: seer !== undefined, copDistance: on.length ? Math.min(...on.map((c) => c.distance)) : Infinity, copsNear: near, speed: car.speed, player: this.player }, dt);
+        this.chase = state;
+        this.chaseEvents(events);
+        // The HUD shows the bars: a few updates a second.
+        if (events.length || Math.floor(state.time * 4) !== Math.floor(before.time * 4)) changed = true;
+      }
+    }
+    if (this.map) {
+      const running = this.run !== null;
+      for (const e of this.units.step({ player: this.player, mode: running ? 'run' : this.layLow ? 'alerted' : 'free', level: this.chasing ? this.chase!.level : null, cap: this.copCap, reports, seen: this.chase?.seen ?? false, lastSeen: this.chase?.lastSeen?.p ?? null }, dt)) {
+        if (e.type === 'ambush') this.ambushUntil = this.clock + KAMOTE_HUD.ambush;
+      }
+      if (this.units.version !== this.forceVersion) {
+        this.forceVersion = this.units.version;
+        const n = this.chasing ? this.units.active.length : 0;
+        if (this.chasing && n !== this.unitsShown) this.unitsChange = Math.sign(n - this.unitsShown);
+        this.unitsShown = n;
         changed = true;
       }
     }
-    if (this.chase?.phase === 'chasing' && car.cop) {
-      const before = this.chase;
-      const { state, events } = stepChase(before, { seen: car.cop.seen, copDistance: car.cop.distance, speed: car.speed }, dt);
-      this.chase = state;
-      // The banner shows the BUSTED bar and the seconds to get away: a few updates a second.
-      if (events.length || Math.floor(state.time * 4) !== Math.floor(before.time * 4)) changed = true;
+    if (this.alertUp && this.clock > this.alertUp.until) {
+      this.alertUp = null;
+      changed = true;
+    }
+    if (this.layLow) {
+      const before = this.layLow.left;
+      this.layLow = stepLayLow(this.layLow, dt);
+      if (!this.layLow || Math.floor(before) !== Math.floor(this.layLow.left)) changed = true;
     }
     if (this.toasts.some((t) => t.until < this.clock)) {
       this.toasts = this.toasts.filter((t) => t.until >= this.clock);
@@ -386,6 +611,8 @@ export class GameSession {
           this.gps = null;
         }
         if (e === 'failed') this.gps = null;
+        // Violations during the run: the cops are alerted near the drop-off.
+        if (e === 'done' || e === 'failed') this.alertAfterRun(state.def.to);
       }
       // The running HUD shows the clock and integrity: a few updates a second are plenty for React.
       if (events.length || state.phase !== before || Math.floor(state.time * 4) !== Math.floor((state.time - dt) * 4) || (state.phase === 'countdown' && Math.ceil(state.countdown) !== Math.ceil(state.countdown + dt))) changed = true;
@@ -407,6 +634,15 @@ export class GameSession {
       }
     }
     if (changed) this.changed();
+  }
+
+  /** After a run: with violations during it, COPS ALERTED near the drop-off, and a few units waiting there. */
+  private alertAfterRun(to: string) {
+    const n = this.runViolations;
+    this.runViolations = 0;
+    const place = this.place(to);
+    this.layLow = newLayLow(n, place?.name ?? 'the drop-off');
+    if (this.layLow && place) this.units.placeNear(place.p, KAMOTE_HUD.nearDropoff);
   }
 
   /** Free roam again after a result. */

@@ -16,7 +16,8 @@ import type { MapViewData } from '../geometry/mapView';
 import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
 import { CarArrow, Close } from './icons';
-import { copArrowColors, drawCopArrow, drawMapLabels, drawRoute, drawStop, MAP_COLORS, ROUTE_COLORS, toCanvas, toMap, type MapViewport } from './mapCanvas';
+import { COOLDOWN } from '../kamote/chase';
+import { copArrowColors, drawCopArrow, drawMapLabels, drawRoute, drawSearchRing, drawStop, MAP_ARROW, MAP_COLORS, QUIET_COP, ROUTE_COLORS, toCanvas, toMap, type MapViewport } from './mapCanvas';
 import { MapTiles } from './mapTiles';
 
 export function BigMap({
@@ -126,13 +127,22 @@ function startBigMap(el: HTMLCanvasElement, me: HTMLElement | null, data: MapVie
     drawMapLabels(ctx, data, view);
     if (gps) drawStop(ctx, gps.target, view, 8 * dpr, gps.kind === 'pickup' ? ROUTE_COLORS.pickup : ROUTE_COLORS.dropoff, 12 * dpr);
     else if (game.run?.phase === 'intro' || game.run?.phase === 'countdown') drawStop(ctx, game.run.pickup, view, 8 * dpr, ROUTE_COLORS.pickup, 12 * dpr);
-    // A chasing cop, flashing: drawn again a few times a second while the map is open.
-    const cop = session.cop;
-    if (cop.placed && game.chase) {
-      // As big as the player's arrow (30 px, ui.css `.bigmap .me`).
-      drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, 30 * dpr, copArrowColors(performance.now() / 1000, reduceFlashing), 16 * dpr);
-      if (!reduceFlashing) setTimeout(redraw, 60);
+    // Kamote Mode: the search ring; chasing cops, flashing (drawn again a few times a second
+    // while the map is open); and while alerted or in a chase, the cops with their lights
+    // off in gray, the ones waiting further off too.
+    const chase = game.chasing ? game.chase : null;
+    if (chase?.cooling && chase.lastSeen) drawSearchRing(ctx, chase.lastSeen.p, COOLDOWN.ring, view, 2.5 * dpr);
+    const arrow = MAP_ARROW.bigmap * dpr;
+    const quiet = chase !== null || game.layLow !== null;
+    let flashing = false;
+    if (quiet) for (const u of game.units.list) if (u.role === 'idle' && !session.cops.has(u.id)) drawCopArrow(ctx, u.spot.p, u.spot.heading, view, arrow, QUIET_COP);
+    for (const cop of session.cops.values()) {
+      if (cop.lights) {
+        drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, arrow, copArrowColors(performance.now() / 1000, reduceFlashing), arrow / 2);
+        flashing = true;
+      } else if (quiet) drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, arrow, QUIET_COP);
     }
+    if (flashing && !reduceFlashing) setTimeout(redraw, 60);
     if (me) {
       const [x, y] = toCanvas([car.x, car.y], view, el.width, el.height);
       me.style.left = `${x / dpr}px`;

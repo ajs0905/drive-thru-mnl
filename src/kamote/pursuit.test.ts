@@ -10,7 +10,7 @@ import type { MapData, Point } from '../map/types';
 import { anchorPose, buildRoadGraph, snap } from '../routing/graph';
 import type { Route } from '../routing/route';
 import { CHASE } from './chase';
-import { boosted, CATCH_UP, catchUp, huntTarget, newCatchUp, newDriver, pursue, PURSUIT, setRoute, spawnBehind, trackRoute, wantsRoute, type Moving } from './pursuit';
+import { boosted, CATCH_UP, catchUp, huntTarget, newCatchUp, newDriver, pursue, PURSUIT, setRoute, slotPoint, SLOT, spawnBehind, trackRoute, wantsRoute, type Moving } from './pursuit';
 
 const DT = 1 / 60;
 const TOP = 38;
@@ -194,14 +194,15 @@ describe('the cop driving', () => {
   it('cuts across open ground only when the road way is much longer, or when the player is right there', () => {
     const cop: Moving = { p: [0, 0], heading: 0, speed: 10 };
     const player: Moving = { p: [40, 0], heading: 0, speed: 10 };
-    const byRoad = (length: number) => {
+    // Routes end on the road by the player.
+    const byRoad = (points: [number, number][]) => {
       const d = newDriver();
-      setRoute(d, route([[0, 0], [length / 2, 0], [length / 2, 1]]));
+      setRoute(d, route(points));
       pursue(d, cop, player, true, TOP, DT, input());
       return d.mode;
     };
-    expect(byRoad(45)).toBe('route'); // round a corner: keep to the road
-    expect(byRoad(120)).toBe('close'); // the road goes the long way round: cut across
+    expect(byRoad([[0, 0], [0, -2.5], [40, -2.5]])).toBe('route'); // round a corner: keep to the road
+    expect(byRoad([[0, 0], [0, -40], [40, -40], [40, 0]])).toBe('close'); // the road goes the long way round: cut across
     const near = newDriver();
     setRoute(near, route([[0, 0], [60, 0]]));
     pursue(near, cop, { ...player, p: [PURSUIT.closeAlways - 5, 0] }, true, TOP, DT, input());
@@ -291,5 +292,59 @@ describe('catching up', () => {
     expect(boosted(spec, 0)).toBe(spec);
     expect(boosted(spec, 0.2).tuning).toEqual({ engineForce: 12000, topSpeed: 48 });
     expect(spec.tuning.topSpeed).toBe(40);
+  });
+});
+
+describe('slots round the player', () => {
+  const input = (): DriveInput => ({ throttle: 0, brake: 0, steer: 0, handbrake: false });
+  const player: Moving = { p: [0, 0], heading: 0, speed: 10 };
+  const behind: Moving = { p: [-15, 0], heading: 0, speed: 10 };
+
+  it('puts the doors beside the player and the spot ahead in front of it', () => {
+    expect(slotPoint('left', player)).toEqual([-SLOT.doorBack, SLOT.door]);
+    expect(slotPoint('right', player)).toEqual([-SLOT.doorBack, -SLOT.door]);
+    expect(slotPoint('ahead', player)[0]).toBeGreaterThan(SLOT.ahead);
+    expect(slotPoint('left', player, true)[1]).toBe(SLOT.looseDoor);
+  });
+
+  it('drives a cop behind up to the door it was given, and on past the player for the spot ahead', () => {
+    const left = pursue(newDriver(), behind, player, true, 40, 1 / 60, input(), undefined, 'left');
+    expect(left.steer).toBeGreaterThan(0);
+    expect(left.throttle).toBeGreaterThan(0);
+    const right = pursue(newDriver(), behind, player, true, 40, 1 / 60, input(), undefined, 'right');
+    expect(right.steer).toBeLessThan(0);
+    const ahead = pursue(newDriver(), { ...behind, p: [-3, 4] }, player, true, 40, 1 / 60, input(), undefined, 'ahead');
+    expect(ahead.throttle).toBeGreaterThan(0);
+  });
+
+  it('eases off once it has passed its door', () => {
+    const past = pursue(newDriver(), { p: [8, 3.6], heading: 0, speed: 10 }, player, true, 40, 1 / 60, input(), undefined, 'left');
+    expect(past.throttle).toBe(0);
+  });
+});
+
+describe('a player off the roads', () => {
+  const input = (): DriveInput => ({ throttle: 0, brake: 0, steer: 0, handbrake: false });
+  /** A route straight along x from 0 to 100, ending at the road nearest the player. */
+  const road = (): Route => ({ points: [[0, 0], [100, 0]], acc: [0, 100], length: 100, time: 10, edges: [], from: { edge: 0, s: 0 }, to: { edge: 0, s: 100 } });
+
+  it("drives on in from its route's end after a player in an open space, even out of sight", () => {
+    const d = newDriver();
+    setRoute(d, road());
+    // The player 50 m off the road's end, in a plaza; the cop at the end, facing it.
+    pursue(d, { p: [98, 0], heading: 0, speed: 3 }, { p: [100, 50], heading: 0, speed: 0 }, false, 30, 1 / 60, input());
+    expect(d.mode).toBe('close');
+  });
+
+  it('goes straight for one it sees from further than on the roads', () => {
+    const d = newDriver();
+    setRoute(d, road());
+    pursue(d, { p: [20, 0], heading: 0, speed: 10 }, { p: [100, 50], heading: 0, speed: 0 }, true, 30, 1 / 60, input());
+    expect(d.mode).toBe('close');
+    // On the roads, as far: it keeps to its route.
+    const e = newDriver();
+    setRoute(e, road());
+    pursue(e, { p: [20, 0], heading: 0, speed: 10 }, { p: [100, 2], heading: 0, speed: 10 }, true, 30, 1 / 60, input());
+    expect(e.mode).toBe('route');
   });
 });

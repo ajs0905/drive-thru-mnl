@@ -5,8 +5,9 @@
  *
  * - In a chase: a blue tint at the screen's edges while a cop sees the player; the alert
  *   level and units by the minimap, with four bars (the levels passed full, the current
- *   one filling with the heat), flashing at a level up; one bar at the bottom, BUSTED
- *   while a cop sees the player and EVADE while none does; the ALERT LEVEL panel at a
+ *   one filling with the heat), flashing at a level up, the count popping when it
+ *   changes; one bar at the bottom, BUSTED while a cop sees the player, EVADE while
+ *   losing them, COOLDOWN while they search; the ALERT LEVEL panel at a
  *   level up (the new level's bar pulsing, then staying); AMBUSH AHEAD when an ambusher
  *   comes in.
  * - COPS ALERTED after a run with violations, with its LAY LOW bar.
@@ -42,6 +43,8 @@ export function RunHud({ game }: { game: GameSession }) {
   const left = gps ? Math.max(0, gps.route.length - gps.s) : null;
   const chase = game.chasing ? game.chase : null;
   const units = chase ? game.units.active.length : 0;
+  // The bottom bar: BUSTED while a cop sees the player, EVADE while losing them, COOLDOWN while they search.
+  const bar = !chase ? { kind: '', label: '', fill: 0 } : chase.seen ? { kind: 'busted', label: 'BUSTED', fill: chase.bust } : chase.cooling ? { kind: 'cooldown', label: 'COOLDOWN', fill: chase.cooldown } : { kind: 'evade', label: 'EVADE', fill: chase.evade };
   const alertUp = chase && game.alertUp;
   const layLow = chase ? null : game.layLow;
   return (
@@ -52,7 +55,10 @@ export function RunHud({ game }: { game: GameSession }) {
           <div className="heat-text">
             <b>ALERT {chase.level}</b>
             <small>
-              {units} {units === 1 ? 'UNIT' : 'UNITS'}
+              <em key={units} className={game.unitsChange > 0 ? 'up' : game.unitsChange < 0 ? 'down' : ''}>
+                {units}
+              </em>{' '}
+              {units === 1 ? 'UNIT' : 'UNITS'}
             </small>
           </div>
           <div className="heat-bars">
@@ -65,10 +71,10 @@ export function RunHud({ game }: { game: GameSession }) {
         </div>
       )}
       {chase && (
-        <div className={chase.seen ? 'chase-bar busted' : 'chase-bar evade'} role="status" aria-label={chase.seen ? `Busted ${Math.round(chase.bust * 100)}%` : `Evade ${Math.round(chase.evade * 100)}%`}>
-          <span>{chase.seen ? 'BUSTED' : 'EVADE'}</span>
+        <div className={`chase-bar ${bar.kind}`} role="status" aria-label={`${bar.label} ${Math.round(bar.fill * 100)}%`}>
+          <span>{bar.label}</span>
           <i>
-            <i style={{ width: `${(chase.seen ? chase.bust : chase.evade) * 100}%` }} />
+            <i style={{ width: `${bar.fill * 100}%` }} />
           </i>
         </div>
       )}
@@ -88,7 +94,7 @@ export function RunHud({ game }: { game: GameSession }) {
           </div>
         </div>
       )}
-      {chase && game.clock < game.ambushUntil && (
+      {chase && chase.seen && game.clock < game.ambushUntil && (
         <div className="ambush" role="alert">
           <Warning />
           AMBUSH AHEAD: WATCH OUT!
@@ -112,7 +118,7 @@ export function RunHud({ game }: { game: GameSession }) {
           </div>
         </div>
       )}
-      {layLow && layLow.total - layLow.left < LAY_LOW_HINT && <div className="lay-low-hint">Drive clean to drain it: under the limit, stop at reds. A cop that sees a violation starts a chase.</div>}
+      {layLow && layLow.total - layLow.left < LAY_LOW_HINT && <div className="lay-low-hint">DO NOT VIOLATE ANY TRAFFIC RULES!</div>}
       {run?.phase === 'to-pickup' && (
         <div className="run-banner">
           <span className="tag pickup">PICKUP</span>

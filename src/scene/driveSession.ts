@@ -12,6 +12,19 @@ export interface MapPose {
   z: number;
 }
 
+/** A cop car's report (DriveSession.cops). */
+export interface CopReport {
+  x: number;
+  y: number;
+  heading: number;
+  speed: number;
+  seen: boolean;
+  distance: number;
+  lights: boolean;
+  mode: string;
+  route: [number, number][] | null;
+}
+
 export class DriveSession {
   /**
    * Written by the car every frame: map position (m), height (m), map heading (rad), forward
@@ -22,11 +35,13 @@ export class DriveSession {
    */
   readonly car = { x: 0, y: 0, height: 0, heading: 0, speed: 0, placed: false, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false, damage: 0, copHits: 0 };
   /**
-   * Written by the chase's cop every frame (CopCar.tsx): placed yet, where it is (map
-   * position, heading, forward speed), whether it sees the player and how far it is
-   * (center to center, m); and for the `?debug` minimap, what it's doing and its route.
+   * Written by each cop car on the road every frame (CopCar.tsx), by its unit's id
+   * (kamote/units.ts): where it is (map position, heading, forward speed), whether it
+   * sees the player and how far it is (center to center, m), whether its lights are on
+   * (in a chase); and for the `?debug` minimap, what it's doing and its route. Removed
+   * when the car goes.
    */
-  readonly cop = { placed: false, x: 0, y: 0, heading: 0, speed: 0, seen: false, distance: Infinity, mode: '', route: null as [number, number][] | null };
+  readonly cops = new Map<number, CopReport>();
   /** Held by the touch controls; merged with the keyboard's. */
   readonly touch: DriveKeys = { ...NO_KEYS };
   /** The car is held still (a run's countdown): input is ignored, the handbrake is on. */

@@ -267,6 +267,31 @@ export function copArrowColors(time: number, reduceFlashing: boolean): { fill: s
   return { fill: g.red >= 0.5 ? '#ff3b30' : g.blue >= 0.5 ? '#2f6bff' : '#ffffff', edge: '#111111' };
 }
 
+/** A cop car with its lights off (waiting, or leaving a chase) on a map: gray. */
+export const QUIET_COP = { fill: '#9aa3ad', edge: '#111111' };
+
+/**
+ * The arrows' sizes on the maps, the player's and the cops' alike: a share of the
+ * minimap's width (ui.css `.minimap .me` matches), and CSS px on the big map (`.bigmap .me`).
+ */
+export const MAP_ARROW = { minimap: 0.11, bigmap: 22 };
+
+/** The search ring (kamote/chase.ts `COOLDOWN.ring`): where the cops are looking for a player they lost, dashed orange. */
+export function drawSearchRing(ctx: CanvasRenderingContext2D, center: Point, radius: number, view: MapViewport, line: number) {
+  const { width: w, height: h } = ctx.canvas;
+  const [x, y] = toCanvas(center, view, w, h);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, radius * view.scale, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 125, 34, 0.12)';
+  ctx.fill();
+  ctx.setLineDash([line * 2.5, line * 1.6]);
+  ctx.lineWidth = line;
+  ctx.strokeStyle = '#ff7d22';
+  ctx.stroke();
+  ctx.restore();
+}
+
 /**
  * A chasing cop on a map: an arrow like the player's, drawn in a `size` px box like the
  * player's icon (CarArrow, 24 units across) so they're the same size, pointing the cop's

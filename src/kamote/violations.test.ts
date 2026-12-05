@@ -187,6 +187,13 @@ describe('property damage and ramming', () => {
     expect(tally.update(0, [4, 5])).toBe(1); // 5 knocked again
     expect(tally.count).toBe(4);
   });
+
+  it("doesn't count pieces someone else knocked over (a cop, traffic)", () => {
+    const tally = new DamageTally([[]]);
+    expect(tally.update(0, [1, 2], (k) => k === 2)).toBe(1);
+    expect(tally.update(0, [1, 2, 3])).toBe(1); // 1 was known already: never counts
+    expect(tally.count).toBe(2);
+  });
 });
 
 describe('a reset or a teleport', () => {

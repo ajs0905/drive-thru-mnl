@@ -8,10 +8,16 @@
  *   BUSTED bar from filling.
  * - **Close** (in sight, within `direct` m): it drives for a spot by the player and stops
  *   there: behind a player it's following, or ahead of one coming at it (a block), at a
- *   speed it can still stop from in time. Past `closeAlways` m it only cuts across like
+ *   speed it can still stop from in time. With a slot (`SlotName`, given out by
+ *   kamote/units.ts so several cops spread round the player), a cop going the player's
+ *   way drives for its slot instead: beside a door, or ahead of the player. Past `closeAlways` m it only cuts across like
  *   this when the way by road is `shortcut` times as long or more (a plaza, a lot), not to
  *   round a corner. The drive only says it sees the player when they're on the same level
  *   (a player up on a flyover isn't one to drive straight at).
+ * - **Off the roads**: with the player in a plaza, a lot or another open space (away from
+ *   where its route ends), it goes straight for them from further (`directOffRoad` m),
+ *   and from its route's end goes on in after them even out of sight, instead of
+ *   circling round the end of the road.
  * - **Route** (further, or out of sight): it follows a route (planned about once a second,
  *   `PURSUIT.replan`) to the player, or out of sight to where it last saw the player and
  *   on the way the player was going (`huntTarget`), with pure pursuit steering, slowing for bends and for
@@ -43,6 +49,10 @@ export const PURSUIT = {
   direct: 60,
   closeAlways: 25,
   shortcut: 1.5,
+  /** The player off the roads (more than `offRoad` m from where its route ends: a plaza, a lot, an open space): in sight within `directOffRoad` m it goes straight for them; and at its route's end (within `routeEnd` m) it drives on for them, seen or not, instead of circling there. */
+  offRoad: 12,
+  directOffRoad: 120,
+  routeEnd: 12,
   /** The cops' roads go against one-ways, at this many times the time; out of sight it heads where it last saw the player, then on the way the player was going for up to `guessFor` s of the player's speed then. */
   againstOneWay: 1.3,
   guessFor: 6,
@@ -94,6 +104,37 @@ export const PURSUIT = {
   stuckAfter: 1.5,
   backFor: 1.3,
 };
+
+/**
+ * Where a cop takes up position round the player (kamote/units.ts hands them out): behind,
+ * beside the left or right door, or ahead. `SLOT` sets them: the doors `door` m to the
+ * side and `doorBack` m back (a loose door at alert level 1: `looseDoor` and `looseBack`),
+ * ahead `ahead` m plus `aheadPerSpeed` s of the player's speed. While closing on a door
+ * or ahead it steers for a point `steerAhead` m (at least, or half a second of speed)
+ * past its spot, so it runs alongside instead of cutting in.
+ */
+export type SlotName = 'behind' | 'left' | 'right' | 'ahead';
+
+export const SLOT = { door: 3.6, doorBack: 1, looseDoor: 5, looseBack: 4, ahead: 12, aheadPerSpeed: 0.6, steerAhead: 4 };
+
+/** A slot's spot from the player (m): along the way it points (ahead positive), and to its left. `speed` is the player's (m/s). */
+export function slotOffset(slot: SlotName, speed: number, loose = false): [number, number] {
+  const P = PURSUIT;
+  const ahead = Math.max(0, speed);
+  if (slot === 'left' || slot === 'right') {
+    const side = slot === 'left' ? 1 : -1;
+    return loose ? [-SLOT.looseBack, side * SLOT.looseDoor] : [-SLOT.doorBack, side * SLOT.door];
+  }
+  if (slot === 'ahead') return [SLOT.ahead + ahead * SLOT.aheadPerSpeed, 0];
+  return [-Math.max(P.minGap, P.gap + ahead * P.gapPerSpeed - ahead * P.lead), 0];
+}
+
+/** A slot's spot on the map for a player. */
+export function slotPoint(slot: SlotName, player: Moving, loose = false): Point {
+  const [along, left] = slotOffset(slot, player.speed, loose);
+  const [fx, fy] = [Math.cos(player.heading), Math.sin(player.heading)];
+  return [player.p[0] + fx * along - fy * left, player.p[1] + fy * along + fx * left];
+}
 
 /** What the cop is doing (for the `?debug` minimap). */
 export type CopMode = 'route' | 'close' | 'hold' | 'turn' | 'back';
@@ -181,8 +222,18 @@ export function trackRoute(route: Route, p: Point, from: number, to: number): nu
   return best.s;
 }
 
-/** The cop's input for this step. `top` is its car's top speed (m/s); `feel`, what its feelers found. */
-export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR): DriveInput {
+/** Whether the cop, with a route, goes straight for the player (or its slot) instead of along it. */
+function closeIn(route: Route, s: number, cop: Moving, player: Moving, seen: boolean, dist: number): boolean {
+  const P = PURSUIT;
+  const end = route.points[route.points.length - 1];
+  const offRoad = Math.hypot(end[0] - player.p[0], end[1] - player.p[1]) > P.offRoad;
+  if (seen && (dist < P.direct || (offRoad && dist < P.directOffRoad)) && (dist < P.closeAlways || offRoad || route.length - s > P.shortcut * dist)) return true;
+  // At the end of the road way to a player off the roads: on in, seen or not.
+  return offRoad && dist < P.directOffRoad && Math.hypot(end[0] - cop.p[0], end[1] - cop.p[1]) < P.routeEnd;
+}
+
+/** The cop's input for this step. `top` is its car's top speed (m/s); `feel`, what its feelers found; `slot`, where round the player it goes (`loose`: the level 1 door). */
+export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR, slot: SlotName = 'behind', loose = false): DriveInput {
   const P = PURSUIT;
   const dist = Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]);
   const ahead = Math.max(0, player.speed);
@@ -191,13 +242,23 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
   if (seen && dist < P.hold && Math.abs(player.speed) < P.holdSpeed) {
     d.mode = 'hold';
     want = 0;
-  } else if ((seen && dist < P.direct && (dist < P.closeAlways || !d.route || d.route.length - d.s > P.shortcut * dist)) || !d.route) {
+  } else if (!d.route || closeIn(d.route, d.s, cop, player, seen, dist)) {
     d.mode = 'close';
     const [fx, fy] = [Math.cos(player.heading), Math.sin(player.heading)];
     // Ahead of the player (in front of its nose): block it there; otherwise follow behind.
     const inFront = (cop.p[0] - player.p[0]) * fx + (cop.p[1] - player.p[1]) * fy > 0;
     const blockAt = P.block + ahead * P.blockPerSpeed;
-    if (inFront && dist < blockAt) {
+    if (slot !== 'behind' && Math.cos(cop.heading - player.heading) > 0.3) {
+      // Going the player's way: to its slot, at the player's speed plus what it can still
+      // shed in time (or less, past it), steering for a point beyond it to run alongside.
+      const spot = slotPoint(slot, player, loose);
+      const along = (spot[0] - cop.p[0]) * fx + (spot[1] - cop.p[1]) * fy;
+      const toSpot = Math.hypot(spot[0] - cop.p[0], spot[1] - cop.p[1]);
+      const closing = toSpot < P.arrive ? 0 : Math.sqrt(2 * P.closing * Math.max(0, toSpot - 1));
+      want = along >= 0 ? ahead + closing : Math.max(0, ahead - Math.sqrt(2 * P.closing * Math.max(0, -along - 1)));
+      const past = Math.max(SLOT.steerAhead, ahead * 0.5);
+      aim = [spot[0] + fx * past, spot[1] + fy * past];
+    } else if (inFront && dist < blockAt) {
       // Already between the player and its block spot: stop right here, facing the player.
       want = 0;
     } else {
