@@ -14,19 +14,24 @@
  * player (Traffic.tsx), the traffic lights cycle (SignalLights.tsx), and the modes run
  * alongside (RunDriver.tsx). On tiers
  * that have it, fast driving blurs the screen's edges (SpeedBlur.tsx).
+ *
+ * For testing Kamote Mode's cars, `car` swaps the player's car (`?drive=` a cop) and
+ * `lineup` parks the five cops behind the start (`?cops`, CopLineup.tsx).
  */
 import { useThree } from '@react-three/fiber';
 import { CuboidCollider, Physics, RigidBody, TrimeshCollider, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Vector3 } from 'three';
 import { curbFinder } from '../car/curbSpot';
 import { resetSpotFinder } from '../car/resetSpot';
 import { headingOfDirection, spawnOnRoad, yawForHeading, type Spawn } from '../car/spawn';
 import type { ResetPose } from '../car/vehicle';
+import { copById } from '../car/cops';
 import { restLift, SEDAN } from '../car/spec';
 import { buildCollision } from '../geometry/collision';
 import type { Dressing, MapData } from '../map/types';
 import { Car } from './Car';
+import { CopLineup } from './CopLineup';
 import { ROAD_Y } from './cityGeometry';
 import { ParkedPhysics } from './ParkedPhysics';
 import type { DriveSession } from './driveSession';
@@ -58,6 +63,9 @@ export default function Drive({
   traffic = 0,
   trafficNear = 90,
   signalsNear = 300,
+  car,
+  lineup = false,
+  reduceFlashing = false,
 }: {
   map: MapData;
   parked?: ParkedPoses;
@@ -77,7 +85,14 @@ export default function Drive({
   trafficNear?: number;
   /** How far (m) the traffic lights' lamps are drawn lit (as far as the poles themselves). */
   signalsNear?: number;
+  /** The id of a cop car to drive instead of the Sedan (car/cops.ts); anything else means the Sedan. */
+  car?: string | null;
+  /** Park the cops behind the start, for testing them. */
+  lineup?: boolean;
+  /** Settings' Reduce flashing (light bars glow steady). */
+  reduceFlashing?: boolean;
 }) {
+  const spec = useMemo(() => copById(car) ?? SEDAN, [car]);
   const get = useThree((s) => s.get);
   const speed = useRef(0);
   const reportSpeed = useCallback((v: number) => {
@@ -85,14 +100,14 @@ export default function Drive({
   }, []);
   // Decided once, when driving starts.
   const spawn = useMemo(() => {
-    if (start) return { position: [start.p[0], GROUND_Y + restLift(SEDAN), -start.p[1]] as [number, number, number], yaw: yawForHeading(start.heading) };
+    if (start) return { position: [start.p[0], GROUND_Y + restLift(spec), -start.p[1]] as [number, number, number], yaw: yawForHeading(start.heading) };
     const { controls, camera } = get();
     const target = (controls as unknown as { target?: Vector3 } | null)?.target ?? new Vector3();
     const dir = camera.getWorldDirection(new Vector3());
     const facing = headingOfDirection(dir.x, dir.z);
     const s = spawnOnRoad(map, [target.x, -target.z], facing) ?? { p: [target.x, -target.z], heading: facing };
-    return { position: [s.p[0], GROUND_Y + restLift(SEDAN), -s.p[1]] as [number, number, number], yaw: yawForHeading(s.heading) };
-  }, [map, get, start]);
+    return { position: [s.p[0], GROUND_Y + restLift(spec), -s.p[1]] as [number, number, number], yaw: yawForHeading(s.heading) };
+  }, [map, get, start, spec]);
 
   const solid = useMemo(() => buildCollision(map, { surfaceY: ROAD_Y }), [map]);
   // The reset key's open-road search (car/resetSpot.ts). Building it takes about 100 ms
@@ -127,7 +142,12 @@ export default function Drive({
         {/* Decks need road grip; their sides are thin enough that it barely matters. */}
         {solid.structures.indices.length > 0 && <TrimeshCollider args={[solid.structures.vertices, solid.structures.indices]} friction={1} restitution={0.1} />}
       </RigidBody>
-      <Car spec={SEDAN} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} session={session} paused={paused} findReset={findReset} bodyRef={carBody} />
+      <Car spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} />
+      {lineup && (
+        <Suspense fallback={null}>
+          <CopLineup spawn={spawn} groundY={GROUND_Y} reduceFlashing={reduceFlashing} />
+        </Suspense>
+      )}
       {props && <PropPhysics knock={props.knock} broke={props.broke} knockPoses={props.knockPoses} breakPoses={props.breakPoses} debris={props.debris} spawn={spawnAt} car={carBody} />}
       {parked && map.parked && <ParkedPhysics cars={map.parked} poses={parked} spawn={spawnAt} />}
       {roadblocks && roadblocks.loose.length > 0 && (

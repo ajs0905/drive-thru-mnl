@@ -39,7 +39,7 @@ import { DriveLoading } from './ui/DriveLoading';
 import { Hud } from './ui/Hud';
 import { Menu, type LoadStatus } from './ui/Menu';
 import { AboutPanel, PauseMenu, SettingsPanel } from './ui/Panels';
-import { loadShowStats, saveShowStats } from './ui/prefs';
+import { loadReduceFlashing, loadShowStats, saveReduceFlashing, saveShowStats } from './ui/prefs';
 import { useSideways } from './ui/sideways';
 import { TouchControls } from './ui/TouchControls';
 import { ModesMenu } from './ui/ModesMenu';
@@ -59,6 +59,9 @@ const PARAMS = new URLSearchParams(window.location.search);
 const MAP_VIEW = PARAMS.has('cam') || PARAMS.get('view') === 'map';
 /** Frame rate, draw calls and triangles in a corner: `?debug` (and always in the map view), or turned on in Settings. */
 const DEBUG = MAP_VIEW || PARAMS.has('debug');
+/** For testing Kamote Mode's cars: `?drive=tuner` (or another cop id) drives that cop, `?cops` parks all five behind the start. */
+const DRIVE_CAR = PARAMS.get('drive');
+const COP_LINEUP = PARAMS.has('cops');
 /** Seconds of driving physics before the first welcome card opens: the car has landed and the camera has settled. */
 const WELCOME_AFTER = 0.9;
 
@@ -217,6 +220,11 @@ export default function App() {
   const pickStats = (on: boolean) => {
     saveShowStats(on);
     setShowStats(on);
+  };
+  const [reduceFlashing, setReduceFlashing] = useState(loadReduceFlashing);
+  const pickReduceFlashing = (on: boolean) => {
+    saveReduceFlashing(on);
+    setReduceFlashing(on);
   };
   const settings = QUALITY[quality];
   // Performance factor: 1 = full resolution for the tier, lower when FPS drops.
@@ -530,6 +538,9 @@ export default function App() {
                 traffic={MAP_VIEW ? 0 : settings.traffic}
                 trafficNear={settings.trafficNear}
                 signalsNear={settings.dressingMid}
+                car={DRIVE_CAR}
+                lineup={COP_LINEUP}
+                reduceFlashing={reduceFlashing}
               />
             )}
           </Suspense>
@@ -636,7 +647,9 @@ export default function App() {
 
       {driving && help && <Welcome touch={TOUCH} first={help === 'first'} onClose={closeHelp} />}
 
-      {panel === 'settings' && <SettingsPanel quality={quality} onQuality={pickQuality} stats={showStats} onStats={pickStats} onClose={() => setPanel(null)} />}
+      {panel === 'settings' && (
+        <SettingsPanel quality={quality} onQuality={pickQuality} stats={showStats} onStats={pickStats} reduceFlashing={reduceFlashing} onReduceFlashing={pickReduceFlashing} onClose={() => setPanel(null)} />
+      )}
       {panel === 'about' && <AboutPanel map={map} onClose={() => setPanel(null)} />}
 
       {gpuLost && (

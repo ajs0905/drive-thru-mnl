@@ -80,6 +80,12 @@ export interface CarSpec {
   id: string;
   /** Path under the site's base URL. */
   model: string;
+  /** A lighter version of the model for when it's far from the camera (the cops have one). */
+  farModel?: string;
+  /** The game adds reverse lamps to the tail lights (the pack Sedan has none); false for models that come with their own. */
+  reverseLamps?: boolean;
+  /** A roof light bar: the model has `sirenRed` (and `sirenBlue`) parts that flash (car/sirens.ts). */
+  sirens?: boolean;
   mass: number;
   /** Chassis collider: half extents and the height of its center. */
   halfExtents: [number, number, number];

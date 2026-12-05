@@ -56,7 +56,7 @@ Settings (from the menu or the pause menu) has three tiers. The game picks one o
 | Speed blur | Off | On | On |
 | Resolution | 60 to 100% | 75 to 125% | 100 to 125% |
 
-The resolution moves within its range with the frame rate. Settings also has "Show FPS & render stats" (frame rate, draw calls and triangles while driving).
+The resolution moves within its range with the frame rate. Settings also has "Show FPS & render stats" (frame rate, draw calls and triangles while driving) and "Reduce flashing": police light bars glow steady instead of flashing, and the car doesn't blink after a reset. It starts on if the device is set to reduce motion. Flashing light bars stay under 2 color changes a second either way.
 
 ## Options for testing
 
@@ -69,3 +69,5 @@ Added to the address, for development and bug reports:
 | `?view=map` | Free camera map view, the one map QA's links open |
 | `?cam=x,y,z,tx,ty,tz` | Put the camera at a spot looking at another (three.js coordinates); include it with bug screenshots |
 | `?render=always` | Draw every frame, even when nothing changes |
+| `?drive=patrol-sedan` | Drive a Kamote Mode cop car instead of the Sedan: `patrol-sedan`, `tuner`, `light-suv`, `suv` or `interceptor` |
+| `?cops` | Park the five cop cars in a row behind the start, light bars on; drive about 60 m away to see them switch to their lighter far models |

@@ -10,6 +10,9 @@
  * controls' target along with the car keeps the sun's shadow area and the prop distance
  * limits centered on it. Each frame the car also writes where it is to the drive session
  * (for the HUD), and each physics step reads the touch buttons from it.
+ *
+ * A cop car (`?drive=`, for testing) also flashes its light bar (car/sirens.ts), or keeps
+ * it glowing steady with Reduce flashing, which also skips the blink after a reset.
  */
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import { RigidBody, useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
@@ -20,9 +23,10 @@ import { kick, STILL, stepBody } from '../car/bodyMotion';
 import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, shakeOffset, speedFov, turnToward, type Vec3 } from '../car/chaseCamera';
 import { inputFromKeys, KEY_BINDINGS, NO_KEYS, type DriveInput } from '../car/controls';
 import { headingOfDirection, yawForHeading } from '../car/spawn';
+import { sirenGlow } from '../car/sirens';
 import { restLift, wheelHardPoint, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, poseLost, resetOnGround, RESET, setupWheels, stepVehicle, type DriveState, type ResetPose, type VehicleController } from '../car/vehicle';
-import { blinkAfterReset, blobShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos } from './carModel';
+import { blinkAfterReset, blobShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
 import { mergeKeys, type DriveSession } from './driveSession';
 
 /** Seconds upside down (or fallen off the world) before the car puts itself back on its wheels. */
@@ -43,6 +47,7 @@ export function Car({
   paused = false,
   findReset,
   bodyRef,
+  reduceFlashing = false,
 }: {
   spec: CarSpec;
   spawn: { position: Vec3; yaw: number };
@@ -58,9 +63,12 @@ export function Car({
   findReset?: (x: number, y: number, z: number, heading: number) => ResetPose | null;
   /** Where to keep the car's rigid body, for others that need it (the breakaway props). */
   bodyRef?: RefObject<RapierRigidBody | null>;
+  /** Settings' Reduce flashing: a steady light bar and no blink after a reset. */
+  reduceFlashing?: boolean;
 }) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}${spec.model}`);
-  const model = useMemo(() => prepareCarModel(gltf.scene), [gltf]);
+  const model = useMemo(() => prepareCarModel(gltf.scene, { reverseLamps: spec.reverseLamps !== false }), [gltf, spec]);
+  const glow = useMemo(() => ({ red: 0, blue: 0 }), []);
   const shadow = useMemo(() => blobShadow(spec), [spec]);
   const sunShadow = useMemo(() => sunShadowMesh(), []);
   useEffect(
@@ -203,8 +211,10 @@ export function Car({
       node.rotation.set(vc.wheelRotation(i) ?? 0, vc.wheelSteering(i) ?? 0, 0);
     });
 
-    // Blinking for a moment after a reset.
-    blinkAfterReset(model, sim.current.time - sim.current.lastReset);
+    // Blinking for a moment after a reset (not with Reduce flashing).
+    if (reduceFlashing) model.root.visible = true;
+    else blinkAfterReset(model, sim.current.time - sim.current.lastReset);
+    if (spec.sirens) updateSirens(model, sirenGlow(state.clock.elapsedTime, reduceFlashing ? 'steady' : 'flash', glow));
 
     const v = view.current;
     const drive = sim.current.drive;
