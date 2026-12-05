@@ -111,7 +111,7 @@ describe.each(NAMES)('%s', async (name) => {
         expect(lamp.halos.length).toBeGreaterThan(0);
         for (const h of lamp.halos) expect(h.getWorldPosition(new Vector3()).y).toBeGreaterThan(roof - SIRENS.roofBand - 0.1);
       }
-      updateSirens(model, sirenGlow(SIRENS.period * 0.25, 'flash'));
+      updateSirens(model, { red: 1, blue: 0 }); // the red flash
       expect(red!.material.emissiveIntensity).toBeCloseTo(LAMPS.siren.on);
       expect(red!.halos.every((h) => h.visible)).toBe(true);
       if (blue) expect(blue.halos.every((h) => !h.visible)).toBe(true);

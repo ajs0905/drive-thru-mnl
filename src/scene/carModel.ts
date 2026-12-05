@@ -111,8 +111,8 @@ export function restoreShine(geometry: BufferGeometry) {
 
 /**
  * A copy of the loaded model with the city's flat Lambert look (colors are per vertex), plus
- * the shine. `reverseLamps: false` for models that bring their own (REVERSE_LAMP is placed
- * for the Sedan).
+ * the shine. Pass the car's spec: `reverseLamps: false` for models that bring their own
+ * (REVERSE_LAMP is placed for the Sedan).
  */
 export function prepareCarModel(scene: Object3D, { reverseLamps: addReverse = true }: { reverseLamps?: boolean } = {}): CarModel {
   const root = new Group();

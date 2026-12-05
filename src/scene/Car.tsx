@@ -67,7 +67,7 @@ export function Car({
   reduceFlashing?: boolean;
 }) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}${spec.model}`);
-  const model = useMemo(() => prepareCarModel(gltf.scene, { reverseLamps: spec.reverseLamps !== false }), [gltf, spec]);
+  const model = useMemo(() => prepareCarModel(gltf.scene, spec), [gltf, spec]);
   const glow = useMemo(() => ({ red: 0, blue: 0 }), []);
   const shadow = useMemo(() => blobShadow(spec), [spec]);
   const sunShadow = useMemo(() => sunShadowMesh(), []);

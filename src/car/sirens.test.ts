@@ -1,46 +1,54 @@
 import { describe, expect, it } from 'vitest';
 import { sirenGlow, sirenSpots, SIRENS } from './sirens';
 
-/** Times (s) a lamp crosses half brightness going up, over `seconds`, sampled finely. */
-function flashes(seconds: number, color: 'red' | 'blue' | 'both'): number[] {
-  const times: number[] = [];
-  let before = { red: 0, blue: 0 };
-  for (let i = 0; i <= seconds * 600; i++) {
-    const t = i / 600;
-    const now = sirenGlow(t, 'flash');
-    for (const c of ['red', 'blue'] as const) if ((color === 'both' || color === c) && now[c] >= 0.5 && before[c] < 0.5) times.push(t);
-    before = now;
+/** Each stretch (start, end in seconds) that `color` is over half bright, over `seconds`, sampled finely. */
+function litSpans(seconds: number, color: 'red' | 'blue'): [number, number][] {
+  const spans: [number, number][] = [];
+  let since: number | null = null;
+  for (let i = 0; i <= seconds * 2000; i++) {
+    const t = i / 2000;
+    const on = sirenGlow(t, 'flash')[color] >= 0.5;
+    if (on && since === null) since = t;
+    if (!on && since !== null) {
+      spans.push([since, t]);
+      since = null;
+    }
   }
-  return times.sort((a, b) => a - b);
+  return spans;
 }
 
 describe('the light bar', () => {
   it('flashes red, then blue, never both at once', () => {
-    for (let t = 0; t < 5; t += 0.01) {
+    const half = SIRENS.period / 2;
+    let [red, blue] = [0, 0];
+    for (let t = 0; t < half; t += 0.001) {
       const g = sirenGlow(t, 'flash');
-      expect(Math.min(g.red, g.blue)).toBe(0);
-      expect(Math.max(g.red, g.blue)).toBeLessThanOrEqual(1);
+      expect(g.blue).toBe(0);
+      red = Math.max(red, g.red);
     }
-    expect(sirenGlow(SIRENS.period * 0.25, 'flash')).toEqual({ red: 1, blue: 0 });
-    expect(sirenGlow(SIRENS.period * 0.75, 'flash')).toEqual({ red: 0, blue: 1 });
+    for (let t = half + 0.0005; t < SIRENS.period; t += 0.001) {
+      const g = sirenGlow(t, 'flash');
+      expect(g.red).toBe(0);
+      blue = Math.max(blue, g.blue);
+    }
+    expect(red).toBe(1);
+    expect(blue).toBe(1);
   });
 
-  it('changes color fewer than 3 times in any second (the photosensitive limit), each color about once a second', () => {
-    const all = flashes(20, 'both');
-    const most = Math.max(...all.map((a) => all.filter((b) => b >= a && b <= a + 1).length));
-    expect(most).toBeLessThan(3);
-    expect(flashes(20, 'red').length).toBeGreaterThanOrEqual(15);
+  it('flashes fast: each color several times a second, in quick pairs', () => {
+    for (const color of ['red', 'blue'] as const) {
+      const perSecond = litSpans(10, color).length / 10;
+      expect(perSecond).toBeGreaterThanOrEqual(3);
+      expect(perSecond).toBeLessThanOrEqual(6);
+    }
+    const red = litSpans(SIRENS.period, 'red');
+    expect(red).toHaveLength(SIRENS.pulses);
   });
 
-  it('fades in and out instead of switching hard', () => {
-    let jump = 0;
-    let last = sirenGlow(0, 'flash').red;
-    for (let i = 1; i < 2000; i++) {
-      const red = sirenGlow(i / 1000, 'flash').red;
-      jump = Math.max(jump, Math.abs(red - last));
-      last = red;
-    }
-    expect(jump).toBeLessThan(0.05); // per millisecond
+  it('keeps each flash, and the dark between two, long enough to show at 30 frames a second', () => {
+    const spans = litSpans(5, 'red');
+    for (const [a, b] of spans) expect(b - a).toBeGreaterThan(1 / 30);
+    for (let i = 1; i < spans.length; i++) expect(spans[i][0] - spans[i - 1][1]).toBeGreaterThan(1 / 30);
   });
 
   it('glows steady with Reduce flashing, and not at all when off', () => {
@@ -51,7 +59,7 @@ describe('the light bar', () => {
   });
 
   it('keeps flashing the same way before time zero (clocks that start negative)', () => {
-    expect(sirenGlow(-SIRENS.period * 0.75, 'flash')).toEqual(sirenGlow(SIRENS.period * 0.25, 'flash'));
+    for (const f of [0.1, 0.3, 0.6, 0.85]) expect(sirenGlow(-SIRENS.period * (1 - f), 'flash')).toEqual(sirenGlow(SIRENS.period * f, 'flash'));
   });
 });
 

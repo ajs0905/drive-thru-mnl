@@ -56,7 +56,7 @@ Settings (from the menu or the pause menu) has three tiers. The game picks one o
 | Speed blur | Off | On | On |
 | Resolution | 60 to 100% | 75 to 125% | 100 to 125% |
 
-The resolution moves within its range with the frame rate. Settings also has "Show FPS & render stats" (frame rate, draw calls and triangles while driving) and "Reduce flashing": police light bars glow steady instead of flashing, and the car doesn't blink after a reset. It starts on if the device is set to reduce motion. Flashing light bars stay under 2 color changes a second either way.
+The resolution moves within its range with the frame rate. Settings also has "Show FPS & render stats" (frame rate, draw calls and triangles while driving) and "Reduce flashing": police light bars glow steady instead of flashing, and the car doesn't blink after a reset. It starts on if the device is set to reduce motion.
 
 ## Options for testing
 

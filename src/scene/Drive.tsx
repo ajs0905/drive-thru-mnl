@@ -145,7 +145,7 @@ export default function Drive({
       <Car spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} />
       {lineup && (
         <Suspense fallback={null}>
-          <CopLineup spawn={spawn} groundY={GROUND_Y} reduceFlashing={reduceFlashing} />
+          <CopLineup spawn={spawn} groundY={GROUND_Y} findReset={findReset} reduceFlashing={reduceFlashing} />
         </Suspense>
       )}
       {props && <PropPhysics knock={props.knock} broke={props.broke} knockPoses={props.knockPoses} breakPoses={props.breakPoses} debris={props.debris} spawn={spawnAt} car={carBody} />}

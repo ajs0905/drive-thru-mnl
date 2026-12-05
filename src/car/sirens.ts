@@ -2,19 +2,24 @@
  * The cops' roof light bars: how bright the red and the blue lamps are at a moment, and
  * where their glows go. Pure, on plain numbers and arrays.
  *
- * Flashing is a slow wig-wag: red, then blue, each once per `SIRENS.period`, with soft
- * edges. The bar changes color under twice a second, well under the 3 flashes a second
- * that can set off photosensitive seizures. With Reduce flashing (Settings) the bar
- * glows steady instead.
+ * Flashing is fast, like a real light bar: two quick flashes of red, then two of blue,
+ * `SIRENS.period` for the whole round (four flashes of each color a second). Each flash
+ * stays lit and dark long enough to show at 30 frames a second. The bar is a small part
+ * of the screen; for anyone sensitive to flashing lights, Reduce flashing (Settings)
+ * makes it glow steady instead.
  */
 
 export type SirenMode = 'off' | 'flash' | 'steady';
 
 export const SIRENS = {
-  /** Seconds for one red flash and one blue flash. */
-  period: 1.1,
-  /** Share of each flash spent fading in, and again fading out. */
-  fade: 0.18,
+  /** Seconds for the red flashes and then the blue ones. */
+  period: 0.5,
+  /** Flashes of each color in a row. */
+  pulses: 2,
+  /** Share of each flash's time slot that it's lit (the rest is dark before the next). */
+  lit: 0.55,
+  /** Share of a flash's lit time spent fading in, and again fading out. */
+  fade: 0.12,
   /** Both colors' glow in steady mode (0..1). */
   steady: 0.65,
   /** Lamps lower than this far below the top of the bar (m) get no glow sprite (grille lights). */
@@ -28,9 +33,12 @@ export interface SirenGlow {
   blue: number;
 }
 
-/** One flash over its half of the period (h from 0 to 1): fades in, holds, fades out. */
-function flash(h: number): number {
-  return Math.max(0, Math.min(1, h / SIRENS.fade, (1 - h) / SIRENS.fade));
+/** A color's flashes over its half of the period (h from 0 to 1): `pulses` quick ones, each fading in, holding, fading out. */
+function flashes(h: number): number {
+  const slot = (h * SIRENS.pulses) % 1;
+  if (slot >= SIRENS.lit) return 0;
+  const u = slot / SIRENS.lit;
+  return Math.max(0, Math.min(1, u / SIRENS.fade, (1 - u) / SIRENS.fade));
 }
 
 /** How bright the red and the blue lamps are (0..1), `time` seconds in. */
@@ -41,8 +49,8 @@ export function sirenGlow(time: number, mode: SirenMode, out: SirenGlow = { red:
     out.red = out.blue = SIRENS.steady;
   } else {
     const phase = (((time / SIRENS.period) % 1) + 1) % 1;
-    out.red = phase < 0.5 ? flash(phase * 2) : 0;
-    out.blue = phase >= 0.5 ? flash(phase * 2 - 1) : 0;
+    out.red = phase < 0.5 ? flashes(phase * 2) : 0;
+    out.blue = phase >= 0.5 ? flashes(phase * 2 - 1) : 0;
   }
   return out;
 }
