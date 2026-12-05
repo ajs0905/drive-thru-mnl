@@ -18,6 +18,7 @@ import { buyCar, creditRun, loadSave, writeSave, type Save, type SaveStorage } f
 import { Signals } from '../traffic/signals';
 import { stopSignEdges, ViolationWatch, VIOLATIONS, type Violation } from '../kamote/violations';
 import { newChase, stepChase, type ChaseState } from '../kamote/chase';
+import { PURSUIT } from '../kamote/pursuit';
 
 /** Where to put the car: map position, heading (radians counter-clockwise from east), height of the road (m). */
 export interface Pose {
@@ -90,6 +91,7 @@ export class GameSession {
   private map: MapData | null = null;
   private built: { graph: RoadGraph; router: Router; places: Map<string, Place>; runs: RunDef[] } | null = null;
   private lights: Signals | null = null;
+  private copRoads: Router | null = null;
   private plans = new Map<string, { route: Route; target: number } | null>();
   private readonly listeners = new Set<() => void>();
   private readonly storage: SaveStorage | null | undefined;
@@ -108,6 +110,7 @@ export class GameSession {
     this.map = map;
     this.built = null;
     this.lights = null;
+    this.copRoads = null;
     this.watch = null;
     this.plans.clear();
   }
@@ -213,14 +216,40 @@ export class GameSession {
     return true;
   }
 
+  /** The cops' roads (built on the first chase): one-ways both ways, the wrong way costing `PURSUIT.againstOneWay` times as long. */
+  private get copRouter(): Router {
+    this.copRoads ??= new Router(buildRoadGraph(this.map!, { againstOneWay: PURSUIT.againstOneWay }));
+    return this.copRoads;
+  }
+
   /**
-   * A route between two road positions (the cops' way to the player), or null if either
-   * is off the network or there's no way.
+   * A cop's route to where it's going (the player, or where it last saw the player), or
+   * null if either is off the network or there's no way. On the cops' roads, which go
+   * against one-ways like a kamote does. To that spot either way along its road,
+   * whichever the cop reaches first (heading for the player's direction only had it drive
+   * round the block to come up behind a player it was facing), and turning round where it
+   * is if that's quicker: a cop's U-turn costs `PURSUIT.uturn` s, not the routes' 30.
    */
-  routeBetween(from: Pose, to: Pose): Route | null {
-    const a = snap(this.world.graph, from.p, { heading: from.heading, z: from.z, reach: 60 });
-    const b = snap(this.world.graph, to.p, { heading: to.heading, z: to.z, reach: 60 });
-    return a && b ? this.world.router.route(a, b) : null;
+  copRoute(cop: Pose, target: Pose): Route | null {
+    const router = this.copRouter;
+    const g = router.graph;
+    const a = snap(g, cop.p, { heading: cop.heading, z: cop.z, reach: 60 });
+    const b = snap(g, target.p, { heading: target.heading, z: target.z, reach: 60 });
+    if (!a || !b) return null;
+    const flip = (x: Anchor): Anchor | null => (g.edges[x.edge].twin >= 0 ? { edge: g.edges[x.edge].twin, s: g.edges[x.edge].length - x.s } : null);
+    const froms: { at: Anchor; extra: number }[] = [{ at: a, extra: 0 }];
+    const back = flip(a);
+    if (back) froms.push({ at: back, extra: PURSUIT.uturn });
+    const tos = [b, flip(b)].filter((x): x is Anchor => x !== null);
+    let best: Route | null = null;
+    let bestTime = Infinity;
+    for (const f of froms) {
+      for (const t of tos) {
+        const r = router.route(f.at, t);
+        if (r && r.time + f.extra < bestTime) [best, bestTime] = [r, r.time + f.extra];
+      }
+    }
+    return best;
   }
 
   /** A chase is on: no runs or teleports until it ends (busted or escaped). */

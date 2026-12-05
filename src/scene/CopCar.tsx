@@ -1,10 +1,15 @@
 /**
  * A chase's cop (Kamote Mode): a cop car on its own Rapier body and ray-cast vehicle, the
  * same handling as the player's (car/vehicle.ts), driven by kamote/pursuit.ts instead of
- * keys. It starts on the road behind the player, plans a route to the player about once
- * a second (the game's router), and drives straight for the player when close and in sight.
+ * keys. It starts on the road behind the player, plans a route about once a second (on
+ * the cops' roads, which go against one-ways), to the player while it sees the player and
+ * to where it last saw them (and on the way they were going) when it doesn't, and drives
+ * straight for the player when close and in sight. Fallen far behind or out of sight, it
+ * may get a catch-up boost, by chance (kamote/pursuit.ts `catchUp`).
  *
- * Every `SIGHT_EVERY` s it looks for the player: a few rays from its roof to the player's
+ * Each physics step it feels ahead with three short rays (kamote/pursuit.ts `Feelers`)
+ * against buildings and walls and anything that moves (parked cars, traffic, props, the
+ * player), so it can steer round them. Every `SIGHT_EVERY` s it looks for the player: a few rays from its roof to the player's
  * car, against the buildings, walls and flyover structures. What it sees and how close it
  * is goes to the drive session each frame (the chase's banner and BUSTED bar), and a crash
  * of the player's while touching it counts as a hit on a cop (ramming).
@@ -30,17 +35,23 @@ import { wheelHardPoint, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, poseLost, resetOnGround, setupWheels, stepVehicle, type ResetPose, type VehicleController } from '../car/vehicle';
 import type { GameSession } from '../game/session';
 import { CHASE } from '../kamote/chase';
-import { newDriver, pursue, setRoute, spawnBehind, wantsRoute } from '../kamote/pursuit';
+import { boosted, catchUp, FEELER_ANGLE, feelerReach, huntTarget, newCatchUp, newDriver, pursue, setRoute, spawnBehind, wantsRoute, type Feelers } from '../kamote/pursuit';
 import { blobShadow, placeShadow, prepareCarModel, setBrakeLights, updateHalos, updateSirens } from './carModel';
 import type { DriveSession } from './driveSession';
 
-/** Seconds between looks for the player, and the heights (m) the rays go from (the cop's roof) and to (the player's body). */
+/**
+ * Seconds between looks for the player, and the heights (m) the rays go from (over the
+ * cop's light bar) and to (the player's roof): high enough to see over guard rails,
+ * hedges and most fences, which hid the player too often at body height.
+ */
 const SIGHT_EVERY = 0.2;
-const EYE = 1.3;
-const BODY = 0.8;
+const EYE = 2.3;
+const BODY = 1.5;
 /** Where the cop starts (m back along the road), and where it's put back when it's flipped or lost. */
 const START_BACK = 40;
 const RESPAWN_BACK = 70;
+/** Heights (m) this close count as the same level (the cop drives straight at the player only then). */
+const SAME_LEVEL = 2;
 /** Seconds upside down before it's put back. */
 const FLIPPED_FOR = 2;
 /** The player's crash counts as a hit on the cop when they're this close (m, center to center). */
@@ -96,6 +107,14 @@ export function CopCar({
     drive: newDriveState(),
     driver: newDriver(),
     input: { throttle: 0, brake: 0, steer: 0, handbrake: false } as DriveInput,
+    feel: { left: Infinity, ahead: Infinity, right: Infinity } as Feelers,
+    /** Where it last saw the player (map), and for how long it hasn't. */
+    last: { p: [session.car.x, session.car.y] as [number, number], heading: session.car.heading, speed: 0, z: 0 },
+    unseen: 0,
+    /** Catching up (rubber-banding): the roll, this step's boost, and the boosted specs by twentieths. */
+    catchUp: newCatchUp(),
+    boost: 0,
+    specs: new Map<number, CarSpec>(),
     flipped: 0,
     impacts: -1,
     sightIn: 0,
@@ -137,9 +156,22 @@ export function CopCar({
     const cop = { p: [t.x, -t.z] as [number, number], heading, speed: s.vc.currentVehicleSpeed() };
     const car = session.car;
     const player = { p: [car.x, car.y] as [number, number], heading: car.heading, speed: car.speed };
-    if (wantsRoute(s.driver, dt)) setRoute(s.driver, game.routeBetween({ p: cop.p, heading, z: Math.max(0, t.y - 0.6) }, { p: player.p, heading: car.heading, z: Math.max(0, car.height - 0.6) }));
-    pursue(s.driver, cop, player, s.seen, spec.tuning.topSpeed, dt, s.input);
-    stepVehicle(s.vc, b, spec, s.drive, session.hold ? { throttle: 0, brake: 0, steer: 0, handbrake: true } : s.input, dt);
+    // In sight it goes for the player; out of sight, for where it last saw the player, and on the way the player was going.
+    if (s.seen) {
+      Object.assign(s.last, { p: player.p, heading: player.heading, speed: player.speed, z: Math.max(0, car.height - 0.6) });
+      s.unseen = 0;
+    } else s.unseen += dt;
+    const target = s.seen ? player : huntTarget(s.last, s.unseen);
+    if (wantsRoute(s.driver, dt)) setRoute(s.driver, game.copRoute({ p: cop.p, heading, z: Math.max(0, t.y - 0.6) }, { p: target.p, heading: target.heading, z: s.last.z }));
+    feelAhead(w, rapier, b, blockers[0], spec.halfExtents[2], heading, cop.speed, s.feel);
+    // Same level: a player on a flyover above (or below) isn't one to drive straight at, or to bust.
+    const level = Math.abs(car.height - t.y) < SAME_LEVEL;
+    s.boost = catchUp(s.catchUp, Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]), s.seen, Math.random);
+    const step = Math.round(s.boost * 20);
+    if (!s.specs.has(step)) s.specs.set(step, boosted(spec, step / 20));
+    const drive = s.specs.get(step)!;
+    pursue(s.driver, cop, target, s.seen && level, drive.tuning.topSpeed, dt, s.input, s.feel);
+    stepVehicle(s.vc, b, drive, s.drive, session.hold ? { throttle: 0, brake: 0, steer: 0, handbrake: true } : s.input, dt);
     // The player crashed while touching the cop: a hit on a cop.
     if (s.impacts >= 0 && car.impacts > s.impacts && Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]) < HIT_NEAR) countHit(session);
     s.impacts = car.impacts;
@@ -181,13 +213,15 @@ export function CopCar({
 
     // Looking for the player, a few times a second.
     const car = session.car;
-    const distance = Math.hypot(car.x - at.cop.x, car.y + at.cop.z);
+    // Center to center, up and down too: a player on a flyover over the cop isn't beside it.
+    const distance = Math.hypot(car.x - at.cop.x, car.y + at.cop.z, car.height - at.cop.y);
     if (!paused) s.sightIn -= Math.min(frameDt, 0.1);
     if (s.sightIn <= 0) {
       s.sightIn = SIGHT_EVERY;
       s.seen = distance < CHASE.sight && sees(world, rapier, b, blockers, at.from.set(at.cop.x, at.cop.y + EYE, at.cop.z), car);
     }
-    report(session, at.cop, headingOfDirection(at.fwd.x, at.fwd.z), vc.currentVehicleSpeed(), s.seen, distance);
+    const doing = s.boost > 0.005 ? `${s.driver.mode}, +${Math.round(s.boost * 100)}%` : s.driver.mode;
+    report(session, at.cop, headingOfDirection(at.fwd.x, at.fwd.z), vc.currentVehicleSpeed(), s.seen, distance, doing, s.driver.route?.points ?? null);
   });
 
   return (
@@ -200,9 +234,36 @@ export function CopCar({
   );
 }
 
-/** The cop's report to the drive session, for the chase (game/session.ts). */
-function report(session: DriveSession, at: Vector3, heading: number, speed: number, seen: boolean, distance: number) {
-  Object.assign(session.cop, { placed: true, x: at.x, y: -at.z, heading, speed, seen, distance });
+/** The cop's report to the drive session, for the chase (game/session.ts), and what it's doing and its route for the `?debug` minimap. */
+function report(session: DriveSession, at: Vector3, heading: number, speed: number, seen: boolean, distance: number, mode: string, route: DriveSession['cop']['route']) {
+  Object.assign(session.cop, { placed: true, x: at.x, y: -at.z, heading, speed, seen, distance, mode, route });
+}
+
+/** The feelers: three rays from the cop's nose, ahead and off to each side, against buildings and walls (`walls`) and anything not fixed in place. */
+function feelAhead(
+  world: ReturnType<typeof useRapier>['world'],
+  rapier: ReturnType<typeof useRapier>['rapier'],
+  own: RapierRigidBody,
+  walls: RefObject<RapierCollider | null>,
+  halfLength: number,
+  heading: number,
+  speed: number,
+  out: Feelers,
+) {
+  const t = own.translation();
+  const reach = feelerReach(speed);
+  const wall = walls.current?.handle;
+  const solid = (c: { handle: number; parent: () => { isFixed: () => boolean } | null }) => c.handle === wall || !(c.parent()?.isFixed() ?? true);
+  // The nose (map heading to three.js: x = cos, z = -sin), at bumper height.
+  const from = { x: t.x + Math.cos(heading) * halfLength, y: t.y + 0.7, z: t.z - Math.sin(heading) * halfLength };
+  const cast = (turn: number) => {
+    const h = heading + turn;
+    const hit = world.castRay(new rapier.Ray(from, { x: Math.cos(h), y: 0, z: -Math.sin(h) }), reach, true, undefined, undefined, undefined, own, solid);
+    return hit ? hit.timeOfImpact : Infinity;
+  };
+  out.left = cast(FEELER_ANGLE);
+  out.ahead = cast(0);
+  out.right = cast(-FEELER_ANGLE);
 }
 
 /** The cop is gone (the chase is over). */

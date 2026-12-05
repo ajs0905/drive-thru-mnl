@@ -10,7 +10,7 @@ import type { MapData, Point } from '../map/types';
 import { anchorPose, buildRoadGraph, snap } from '../routing/graph';
 import type { Route } from '../routing/route';
 import { CHASE } from './chase';
-import { newDriver, pursue, PURSUIT, setRoute, spawnBehind, wantsRoute, type Moving } from './pursuit';
+import { boosted, CATCH_UP, catchUp, huntTarget, newCatchUp, newDriver, pursue, PURSUIT, setRoute, spawnBehind, trackRoute, wantsRoute, type Moving } from './pursuit';
 
 const DT = 1 / 60;
 const TOP = 38;
@@ -88,6 +88,30 @@ describe('the cop driving', () => {
     expect(cop.p[1]).toBeGreaterThan(80); // round the corner and up the second leg
   });
 
+  it('turns around for a player behind it instead of stopping there', () => {
+    const cop: Moving = { p: [0, 0], heading: 0, speed: 0 };
+    const player: Moving = { p: [-40, 0], heading: Math.PI, speed: 0 };
+    const d = newDriver();
+    for (let t = 0; t < 25; t += DT) move(cop, pursue(d, cop, player, true, TOP, DT, input()), DT);
+    expect(Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1])).toBeLessThan(CHASE.bustNear);
+  });
+
+  it('gets its nose off a wall: backs up and tries again until it is round', () => {
+    // A wall across x = 2: the cop faces it, the player is behind the cop.
+    const cop: Moving = { p: [0, 0], heading: 0, speed: 0 };
+    const player: Moving = { p: [-30, 6], heading: Math.PI, speed: 0 };
+    const d = newDriver();
+    let backed = false;
+    for (let t = 0; t < 30; t += DT) {
+      const out = pursue(d, cop, player, true, TOP, DT, input());
+      backed ||= out.brake === 1 && cop.speed <= 0.5;
+      move(cop, out, DT);
+      if (cop.p[0] > 2) [cop.p, cop.speed] = [[2, cop.p[1]], 0];
+    }
+    expect(backed).toBe(true);
+    expect(Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1])).toBeLessThan(CHASE.bustNear);
+  });
+
   it('backs up, steering the other way, when it is stuck against something', () => {
     const d = newDriver();
     const cop: Moving = { p: [0, 0], heading: 0, speed: 0 };
@@ -96,6 +120,92 @@ describe('the cop driving', () => {
     expect(out.brake).toBe(1);
     expect(out.throttle).toBe(0);
     expect(out.steer).toBeLessThan(0);
+  });
+
+  it('stops and waits beside a stopped player it can see, instead of pushing it', () => {
+    const cop: Moving = { p: [0, 0], heading: 0, speed: 4 };
+    const player: Moving = { p: [6.5, 0], heading: 0, speed: 0 };
+    const d = newDriver();
+    let closest = Infinity;
+    for (let t = 0; t < 5; t += DT) {
+      move(cop, pursue(d, cop, player, true, TOP, DT, input()), DT);
+      closest = Math.min(closest, player.p[0] - cop.p[0]);
+    }
+    expect(d.mode).toBe('hold');
+    expect(Math.abs(cop.speed)).toBeLessThan(0.7);
+    expect(closest).toBeGreaterThan(4.8);
+  });
+
+  it('ahead of a player coming at it, stops in its way instead of driving into it', () => {
+    const cop: Moving = { p: [60, 0], heading: Math.PI, speed: 0 };
+    const player: Moving = { p: [0, 0], heading: 0, speed: 8 };
+    const d = newDriver();
+    let fastest = 0;
+    for (let t = 0; t < 4; t += DT) {
+      move(cop, pursue(d, cop, player, true, TOP, DT, input()), DT);
+      player.p = [player.p[0] + player.speed * DT, 0];
+      if (cop.p[0] - player.p[0] < 20) fastest = Math.max(fastest, cop.speed);
+    }
+    expect(fastest).toBeLessThan(3); // never charging at the player when close
+  });
+
+  it('feels its way round things: steers off the side that is close, slows for what is ahead', () => {
+    const cop: Moving = { p: [0, 0], heading: 0, speed: 10 };
+    const player: Moving = { p: [200, 0], heading: 0, speed: 10 };
+    const free = pursue(newDriver(), cop, player, false, TOP, DT, input());
+    const right = pursue(newDriver(), cop, player, false, TOP, DT, input(), { left: Infinity, ahead: Infinity, right: 3 });
+    const left = pursue(newDriver(), cop, player, false, TOP, DT, input(), { left: 3, ahead: Infinity, right: Infinity });
+    expect(right.steer).toBeGreaterThan(free.steer);
+    expect(left.steer).toBeLessThan(free.steer);
+    const blocked = pursue(newDriver(), cop, player, false, TOP, DT, input(), { left: Infinity, ahead: 3, right: Infinity });
+    expect(blocked.throttle).toBe(0);
+    expect(blocked.brake).toBeGreaterThan(0);
+  });
+
+  it("keeps its place on a route that comes back past it, instead of jumping ahead", () => {
+    // Round a block: the end of the route passes 5 m from its start.
+    const r = route([[0, 0], [100, 0], [100, 40], [0, 40], [0, 5]]);
+    expect(trackRoute(r, [2, 4], 0, 45)).toBeLessThan(10);
+    expect(trackRoute(r, [2, 4], 0, r.length)).toBeGreaterThan(200); // what looking along the whole route gets
+  });
+
+  it("doesn't reverse forever when turning round", () => {
+    const cop: Moving = { p: [0, 0], heading: 0, speed: 0 };
+    const d = newDriver();
+    let reversing = 0;
+    // The player behind it, and the cop held in place (as if boxed in).
+    for (let t = 0; t < 10; t += DT) {
+      const out = pursue(d, cop, { p: [-40, 1], heading: 0, speed: 0 }, true, TOP, DT, input());
+      if (out.brake === 1 && out.throttle === 0) reversing += DT;
+    }
+    expect(reversing).toBeLessThan(9);
+  });
+
+  it('out of sight, hunts from where it last saw the player, on along the way the player was going', () => {
+    const last: Moving = { p: [100, 50], heading: Math.PI / 2, speed: 10 };
+    expect(huntTarget(last, 0).p).toEqual([100, 50]);
+    const later = huntTarget(last, 3).p;
+    expect(later[0]).toBeCloseTo(100);
+    expect(later[1]).toBeCloseTo(80);
+    // Only so far: the player could have turned off anywhere.
+    expect(huntTarget(last, 60).p[1]).toBeCloseTo(50 + 10 * PURSUIT.guessFor);
+  });
+
+  it('cuts across open ground only when the road way is much longer, or when the player is right there', () => {
+    const cop: Moving = { p: [0, 0], heading: 0, speed: 10 };
+    const player: Moving = { p: [40, 0], heading: 0, speed: 10 };
+    const byRoad = (length: number) => {
+      const d = newDriver();
+      setRoute(d, route([[0, 0], [length / 2, 0], [length / 2, 1]]));
+      pursue(d, cop, player, true, TOP, DT, input());
+      return d.mode;
+    };
+    expect(byRoad(45)).toBe('route'); // round a corner: keep to the road
+    expect(byRoad(120)).toBe('close'); // the road goes the long way round: cut across
+    const near = newDriver();
+    setRoute(near, route([[0, 0], [60, 0]]));
+    pursue(near, cop, { ...player, p: [PURSUIT.closeAlways - 5, 0] }, true, TOP, DT, input());
+    expect(near.mode).toBe('close');
   });
 
   it('asks for a new route about once a second', () => {
@@ -147,5 +257,39 @@ describe('where the cop starts, on the real map', () => {
     const there = anchorPose(graph, { edge: ei, s: e.trimStart + 50 });
     expect(Math.hypot(spot.p[0] - there.p[0], spot.p[1] - there.p[1])).toBeLessThan(0.5);
     expect(Math.cos(spot.heading - (there.heading + Math.PI))).toBeGreaterThan(0.99);
+  });
+});
+
+describe('catching up', () => {
+  const rolls = (...values: number[]) => {
+    let i = 0;
+    return () => values[i++ % values.length];
+  };
+
+  it('rolls once each time the cop falls behind: some times a boost, some times none', () => {
+    const lucky = newCatchUp();
+    expect(catchUp(lucky, 200, true, rolls(0.1, 1))).toBeCloseTo(CATCH_UP.most);
+    expect(catchUp(lucky, 200, true, rolls(0.99))).toBeCloseTo(CATCH_UP.most); // no second roll while behind
+    const unlucky = newCatchUp();
+    expect(catchUp(unlucky, 200, false, rolls(0.99, 1))).toBe(0);
+  });
+
+  it('fades out as it closes in sight, and is gone close by, which re-arms the roll', () => {
+    const c = newCatchUp();
+    catchUp(c, 200, true, rolls(0, 1));
+    const mid = catchUp(c, (CATCH_UP.near + CATCH_UP.far) / 2, true, rolls(0));
+    expect(mid).toBeCloseTo(CATCH_UP.most / 2);
+    expect(catchUp(c, 20, true, rolls(0))).toBe(0);
+    expect(c.rolled).toBe(false);
+    // Out of sight, the whole boost, however close.
+    catchUp(c, 30, false, rolls(0, 0));
+    expect(catchUp(c, 30, false, rolls(0))).toBeCloseTo(CATCH_UP.least);
+  });
+
+  it('boosts the engine and top speed together, and leaves the spec alone with none', () => {
+    const spec = { tuning: { engineForce: 10000, topSpeed: 40 } };
+    expect(boosted(spec, 0)).toBe(spec);
+    expect(boosted(spec, 0.2).tuning).toEqual({ engineForce: 12000, topSpeed: 48 });
+    expect(spec.tuning.topSpeed).toBe(40);
   });
 });

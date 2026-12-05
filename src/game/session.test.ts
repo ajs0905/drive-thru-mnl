@@ -6,6 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import bgcRaw from '../../public/data/bgc.json?raw';
 import type { MapData } from '../map/types';
+import { CHASE } from '../kamote/chase';
+import { anchorPose } from '../routing/graph';
 import { pointOnRoute } from '../routing/route';
 import { EVENTS, parseEvents } from './events';
 import { ARRIVE } from './run';
@@ -171,10 +173,45 @@ describe("Kamote Mode's chase", () => {
     const game = ready();
     game.startChase();
     const first = game.chaseId;
-    for (let t = 0; t < 13; t += 0.1) game.tick(near(false, 200, 20), 0.1);
+    for (let t = 0; t < CHASE.lostTime + 1; t += 0.1) game.tick(near(false, 200, 20), 0.1);
     expect(game.chase?.phase).toBe('escaped');
     game.endChase();
     game.startChase();
     expect(game.chaseId).toBe(first + 1);
+  });
+});
+
+describe("a cop's route to the player", () => {
+  const game = new GameSession(memory());
+  game.setMap(map);
+  const g = game.graph;
+  // A long two-way road on the main network.
+  const e = g.edges.findIndex((x) => x.forward && x.twin >= 0 && x.main && x.length - x.trimStart - x.trimEnd > 120);
+  const at = (s: number, back = false) => {
+    const pose = anchorPose(g, { edge: e, s });
+    const side = Math.min(g.edges[e].w / 4, 2) * (back ? 1 : -1); // the right-hand lane either way
+    const h = pose.heading + (back ? Math.PI : 0);
+    return { p: [pose.p[0] - Math.sin(pose.heading) * side, pose.p[1] + Math.cos(pose.heading) * side] as [number, number], heading: h, z: pose.z };
+  };
+  const s0 = g.edges[e].trimStart + 30;
+
+  it('comes straight down the road to a player it faces, instead of round the block', () => {
+    const r = game.copRoute(at(s0 + 40, true), at(s0))!;
+    expect(r.length).toBeLessThan(60);
+  });
+
+  it('follows a player ahead of it, and turns round for one behind it', () => {
+    expect(game.copRoute(at(s0), at(s0 + 40))!.length).toBeLessThan(60);
+    expect(game.copRoute(at(s0 + 40), at(s0))!.length).toBeLessThan(60);
+  });
+
+  it('goes the wrong way down a one-way after a player who did, where the GPS would go round', () => {
+    const oneway = g.edges.findIndex((x) => x.oneway && !x.roundabout && x.main && x.length - x.trimStart - x.trimEnd > 120);
+    const x = g.edges[oneway];
+    const pose = (s: number, heading: number) => ({ ...anchorPose(g, { edge: oneway, s }), heading });
+    const back = anchorPose(g, { edge: oneway, s: x.trimStart + 30 }).heading + Math.PI;
+    const cop = pose(x.trimStart + 90, back);
+    const player = pose(x.trimStart + 30, back);
+    expect(game.copRoute(cop, player)!.length).toBeLessThan(80);
   });
 });

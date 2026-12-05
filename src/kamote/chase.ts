@@ -19,7 +19,7 @@ export const CHASE = {
   bustTime: 6,
   bustDrain: 0.35,
   /** Seconds out of sight to get away (until the alert levels' cooldown bar). */
-  lostTime: 12,
+  lostTime: 18,
   /** How far a cop sees (m). */
   sight: 140,
 };

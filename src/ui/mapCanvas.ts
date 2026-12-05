@@ -6,6 +6,7 @@
  * (geometry/mapView.ts buckets roads and buildings into grid cells).
  */
 import { inView, type MapRoadKind, type MapViewData } from '../geometry/mapView';
+import { sirenGlow } from '../car/sirens';
 import type { Point } from '../map/types';
 
 export const MAP_COLORS = {
@@ -256,5 +257,46 @@ export function drawStop(ctx: CanvasRenderingContext2D, p: Point, view: MapViewp
     ctx.stroke();
     ctx.fill();
   }
+  ctx.restore();
+}
+
+/** A chasing cop's arrow on a map: its colors now, flashing red, white and blue with its light bar (car/sirens.ts), or a steady red with a blue edge with Reduce flashing. */
+export function copArrowColors(time: number, reduceFlashing: boolean): { fill: string; edge: string } {
+  if (reduceFlashing) return { fill: '#ff3b30', edge: '#2f6bff' };
+  const g = sirenGlow(time, 'flash');
+  return { fill: g.red >= 0.5 ? '#ff3b30' : g.blue >= 0.5 ? '#2f6bff' : '#ffffff', edge: '#111111' };
+}
+
+/**
+ * A chasing cop on a map: an arrow like the player's, drawn in a `size` px box like the
+ * player's icon (CarArrow, 24 units across) so they're the same size, pointing the cop's
+ * way; off the map it's kept on the rim (`inset` px in), toward where it is.
+ */
+export function drawCopArrow(ctx: CanvasRenderingContext2D, p: Point, heading: number, view: MapViewport, size: number, colors: { fill: string; edge: string }, inset = 0) {
+  const { width: w, height: h } = ctx.canvas;
+  let [x, y] = toCanvas(p, view, w, h);
+  if (x < inset || y < inset || x > w - inset || y > h - inset) {
+    const [cx, cy] = [w / 2, h / 2];
+    const [dx, dy] = [x - cx, y - cy];
+    const k = Math.min((w / 2 - inset) / Math.abs(dx || 1e-9), (h / 2 - inset) / Math.abs(dy || 1e-9));
+    [x, y] = [cx + dx * k, cy + dy * k];
+  }
+  const u = size / 24;
+  ctx.save();
+  ctx.translate(x, y);
+  // The arrow points up the canvas; the map angle on screen is the heading less the view's turn.
+  ctx.rotate(Math.PI / 2 - (heading - view.rotation));
+  ctx.beginPath();
+  ctx.moveTo(0, -10 * u);
+  ctx.lineTo(8 * u, 9 * u);
+  ctx.lineTo(0, 4.5 * u);
+  ctx.lineTo(-8 * u, 9 * u);
+  ctx.closePath();
+  ctx.fillStyle = colors.fill;
+  ctx.strokeStyle = colors.edge;
+  ctx.lineWidth = 1.5 * u;
+  ctx.lineJoin = 'round';
+  ctx.fill();
+  ctx.stroke();
   ctx.restore();
 }

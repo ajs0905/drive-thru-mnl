@@ -24,9 +24,9 @@ export class DriveSession {
   /**
    * Written by the chase's cop every frame (CopCar.tsx): placed yet, where it is (map
    * position, heading, forward speed), whether it sees the player and how far it is
-   * (center to center, m).
+   * (center to center, m); and for the `?debug` minimap, what it's doing and its route.
    */
-  readonly cop = { placed: false, x: 0, y: 0, heading: 0, speed: 0, seen: false, distance: Infinity };
+  readonly cop = { placed: false, x: 0, y: 0, heading: 0, speed: 0, seen: false, distance: Infinity, mode: '', route: null as [number, number][] | null };
   /** Held by the touch controls; merged with the keyboard's. */
   readonly touch: DriveKeys = { ...NO_KEYS };
   /** The car is held still (a run's countdown): input is ignored, the handbrake is on. */

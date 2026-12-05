@@ -1,6 +1,6 @@
 /**
  * The big map, over the paused game: the whole drivable area north-up with street names,
- * the car as an arrow, and on a run (or on the way to one) the GPS route and the stop, to
+ * the car as an arrow (and a chasing cop as a flashing one), and on a run (or on the way to one) the GPS route and the stop, to
  * plan a way there; drag to move, scroll or pinch to zoom. A highway-sign header names the
  * region and the district (MapData.district). Opened with M or by tapping the minimap; M,
  * Esc or the close button closes it.
@@ -16,7 +16,7 @@ import type { MapViewData } from '../geometry/mapView';
 import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
 import { CarArrow, Close } from './icons';
-import { drawMapLabels, drawRoute, drawStop, MAP_COLORS, ROUTE_COLORS, toCanvas, toMap, type MapViewport } from './mapCanvas';
+import { copArrowColors, drawCopArrow, drawMapLabels, drawRoute, drawStop, MAP_COLORS, ROUTE_COLORS, toCanvas, toMap, type MapViewport } from './mapCanvas';
 import { MapTiles } from './mapTiles';
 
 export function BigMap({
@@ -26,6 +26,7 @@ export function BigMap({
   touch,
   open,
   district,
+  reduceFlashing = false,
   onClose,
 }: {
   view: MapViewData;
@@ -34,6 +35,8 @@ export function BigMap({
   touch: boolean;
   open: boolean;
   district?: { region: string; name: string };
+  /** Settings' Reduce flashing: a chasing cop's arrow stays one color. */
+  reduceFlashing?: boolean;
   onClose: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -44,13 +47,13 @@ export function BigMap({
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
-    const started = startBigMap(el, me.current, view, session, game);
+    const started = startBigMap(el, me.current, view, session, game, reduceFlashing);
     api.current = started;
     return () => {
       started.dispose();
       api.current = null;
     };
-  }, [view, session, game]);
+  }, [view, session, game, reduceFlashing]);
 
   useEffect(() => {
     if (!open) {
@@ -90,7 +93,7 @@ interface BigMapApi {
 }
 
 /** Sets up drawing and the pan and zoom gestures; nothing is drawn until `show`. */
-function startBigMap(el: HTMLCanvasElement, me: HTMLElement | null, data: MapViewData, session: DriveSession, game: GameSession): BigMapApi {
+function startBigMap(el: HTMLCanvasElement, me: HTMLElement | null, data: MapViewData, session: DriveSession, game: GameSession, reduceFlashing: boolean): BigMapApi {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const b = data.bounds;
   const car = session.car;
@@ -123,6 +126,13 @@ function startBigMap(el: HTMLCanvasElement, me: HTMLElement | null, data: MapVie
     drawMapLabels(ctx, data, view);
     if (gps) drawStop(ctx, gps.target, view, 8 * dpr, gps.kind === 'pickup' ? ROUTE_COLORS.pickup : ROUTE_COLORS.dropoff, 12 * dpr);
     else if (game.run?.phase === 'intro' || game.run?.phase === 'countdown') drawStop(ctx, game.run.pickup, view, 8 * dpr, ROUTE_COLORS.pickup, 12 * dpr);
+    // A chasing cop, flashing: drawn again a few times a second while the map is open.
+    const cop = session.cop;
+    if (cop.placed && game.chase) {
+      // As big as the player's arrow (30 px, ui.css `.bigmap .me`).
+      drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, 30 * dpr, copArrowColors(performance.now() / 1000, reduceFlashing), 16 * dpr);
+      if (!reduceFlashing) setTimeout(redraw, 60);
+    }
     if (me) {
       const [x, y] = toCanvas([car.x, car.y], view, el.width, el.height);
       me.style.left = `${x / dpr}px`;

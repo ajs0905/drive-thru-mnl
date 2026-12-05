@@ -65,7 +65,7 @@ Added to the address, for development and bug reports:
 | Option | What it does |
 | --- | --- |
 | `?q=low`, `?q=medium`, `?q=high` | Force a quality tier |
-| `?debug` | Frame rate, draw calls, triangles and build time, on the menu too. While driving, Kamote Mode's traffic violations pop up as they happen (beating the red light, counterflow, overspeeding over 80 km/h, disregarding a stop sign, reckless property damage), until there are cops to see them |
+| `?debug` | Frame rate, draw calls, triangles and build time, on the menu too. While driving, Kamote Mode's traffic violations pop up as they happen (beating the red light, counterflow, overspeeding over 80 km/h, disregarding a stop sign, reckless property damage), until there are cops to see them. In a chase, the minimap shows the cop's route (light blue) and what it's doing |
 | `?view=map` | Free camera map view, the one map QA's links open |
 | `?cam=x,y,z,tx,ty,tz` | Put the camera at a spot looking at another (three.js coordinates); include it with bug screenshots |
 | `?render=always` | Draw every frame, even when nothing changes |

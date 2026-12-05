@@ -13,7 +13,7 @@ import { headingUpRotation, type MapViewData } from '../geometry/mapView';
 import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
 import { CarArrow } from './icons';
-import { drawRoute, drawStop, MAP_COLORS, ROUTE_COLORS, type MapViewport } from './mapCanvas';
+import { copArrowColors, drawCopArrow, drawRoute, drawStop, MAP_COLORS, ROUTE_COLORS, type MapViewport } from './mapCanvas';
 import { MapTiles } from './mapTiles';
 import { RunHud } from './RunHud';
 import { StreetSign } from './streetSign';
@@ -30,6 +30,8 @@ export function Hud({
   game,
   touch,
   active = true,
+  reduceFlashing = false,
+  debug = false,
   children,
 }: {
   session: DriveSession;
@@ -43,6 +45,10 @@ export function Hud({
   touch: boolean;
   /** Off while the game is paused or a menu or the big map covers it: the minimap and the street sign stop updating (no animation frames). */
   active?: boolean;
+  /** Settings' Reduce flashing: a chasing cop's arrow on the minimap stays one color. */
+  reduceFlashing?: boolean;
+  /** `?debug`: a chasing cop's route and what it's doing, on the minimap. */
+  debug?: boolean;
   /** Extra HUD parts (the touch controls). */
   children?: ReactNode;
 }) {
@@ -70,16 +76,17 @@ export function Hud({
       }
       if (t - state.lastDraw >= 1 / HUD.minimapFps) {
         state.lastDraw = t;
-        // Only when the car has moved or turned enough to see, or tiles are still missing.
+        // Only when the car has moved or turned enough to see, or tiles are still missing; always in a chase (the cop moves and flashes).
         const d = state.drawn;
-        if (!d.complete || d.version !== game.version || Math.hypot(car.x - d.x, car.y - d.y) > 0.25 || Math.abs(car.heading - d.heading) > 0.004) {
-          Object.assign(d, { x: car.x, y: car.y, heading: car.heading, version: game.version, complete: drawMinimap(canvas.current, tiles, car, game) });
+        const cop = session.cop;
+        if (!d.complete || (cop.placed && game.chase) || d.version !== game.version || Math.hypot(car.x - d.x, car.y - d.y) > 0.25 || Math.abs(car.heading - d.heading) > 0.004) {
+          Object.assign(d, { x: car.x, y: car.y, heading: car.heading, version: game.version, complete: drawMinimap(canvas.current, tiles, car, game, cop, t, reduceFlashing, debug) });
         }
       }
     };
     state.frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(state.frame);
-  }, [session, tiles, streetAt, game, active]);
+  }, [session, tiles, streetAt, game, active, reduceFlashing, debug]);
 
   return (
     <div className="hud2">
@@ -111,7 +118,10 @@ export function Hud({
 }
 
 /** One minimap frame: the map turned so the car points up, the GPS route and its stop. False if some tiles weren't drawn yet. */
-function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x: number; y: number; heading: number }, game: GameSession): boolean {
+/** The chase's cop as the drive session has it (DriveSession.cop). */
+type CopSpot = DriveSession['cop'];
+
+function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x: number; y: number; heading: number }, game: GameSession, cop: CopSpot, time: number, reduceFlashing: boolean, debug: boolean): boolean {
   if (!canvas) return false;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const [w, h] = [Math.round(canvas.clientWidth * dpr), Math.round(canvas.clientHeight * dpr)];
@@ -126,5 +136,20 @@ function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x
     drawRoute(ctx, gps.route.points, gps.route.acc, gps.s, view, 4 * dpr);
     drawStop(ctx, gps.target, view, 6 * dpr, gps.kind === 'pickup' ? ROUTE_COLORS.pickup : ROUTE_COLORS.dropoff, 10 * dpr);
   } else if (game.run?.phase === 'intro' || game.run?.phase === 'countdown') drawStop(ctx, game.run.pickup, view, 6 * dpr, ROUTE_COLORS.pickup, 10 * dpr);
+  // With ?debug, the cop's route and what it's doing (kamote/pursuit.ts), to tell what went wrong when it does something odd.
+  if (debug && cop.placed && game.chase) {
+    if (cop.route && cop.route.length > 1) {
+      const acc = [0];
+      for (let i = 1; i < cop.route.length; i++) acc.push(acc[i - 1] + Math.hypot(cop.route[i][0] - cop.route[i - 1][0], cop.route[i][1] - cop.route[i - 1][1]));
+      drawRoute(ctx, cop.route, acc, 0, view, 2 * dpr, '#7fd0ff');
+    }
+    ctx.save();
+    ctx.font = `bold ${11 * dpr}px sans-serif`;
+    ctx.fillStyle = '#fff';
+    ctx.fillText(`cop: ${cop.mode}${cop.seen ? ', sees you' : ''}`, 6 * dpr, h - 6 * dpr);
+    ctx.restore();
+  }
+  // As big as the player's arrow (16% of the minimap, ui.css `.minimap .me`).
+  if (cop.placed && game.chase) drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, w * 0.16, copArrowColors(time, reduceFlashing), w * 0.08);
   return complete;
 }
