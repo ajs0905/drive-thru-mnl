@@ -11,7 +11,11 @@
  *
  * Drawn like the parked test cops: full model near, the lighter one past COP_LOD.far,
  * light bar flashing (steady with Reduce flashing), lamp halos, brake lights, a blob
- * shadow. Flipped, lost, or stuck far from the road, it's put back behind the player.
+ * shadow. Flipped or lost, it's put back behind the player.
+ *
+ * The two models and their level of detail switch are made in one `useMemo`: React's
+ * StrictMode (dev) runs a memo twice, and with the switch in a memo of its own, its second
+ * run took the models away from the switch React kept, so the cop showed only its shadow.
  */
 import { useFrame, useLoader } from '@react-three/fiber';
 import { RigidBody, useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
@@ -64,13 +68,14 @@ export function CopCar({
   reduceFlashing?: boolean;
 }) {
   const [nearGltf, farGltf] = useLoader(GLTFLoader, [spec.model, spec.farModel ?? spec.model].map((m) => `${import.meta.env.BASE_URL}${m}`));
-  const models = useMemo(() => [prepareCarModel(nearGltf.scene, spec), prepareCarModel(farGltf.scene, spec)], [nearGltf, farGltf, spec]);
-  const lod = useMemo(() => {
+  const { models, lod } = useMemo(() => {
+    const near = prepareCarModel(nearGltf.scene, spec);
+    const far = prepareCarModel(farGltf.scene, spec);
     const l = new LOD();
-    l.addLevel(models[0].root, 0);
-    l.addLevel(models[1].root, COP_LOD.far);
-    return l;
-  }, [models]);
+    l.addLevel(near.root, 0);
+    l.addLevel(far.root, COP_LOD.far);
+    return { models: [near, far], lod: l };
+  }, [nearGltf, farGltf, spec]);
   const shadow = useMemo(() => blobShadow(spec), [spec]);
   useEffect(
     () => () => {
@@ -110,7 +115,7 @@ export function CopCar({
       s.vc = null;
       world.removeVehicleController(vc);
       world.removeCollider(collider, false);
-      session.cop.placed = false;
+      leave(session);
     };
   }, [world, rapier, spec, start, groundY, session]);
 
@@ -136,7 +141,7 @@ export function CopCar({
     pursue(s.driver, cop, player, s.seen, spec.tuning.topSpeed, dt, s.input);
     stepVehicle(s.vc, b, spec, s.drive, session.hold ? { throttle: 0, brake: 0, steer: 0, handbrake: true } : s.input, dt);
     // The player crashed while touching the cop: a hit on a cop.
-    if (s.impacts >= 0 && car.impacts > s.impacts && Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]) < HIT_NEAR) car.copHits++;
+    if (s.impacts >= 0 && car.impacts > s.impacts && Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]) < HIT_NEAR) countHit(session);
     s.impacts = car.impacts;
   });
 
@@ -147,6 +152,8 @@ export function CopCar({
     const vc = s.vc;
     const b = body.current;
     if (!vc || !b) return;
+    lod.getWorldPosition(at.cop);
+    lod.getWorldQuaternion(at.quat);
     for (const m of models) {
       spec.wheels.forEach((w, i) => {
         const node = m.wheels[w.name];
@@ -154,8 +161,7 @@ export function CopCar({
         node.rotation.set(vc.wheelRotation(i) ?? 0, vc.wheelSteering(i) ?? 0, 0);
       });
     }
-    lod.getWorldPosition(at.cop);
-    at.fwd.set(0, 0, 1).applyQuaternion(lod.getWorldQuaternion(at.quat));
+    at.fwd.set(0, 0, 1).applyQuaternion(at.quat);
     const facing = at.fwd.dot(at.toCamera.copy(state.camera.position).sub(at.cop).normalize());
     sirenGlow(state.clock.elapsedTime, reduceFlashing ? 'steady' : 'flash', glow);
     for (const m of models) {
@@ -181,14 +187,7 @@ export function CopCar({
       s.sightIn = SIGHT_EVERY;
       s.seen = distance < CHASE.sight && sees(world, rapier, b, blockers, at.from.set(at.cop.x, at.cop.y + EYE, at.cop.z), car);
     }
-    const c = session.cop;
-    c.placed = true;
-    c.x = at.cop.x;
-    c.y = -at.cop.z;
-    c.heading = headingOfDirection(at.fwd.x, at.fwd.z);
-    c.speed = vc.currentVehicleSpeed();
-    c.seen = s.seen;
-    c.distance = distance;
+    report(session, at.cop, headingOfDirection(at.fwd.x, at.fwd.z), vc.currentVehicleSpeed(), s.seen, distance);
   });
 
   return (
@@ -199,6 +198,21 @@ export function CopCar({
       <primitive object={shadow} />
     </>
   );
+}
+
+/** The cop's report to the drive session, for the chase (game/session.ts). */
+function report(session: DriveSession, at: Vector3, heading: number, speed: number, seen: boolean, distance: number) {
+  Object.assign(session.cop, { placed: true, x: at.x, y: -at.z, heading, speed, seen, distance });
+}
+
+/** The cop is gone (the chase is over). */
+function leave(session: DriveSession) {
+  session.cop.placed = false;
+}
+
+/** A crash of the player's into the cop. */
+function countHit(session: DriveSession) {
+  session.car.copHits++;
 }
 
 /** Where to put a cop behind the player (three.js space): on the road it came along, or failing that an open road nearby. */

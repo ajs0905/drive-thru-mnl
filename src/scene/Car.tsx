@@ -211,9 +211,8 @@ export function Car({
       node.rotation.set(vc.wheelRotation(i) ?? 0, vc.wheelSteering(i) ?? 0, 0);
     });
 
-    // Blinking for a moment after a reset (not with Reduce flashing).
-    if (reduceFlashing) model.root.visible = true;
-    else blinkAfterReset(model, sim.current.time - sim.current.lastReset);
+    // Blinking for a moment after a reset (not with Reduce flashing: a time before the reset shows the car).
+    blinkAfterReset(model, reduceFlashing ? -1 : sim.current.time - sim.current.lastReset);
     if (spec.sirens) updateSirens(model, sirenGlow(state.clock.elapsedTime, reduceFlashing ? 'steady' : 'flash', glow));
 
     const v = view.current;
