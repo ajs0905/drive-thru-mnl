@@ -1,0 +1,44 @@
+/**
+ * Kamote Mode's cops on the road: a cop car (CopCar.tsx) for each live unit of the game
+ * session's force (kamote/units.ts): idle units near the player, and every unit in a
+ * chase. Re-renders only when the live units change (a unit joins, leaves, wakes or
+ * sleeps); each car reads its unit's role and slot every frame.
+ */
+import { Suspense, useSyncExternalStore, type RefObject } from 'react';
+import type { RapierCollider } from '@react-three/rapier';
+import type { ResetPose } from '../car/vehicle';
+import type { GameSession } from '../game/session';
+import { CopCar } from './CopCar';
+import type { DriveSession } from './driveSession';
+
+export function Cops({
+  game,
+  session,
+  groundY,
+  findReset,
+  blockers,
+  paused,
+  reduceFlashing,
+}: {
+  game: GameSession;
+  session: DriveSession;
+  groundY: number;
+  findReset?: (x: number, y: number, z: number, heading: number) => ResetPose | null;
+  blockers: RefObject<RapierCollider | null>[];
+  paused: boolean;
+  reduceFlashing?: boolean;
+}) {
+  useSyncExternalStore(game.subscribe, () => (game.ready ? game.units.version : -1));
+  if (!game.ready) return null;
+  return (
+    <>
+      {game.units.list
+        .filter((u) => u.live)
+        .map((u) => (
+          <Suspense key={u.id} fallback={null}>
+            <CopCar unit={u} game={game} session={session} groundY={groundY} findReset={findReset} blockers={blockers} paused={paused} reduceFlashing={reduceFlashing} />
+          </Suspense>
+        ))}
+    </>
+  );
+}

@@ -75,7 +75,7 @@ export function ModesMenu({ game, view, touch, onClose }: { game: GameSession; v
   );
 }
 
-/** Kamote Mode: start a chase. One patrol car for now, starting right behind the player. */
+/** Kamote Mode: start a chase, a patrol car right behind the player. */
 function KamoteTab({ game, touch, onClose }: { game: GameSession; touch: boolean; onClose: () => void }) {
   const busy = game.run ? 'Finish or abandon your run first.' : game.chasing ? 'A chase is on already.' : null;
   const start = () => {
@@ -85,10 +85,13 @@ function KamoteTab({ game, touch, onClose }: { game: GameSession; touch: boolean
     <div className="sheet-body kamote-body">
       <div className="text">
         <p>
-          Drive like a kamote and the cops come after you. For now one patrol car starts right behind you. Get out of its sight long enough and you get away. Stop with it right beside
-          you and you get busted.
+          Drive like a kamote and the cops come after you. Cops wait at junctions around the city: break the rules in their sight and the chase is on. Or start one here, with a patrol car
+          right behind you.
         </p>
-        <p>More cops, alert levels, fines and hiding spots are on the way.</p>
+        <p>
+          The violations they see raise the alert level, and more and faster cops join. Stay out of their sight until the EVADE bar fills to get away and get paid. Stop with a cop right
+          beside you and you get busted and fined.
+        </p>
       </div>
       <div className="go">
         <button type="button" className="chip on" disabled={busy !== null} onClick={start} autoFocus={!touch}>
@@ -108,6 +111,8 @@ function RunsTab({ game, view, touch, onClose }: { game: GameSession; view: MapV
   // Cheap (a fraction of a millisecond), and the menu only re-renders on a pick or a purchase.
   const toPickup = def ? game.routeToPickup(def.id) : null;
   const best = def ? game.save.best[def.id] : undefined;
+  // No runs or teleports during a chase or while the cops are alerted.
+  const locked = game.locked;
 
   const go = (how: 'teleport' | 'drive') => {
     if (!def) return;
@@ -143,12 +148,13 @@ function RunsTab({ game, view, touch, onClose }: { game: GameSession; view: MapV
           )}
         </div>
         <div className="go">
-          <button type="button" className="chip on" disabled={!plan} onClick={() => go('teleport')} autoFocus={!touch}>
+          <button type="button" className="chip on" disabled={!plan || locked !== null} onClick={() => go('teleport')} autoFocus={!touch}>
             TELEPORT &amp; START
           </button>
-          <button type="button" className="chip" disabled={!plan || !toPickup} onClick={() => go('drive')}>
+          <button type="button" className="chip" disabled={!plan || !toPickup || locked !== null} onClick={() => go('drive')}>
             DRIVE THERE{toPickup ? ` (${distance(toPickup.length)})` : ''}
           </button>
+          {locked && <small>{locked}</small>}
         </div>
       </div>
     </div>

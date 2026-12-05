@@ -3,13 +3,16 @@
  * route on the map beside what, where to, how long, what it pays; START or CANCEL), and
  * the result: the courier's paper receipt (gross fee, integrity bonus, VAT, withholding,
  * take-home pay credited to the wallet) beside the numbers and what's next, or the failed
- * delivery. Enter is the main button, Esc the other.
+ * delivery. Kamote Mode's chase ends here too, as a paper ticket (`ChaseResult`). Enter
+ * is the main button, Esc the other.
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { receipt } from '../game/cargo';
 import type { GameSession } from '../game/session';
 import type { MapViewData } from '../geometry/mapView';
-import { clock, distance, pesos } from './format';
+import { violationCount } from '../kamote/chase';
+import { VIOLATIONS, type ViolationKind } from '../kamote/violations';
+import { clock, distance, pesos, price } from './format';
 import { RoutePreview } from './RoutePreview';
 
 /** The courier the runs are for (a made-up one), on the receipt. */
@@ -220,29 +223,155 @@ export function RunResult({ game, touch }: { game: GameSession; touch: boolean }
 }
 
 /** The end of a Kamote Mode chase: busted, or got away. Back to free roam. */
+/** A violation's name on a ticket: "Beating the red light". */
+function ticketLabel(kind: ViolationKind): string {
+  const l = VIOLATIONS[kind].label.toLowerCase();
+  return l[0].toUpperCase() + l.slice(1);
+}
+
+/**
+ * A chase's end, as a paper ticket over the paused game: BUSTED, the citation (the
+ * violations cops saw, the chase's time and alert level, the fine and the wallet); or YOU
+ * GOT AWAY, the payout (what the time, the level and the violations paid, the wallet, a
+ * new best getaway). BACK TO FREE ROAM hangs under it. Enter or Esc closes it.
+ */
 export function ChaseResult({ game, touch }: { game: GameSession; touch: boolean }) {
   useSyncExternalStore(game.subscribe, game.getVersion);
   const chase = game.chase;
+  const end = game.chaseEnd;
   const close = () => game.endChase();
   useKeys(close, close);
-  if (!chase || chase.phase === 'chasing') return null;
+  if (!chase || chase.phase === 'chasing' || !end) return null;
   const busted = chase.phase === 'busted';
-  return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label={busted ? 'Busted' : 'Got away'}>
-      <div className={busted ? 'sign sheet small failed' : 'sign sheet small blue'}>
-        <div className="face">
-          <div className="sheet-head">
-            <h2>{busted ? 'BUSTED' : 'YOU GOT AWAY'}</h2>
+  const seen = (Object.entries(chase.seenViolations) as [ViolationKind, number][]).filter(([, n]) => n > 0);
+  const count = violationCount(chase);
+  const button = (
+    <button type="button" className="ticket-btn" onClick={close} autoFocus>
+      BACK TO FREE ROAM{touch ? '' : ' (ENTER)'}
+    </button>
+  );
+  if (busted) {
+    return (
+      <div className="overlay ticket-overlay" role="dialog" aria-modal="true" aria-label="Busted">
+        <div className="ticket-wrap busted">
+          <div className="ticket">
+            <div className="ticket-head">
+              <div className="seal" aria-hidden="true">
+                TP
+              </div>
+              <div className="title">
+                <small>CITY TRAFFIC PATROL · CITATION</small>
+                <b>BUSTED</b>
+              </div>
+            </div>
+            <div className="ticket-body">
+              <div className="row muted">
+                <span>No. {String(end.number).padStart(6, '0')}</span>
+                <span>{end.where}</span>
+              </div>
+              <hr />
+              <div className="label">VIOLATIONS SEEN</div>
+              <div className="lines">
+                {seen.length ? (
+                  seen.map(([k, n]) => (
+                    <div key={k} className="row">
+                      <span>{ticketLabel(k)}</span>
+                      <span>x{n}</span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="row">
+                    <span>None, just the chase</span>
+                  </div>
+                )}
+              </div>
+              <hr />
+              <div className="row wide">
+                <span>Chase</span>
+                <span>{clock(chase.time)}</span>
+              </div>
+              <div className="row wide">
+                <span>Highest alert</span>
+                <span>Level {chase.level}</span>
+              </div>
+              <div className="row short">
+                <span>Chase · alert</span>
+                <span>
+                  {clock(chase.time)} · {chase.level}
+                </span>
+              </div>
+              <hr className="solid" />
+              <div className="row total">
+                <span>FINE (ALERT {chase.level})</span>
+                <b>{price(end.fine ?? 0)}</b>
+              </div>
+              <div className="row muted">
+                <span>Wallet</span>
+                <span>
+                  {price(end.before)} → {price(end.after)}
+                </span>
+              </div>
+            </div>
           </div>
-          <p>
-            {busted ? `Pulled over after a ${clock(chase.time)} chase.` : `Lost the cops after a ${clock(chase.time)} chase.`} Out of their sight {chase.breaks} {chase.breaks === 1 ? 'time' : 'times'}.
-          </p>
-          <div className="go">
-            <button type="button" className="chip on" onClick={close} autoFocus>
-              FREE ROAM{touch ? '' : ' (ENTER)'}
-            </button>
+          {button}
+        </div>
+      </div>
+    );
+  }
+  const pay = end.payout;
+  return (
+    <div className="overlay ticket-overlay" role="dialog" aria-modal="true" aria-label="You got away">
+      <div className="ticket-wrap escaped">
+        <div className="ticket">
+          <div className="ticket-head">
+            <div className="title">
+              <small>PURSUIT EVADED · ALERT {chase.level}</small>
+              <b>YOU GOT AWAY</b>
+            </div>
+          </div>
+          <div className="ticket-body">
+            <div className="row muted">
+              <span>Lost them near</span>
+              <span>{end.where}</span>
+            </div>
+            <hr />
+            <div className="label">THE CHASE</div>
+            <div className="lines">
+              <div className="row">
+                <span>Time in pursuit {clock(chase.time)}</span>
+                <span>{price(pay?.time ?? 0)}</span>
+              </div>
+              <div className="row">
+                <span>Highest alert, level {chase.level}</span>
+                <span>{price(pay?.level ?? 0)}</span>
+              </div>
+              {count > 0 && (
+                <div className="row">
+                  <span>Violations seen x{count}</span>
+                  <span>{price(pay?.violations ?? 0)}</span>
+                </div>
+              )}
+            </div>
+            <hr className="solid" />
+            <div className="row total">
+              <span>PAYOUT</span>
+              <b>{price(pay?.total ?? 0)}</b>
+            </div>
+            <div className="row muted">
+              <span>Wallet</span>
+              <span>
+                {price(end.before)} → {price(end.after)}
+              </span>
+            </div>
+            {end.best && (
+              <div className="row muted">
+                <span>Best getaway</span>
+                <span>new: alert {chase.level}</span>
+              </div>
+            )}
           </div>
         </div>
+        {button}
       </div>
     </div>
   );

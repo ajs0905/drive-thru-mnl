@@ -15,9 +15,9 @@
  * alongside (RunDriver.tsx). On tiers
  * that have it, fast driving blurs the screen's edges (SpeedBlur.tsx).
  *
- * Kamote Mode: a chase's cop (Chase.tsx) while the game has one. For testing its cars,
- * `car` swaps the player's car (`?drive=` a cop) and `lineup` parks the five cops behind
- * the start (`?cops`, CopLineup.tsx).
+ * Kamote Mode: the cops on the road (Cops.tsx), idle ones near the player and every one
+ * in a chase. For testing its cars, `car` swaps the player's car (`?drive=` a cop) and
+ * `lineup` parks the five cops behind the start (`?cops`, CopLineup.tsx).
  */
 import { useThree } from '@react-three/fiber';
 import { CuboidCollider, Physics, RigidBody, TrimeshCollider, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
@@ -32,7 +32,7 @@ import { restLift, SEDAN } from '../car/spec';
 import { buildCollision } from '../geometry/collision';
 import type { Dressing, MapData } from '../map/types';
 import { Car } from './Car';
-import { Chase } from './Chase';
+import { Cops } from './Cops';
 import { CopLineup } from './CopLineup';
 import { DamageCount } from './DamageCount';
 import { ROAD_Y } from './cityGeometry';
@@ -162,7 +162,7 @@ export default function Drive({
       )}
       {game && session && <RunDriver game={game} session={session} paused={paused} />}
       {session && damageStores.length > 0 && <DamageCount stores={damageStores} session={session} />}
-      {game && session && <Chase game={game} session={session} groundY={GROUND_Y} findReset={findReset} blockers={sightBlockers} paused={paused} reduceFlashing={reduceFlashing} />}
+      {game && session && <Cops game={game} session={session} groundY={GROUND_Y} findReset={findReset} blockers={sightBlockers} paused={paused} reduceFlashing={reduceFlashing} />}
       {game && <RunMarkers game={game} />}
       {game && map.dressing && <SignalLights game={game} pieces={map.dressing} near={signalsNear} paused={paused} knock={props?.knock} knockPoses={props?.knockPoses} />}
       {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} />}

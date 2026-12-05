@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buyCar, creditRun, loadSave, MAX_PESOS, NEW_SAVE, parseSave, SAVE_KEY, writeSave, type SaveStorage } from './save';
+import { buyCar, creditGetaway, creditRun, loadSave, MAX_PESOS, NEW_SAVE, parseSave, payFine, SAVE_KEY, writeSave, type SaveStorage } from './save';
 import { CARS } from './cars';
 
 const memory = (): SaveStorage & { data: Map<string, string> } => {
@@ -99,5 +99,26 @@ describe('save', () => {
       expect(bought.cars).toContain(ready.id);
       expect(bought.pesos).toBe(1e6 - ready.price);
     }
+  });
+});
+
+describe("Kamote Mode's fines and payouts", () => {
+  it('pays a fine down to an empty wallet at most, and counts the busts', () => {
+    const s = payFine({ ...NEW_SAVE, pesos: 2000 }, 3500);
+    expect(s.pesos).toBe(0);
+    expect(s.busted).toBe(1);
+    expect(payFine({ ...NEW_SAVE, pesos: 12340 }, 6500).pesos).toBe(5840);
+  });
+
+  it('credits a getaway and keeps the best level got away from', () => {
+    let s = creditGetaway(NEW_SAVE, 3050, 3);
+    expect(s.pesos).toBe(3050);
+    s = creditGetaway(s, 500, 1);
+    expect([s.escaped, s.bestGetaway]).toEqual([2, 3]);
+  });
+
+  it('reads the counts back, and drops impossible ones', () => {
+    expect(parseSave(JSON.stringify({ busted: 4, escaped: 2, bestGetaway: 3 }))).toMatchObject({ busted: 4, escaped: 2, bestGetaway: 3 });
+    expect(parseSave(JSON.stringify({ busted: -1, escaped: 'x', bestGetaway: 9 }))).toMatchObject({ busted: 0, escaped: 0, bestGetaway: 0 });
   });
 });

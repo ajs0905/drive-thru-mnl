@@ -5,7 +5,7 @@
  */
 import { useFrame } from '@react-three/fiber';
 import { useMemo } from 'react';
-import type { CarState, GameSession } from '../game/session';
+import type { CarState, CopSighting, GameSession } from '../game/session';
 import type { DriveSession } from './driveSession';
 
 /** The car's reported height is its body's (three.js y); the road under it is about this much lower (m). */
@@ -34,8 +34,24 @@ function step(game: GameSession, session: DriveSession, car: CarState, paused: b
   car.crashing = c.crashing;
   car.damage = c.damage;
   car.copHits = c.copHits;
-  car.cop = session.cop.placed ? { seen: session.cop.seen, distance: session.cop.distance } : undefined;
+  sightings(session, car);
   // A long gap (a slow frame) isn't time to count against the run.
   game.tick(car, Math.min(dt, 0.1));
   session.setHold(game.holding);
+}
+
+/** The cop cars on the road, into the car's report (the same objects each frame). */
+function sightings(session: DriveSession, car: CarState) {
+  const list = (car.cops ??= []);
+  let i = 0;
+  for (const [id, c] of session.cops) {
+    const s: CopSighting = (list[i] ??= { id: 0, p: [0, 0], seen: false, distance: Infinity });
+    s.id = id;
+    s.p[0] = c.x;
+    s.p[1] = c.y;
+    s.seen = c.seen;
+    s.distance = c.distance;
+    i++;
+  }
+  list.length = i;
 }
