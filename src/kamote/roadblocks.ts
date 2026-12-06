@@ -38,8 +38,6 @@ export const ROADBLOCKS = {
   keep: 150,
   minRoad: 8,
   clear: 10,
-  /** With no room under the cop cap, chasers out of sight at least this far (m) from the player make way for a roadblock. */
-  spareFrom: 80,
   /** Still this far ahead of the player as the crow flies (m) where the road has taken it (round a corner is fine, back behind them isn't). */
   aheadAtLeast: 40,
   /** The cars: side by side across the road this far apart (m, center to center); three on roads at least `three` m wide. */

@@ -17,6 +17,15 @@
  * - **Leave**: lights off, driving away to its goal.
  * - **Block** (a roadblock, kamote/roadblocks.ts): parked across the road, lights on,
  *   handbrake on, looking for the player.
+ * - **Lurk** (on a side street ahead): parked, lights off, until it charges out at the
+ *   player (it's a chaser then, charging: an intercept even from a standstill).
+ * - **Ambush**: comes in already rolling at the player, and charges them head on.
+ *
+ * A cop given a spot ahead goes for it along the player's road (kamote/pursuit.ts
+ * `roadSlot`, worked out every `SPOT_EVERY` s): its route goes there, and getting past the
+ * player its feelers see the player's car, so it goes round it at their pace. A door
+ * squeeze (the unit's `squeeze`) has both doors swipe in at once. With `?debug` it reports
+ * where it's steering for, drawn on the minimap.
  * - **Disabled**: every light off, lying where it ended up (never put back), smoking.
  *
  * K5's moves, hits, HP and weight (kamote/tactics.ts, kamote/pursuit.ts, kamote/takedowns.ts):
@@ -61,7 +70,7 @@ import { wheelHardPoint, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, poseLost, resetOnGround, setupWheels, stepVehicle, type ResetPose, type VehicleController } from '../car/vehicle';
 import type { GameSession } from '../game/session';
 import { CHASE, COOLDOWN } from '../kamote/chase';
-import { aheadSlot, boosted, catchUp, catchUpDistance, cutoffTarget, endMove, FEELER_ANGLE, feelerReach, huntTarget, newCatchUp, newDriver, pursue, PURSUIT, PURSUIT_MOVES, setRoute, spawnBehind, tacticFor, wantsRoute, type Feelers, type Moving, type Spot } from '../kamote/pursuit';
+import { aheadSlot, boosted, catchUp, catchUpDistance, cutoffTarget, OVERTAKE, roadSlot, type RoadSpot, endMove, FEELER_ANGLE, feelerReach, huntTarget, newCatchUp, newDriver, pursue, PURSUIT, PURSUIT_MOVES, setRoute, spawnBehind, tacticFor, wantsRoute, type Feelers, type Moving, type Spot } from '../kamote/pursuit';
 import { pitSpin, ramRoll, ramShove, swipeShove } from '../kamote/tactics';
 import { COP_HP, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, smokeStage, tilted, weighted, weightFor, WEIGHT, type HitBy } from '../kamote/takedowns';
 import { PATROL, type Unit } from '../kamote/units';
@@ -94,6 +103,10 @@ const PARKED: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
 const SAME_LEVEL = 2;
 /** The car's body sits about this far (m) over the road it's on. */
 const BODY_ABOVE_GROUND = 0.6;
+/** Seconds between working out a cop's spot ahead along the road. */
+const SPOT_EVERY = 0.1;
+/** A rear shunt that lands: this much spin (rad/s) to unsettle the player. */
+const SHUNT_SPIN = 0.9;
 /** Seconds upside down before it's put back (a chasing one is disabled instead; put back only if the game didn't take it, after `FLIPPED_CHASING`). */
 const FLIPPED_FOR = 2;
 const FLIPPED_CHASING = 6;
@@ -176,6 +189,9 @@ export function CopCar({
     /** Seconds before a bump on a parked cop counts again. */
     touchRest: 0,
     sightIn: 0,
+    /** Its spot ahead along the road (a slot ahead), worked out every `SPOT_EVERY` s. */
+    roadSpot: null as RoadSpot | null,
+    spotIn: 0,
     seen: false,
     /** How far under a parking deck it is (0 to 1, eased): lit by the parking's lights there. */
     indoor: 0,
@@ -207,6 +223,8 @@ export function CopCar({
     const vc = world.createVehicleController(b);
     setupWheels(vc, spec);
     resetOnGround(world, rapier, b, spec, groundY, start);
+    // Coming in already rolling (an ambusher): at its speed, the way it faces.
+    if (unit.startSpeed > 0) b.setLinvel({ x: Math.sin(start.yaw) * unit.startSpeed, y: 0, z: Math.cos(start.yaw) * unit.startSpeed }, true);
     s.vc = vc;
     s.collider = collider;
     return () => {
@@ -233,7 +251,7 @@ export function CopCar({
     const inChase = chasing || unit.role === 'block';
     const alert = game.chase?.level ?? 1;
     // Its weight for what it's doing, eased in (the body is made light; the rest is added mass).
-    const doing = unit.role === 'disabled' ? 'disabled' : unit.role === 'block' ? 'roadblock' : s.driver.move || s.driver.stopping || unit.role === 'ambush' ? 'attack' : 'cruise';
+    const doing = unit.role === 'disabled' ? 'disabled' : unit.role === 'block' ? 'roadblock' : s.driver.move || s.driver.stopping || unit.role === 'ambush' || unit.charge > 0 ? 'attack' : 'cruise';
     const target = weightFor(unit.kind, doing);
     s.weight += clamp(target - s.weight, -WEIGHT.ease * dt, WEIGHT.ease * dt);
     if (Math.abs(s.weight - s.massAt) > 0.02) {
@@ -257,12 +275,15 @@ export function CopCar({
     const player = { p: [car.x, car.y] as [number, number], heading: car.heading, speed: car.speed };
     let input: DriveInput = PARKED;
     s.boost = 0;
-    if (unit.role !== 'idle' && unit.role !== 'block') {
+    if (unit.role !== 'idle' && unit.role !== 'block' && unit.role !== 'lurk') {
       const chase = game.chase;
       const toward = (to: { p: [number, number]; heading: number; speed: number }, z: number) => {
         if (wantsRoute(s.driver, dt)) setRoute(s.driver, game.copRoute({ p: cop.p, heading, z: Math.max(0, t.y - 0.6) }, { p: to.p, heading: to.heading, z }));
       };
-      feelAhead(w, rapier, b, blockers[0], blockers[2], playerBody?.current ?? null, spec.halfExtents[2], heading, cop.speed, s.feel);
+      // The feelers ignore the player's car, but for a cop getting past it to a spot ahead (it has to go round).
+      const copAlong = (cop.p[0] - player.p[0]) * Math.cos(player.heading) + (cop.p[1] - player.p[1]) * Math.sin(player.heading);
+      const passing = aheadSlot(unit.slot) && copAlong < OVERTAKE.past && unit.role === 'chase';
+      feelAhead(w, rapier, b, blockers[0], blockers[2], passing ? null : (playerBody?.current ?? null), spec.halfExtents[2], heading, cop.speed, s.feel, playerBody?.current ?? null, Math.abs(car.speed));
       if (unit.role === 'leave') {
         const goal = unit.goal ?? unit.spot;
         toward({ ...goal, speed: 0 }, goal.z);
@@ -283,7 +304,8 @@ export function CopCar({
         let target = player;
         const suv = unit.kind === 'suv' || unit.kind === 'light-suv';
         // The chase's move budget says whether it may start a move; an ambusher always may (charging the player is what it's for).
-        const tactic = tacticFor(alert, suv, unit.role === 'ambush' || game.moves.free(unit.id, game.clock, alert));
+        const charging = unit.role === 'ambush' || unit.charge > 0;
+        const tactic = { ...tacticFor(alert, suv, charging || game.moves.free(unit.id, game.clock, alert)), squeeze: unit.squeeze > 0, charge: charging };
         if (s.seen || !chase?.lastSeen) s.search = null;
         else if (chase.seen && chase.radio) {
           s.search = null;
@@ -300,14 +322,23 @@ export function CopCar({
         }
         // A cop for a spot ahead, still far off: for where the player will be (its route may well take a parallel street).
         const gap = Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]);
+        // A spot ahead along the road (it bends with the road), worked out every so often.
+        s.spotIn -= dt;
+        if (s.spotIn <= 0) {
+          s.spotIn = SPOT_EVERY;
+          s.roadSpot = aheadSlot(unit.slot) ? roadSlot(game.graph, { ...player, z: Math.max(0, car.height - 0.6) }, unit.slot) : null;
+        }
         if (target === player && alert >= PURSUIT_MOVES.cutoff.from && aheadSlot(unit.slot) && gap > PURSUIT_MOVES.cutoff.far) target = cutoffTarget(player);
+        else if (target === player && s.roadSpot) target = { p: s.roadSpot.p, heading: s.roadSpot.heading, speed: player.speed };
         toward(target, chase?.lastSeen?.z ?? 0);
         // Same level: a player on a flyover above (or below) isn't one to drive straight at, or to bust.
         const level = Math.abs(car.height - t.y) < SAME_LEVEL;
         // Catching up (more the further behind, more at higher levels), and from level 3 a little more pace whatever.
         s.boost = Math.max(catchUp(s.catchUp, catchUpDistance(cop.p, player, unit.slot), s.seen, alert, dt, aheadSlot(unit.slot)), PURSUIT_MOVES.levelBoost[Math.min(PURSUIT_MOVES.levelBoost.length, alert) - 1]);
         const was = s.driver.move;
-        pursue(s.driver, cop, target, s.seen && level, specFor(s.specs, spec, s.boost, s.weight).tuning.topSpeed, dt, s.input, s.feel, unit.slot, unit.loose, tactic);
+        // Driving for the player (the slot's frame); the route goes to `target` (its spot ahead, or where the player will be).
+        const frame = target.p === s.roadSpot?.p ? player : target;
+        pursue(s.driver, cop, frame, s.seen && level, specFor(s.specs, spec, s.boost, s.weight).tuning.topSpeed, dt, s.input, s.feel, unit.slot, unit.loose, tactic, frame === player ? s.roadSpot : null);
         if (!was && s.driver.move) {
           game.moves.begin(unit.id);
           s.moving = true;
@@ -323,6 +354,7 @@ export function CopCar({
             shove(pb, side, ramShove(alert, suv));
             rollPush(pb, ramRoll(alert, suv) * side);
           } else if (move === 'swipe') shove(pb, side, swipeShove(alert));
+          else if (move === 'shunt') spin(pb, SHUNT_SPIN * side);
           endMove(s.driver, true);
           endMoveOf(s, game, unit.id, true, alert);
         }
@@ -379,6 +411,7 @@ export function CopCar({
     }
     at.fwd.set(0, 0, 1).applyQuaternion(at.quat);
     const facing = at.fwd.dot(at.toCamera.copy(state.camera.position).sub(at.cop).normalize());
+    // A cop waiting on a side street keeps its lights off until it charges out.
     const lights = unit.role === 'chase' || unit.role === 'ambush' || unit.role === 'block';
     // Smoke off the hood as it loses HP; a burst and the thickest once it's disabled.
     const hood = at.from.copy(at.fwd).multiplyScalar(spec.halfExtents[2] * 0.6).add(at.cop);
@@ -421,9 +454,10 @@ export function CopCar({
       s.sightIn = SIGHT_EVERY;
       s.seen = distance < CHASE.sight && sees(world, rapier, b, blockers, at.from.set(at.cop.x, at.cop.y + EYE, at.cop.z), car);
     }
-    const mode = unit.role === 'idle' || unit.role === 'patrol' || unit.role === 'disabled' ? unit.role : unit.role === 'block' ? 'roadblock' : unit.role === 'leave' ? 'leaving' : `${unit.slot} ${s.search ? 'search' : s.driver.mode}`;
+    const mode = unit.role === 'idle' || unit.role === 'patrol' || unit.role === 'disabled' ? unit.role : unit.role === 'block' ? 'roadblock' : unit.role === 'lurk' ? 'side street' : unit.role === 'leave' ? 'leaving' : `${unit.role === 'ambush' ? 'ambush' : unit.slot} ${s.search ? 'search' : s.driver.mode}${unit.squeeze > 0 ? ' squeeze' : ''}`;
     const doing = s.boost > 0.005 ? `${mode}, +${Math.round(s.boost * 100)}%` : mode;
-    report(session, unit.id, at.cop, headingOfDirection(at.fwd.x, at.fwd.z), vc.currentVehicleSpeed(), s.seen, distance, lights, doing, unit.role === 'idle' || unit.role === 'block' || unit.role === 'disabled' ? null : (s.driver.route?.points ?? null));
+    const parked = unit.role === 'idle' || unit.role === 'block' || unit.role === 'lurk' || unit.role === 'disabled';
+    report(session, unit.id, at.cop, headingOfDirection(at.fwd.x, at.fwd.z), vc.currentVehicleSpeed(), s.seen, distance, lights, doing, parked ? null : (s.driver.route?.points ?? null), parked || unit.role === 'patrol' ? null : s.driver.aim);
   });
 
   return (
@@ -438,9 +472,9 @@ export function CopCar({
 }
 
 /** The cop's report to the drive session, for the chase (game/session.ts) and the maps, and what it's doing and its route for the `?debug` minimap. */
-function report(session: DriveSession, id: number, at: Vector3, heading: number, speed: number, seen: boolean, distance: number, lights: boolean, mode: string, route: CopReport['route']) {
+function report(session: DriveSession, id: number, at: Vector3, heading: number, speed: number, seen: boolean, distance: number, lights: boolean, mode: string, route: CopReport['route'], aim: CopReport['aim']) {
   const r = session.cops.get(id);
-  const now = { x: at.x, y: -at.z, heading, speed, seen, distance, lights, mode, route };
+  const now = { x: at.x, y: -at.z, heading, speed, seen, distance, lights, mode, route, aim };
   if (r) Object.assign(r, now);
   else session.cops.set(id, now);
 }
@@ -457,6 +491,8 @@ function feelAhead(
   heading: number,
   speed: number,
   out: Feelers,
+  playerBody: RapierRigidBody | null = null,
+  playerSpeed = 0,
 ) {
   const t = own.translation();
   const reach = feelerReach(speed);
@@ -469,14 +505,18 @@ function feelAhead(
   };
   // The nose (map heading to three.js: x = cos, z = -sin), at bumper height.
   const from = { x: t.x + Math.cos(heading) * halfLength, y: t.y + 0.7, z: t.z - Math.sin(heading) * halfLength };
+  let hitPlayer = false;
   const cast = (turn: number) => {
     const h = heading + turn;
     const hit = world.castRay(new rapier.Ray(from, { x: Math.cos(h), y: 0, z: -Math.sin(h) }), reach, true, undefined, undefined, undefined, own, solid);
+    if (hit && turn === 0 && playerBody && hit.collider.parent()?.handle === playerBody.handle) hitPlayer = true;
     return hit ? hit.timeOfImpact : Infinity;
   };
   out.left = cast(FEELER_ANGLE);
   out.ahead = cast(0);
   out.right = cast(-FEELER_ANGLE);
+  // The player's car ahead: it's moving at the player's speed (going round it, the cop needn't brake as if it stood still).
+  out.aheadSpeed = hitPlayer ? playerSpeed : undefined;
 }
 
 /** The cop's spec with a catch-up boost and at a weight, each by twentieths, made once each. */

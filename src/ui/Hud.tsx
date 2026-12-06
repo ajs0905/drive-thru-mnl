@@ -14,7 +14,7 @@ import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
 import { CarArrow } from './icons';
 import { COOLDOWN } from '../kamote/chase';
-import { copArrowColors, drawCopArrow, drawHideout, drawRoute, drawSearchRing, drawStop, hideoutSpots, nearestSpot, MAP_ARROW, MAP_COLORS, QUIET_COP, ROUTE_COLORS, type MapViewport } from './mapCanvas';
+import { copArrowColors, drawCopArrow, drawHideout, drawRoute, drawSearchRing, drawStop, hideoutSpots, nearestSpot, MAP_ARROW, MAP_COLORS, QUIET_COP, ROUTE_COLORS, toCanvas, type MapViewport } from './mapCanvas';
 import { MapTiles } from './mapTiles';
 import { RunHud } from './RunHud';
 import { StreetSign } from './streetSign';
@@ -144,7 +144,7 @@ function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x
   const spots = hideoutSpots(game);
   const nearest = nearestSpot(spots, [car.x, car.y]);
   for (const s of spots) drawHideout(ctx, s, view, 13 * dpr, 10 * dpr, s === nearest);
-  // With ?debug, each cop's route and what it's doing (kamote/pursuit.ts), to tell what went wrong when one does something odd.
+  // With ?debug, each cop's route, where it's steering for and what it's doing (its spot round the player and its mode, kamote/pursuit.ts), to tell what went wrong when one does something odd.
   if (debug && cops.size) {
     ctx.save();
     ctx.font = `bold ${10 * dpr}px sans-serif`;
@@ -155,6 +155,22 @@ function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x
         const acc = [0];
         for (let i = 1; i < cop.route.length; i++) acc.push(acc[i - 1] + Math.hypot(cop.route[i][0] - cop.route[i - 1][0], cop.route[i][1] - cop.route[i - 1][1]));
         drawRoute(ctx, cop.route, acc, 0, view, 2 * dpr, '#7fd0ff');
+      }
+      // Where it's steering for: a yellow line from the cop to the point, and a dot.
+      if (cop.aim) {
+        const [ax, ay] = toCanvas(cop.aim, view, w, h);
+        const [cx, cy] = toCanvas([cop.x, cop.y], view, w, h);
+        ctx.strokeStyle = '#ffd400';
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(ax, ay);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(ax, ay, 2.5 * dpr, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd400';
+        ctx.fill();
+        ctx.fillStyle = '#fff';
       }
       ctx.fillText(`${id}: ${cop.mode}${cop.seen ? ', sees you' : ''}`, 6 * dpr, h - 6 * dpr - line++ * 12 * dpr);
     }

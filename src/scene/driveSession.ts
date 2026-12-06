@@ -23,6 +23,8 @@ export interface CopReport {
   lights: boolean;
   mode: string;
   route: [number, number][] | null;
+  /** Where it's steering for right now (`?debug`), or null. */
+  aim: [number, number] | null;
 }
 
 export class DriveSession {
