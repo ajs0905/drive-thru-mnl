@@ -32,6 +32,28 @@ function surfaceBelow(t: TriList, p: [number, number], height: number): number {
   return best;
 }
 
+/** Does the segment from a to b (three.js space) cross any triangle of the list? */
+function blocked(t: TriList, a: number[], b: number[]): boolean {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  for (let i = 0; i < t.indices.length; i += 3) {
+    const [p, q, r] = [0, 1, 2].map((k) => t.vertices.slice(t.indices[i + k] * 3, t.indices[i + k] * 3 + 3));
+    const e1 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    const e2 = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+    const h = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+    const det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+    if (Math.abs(det) < 1e-12) continue;
+    const s = [a[0] - p[0], a[1] - p[1], a[2] - p[2]];
+    const u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det;
+    if (u < 0 || u > 1) continue;
+    const qv = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]];
+    const v = (d[0] * qv[0] + d[1] * qv[1] + d[2] * qv[2]) / det;
+    if (v < 0 || u + v > 1) continue;
+    const t2 = (e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) / det;
+    if (t2 > 0 && t2 < 1) return true;
+  }
+  return false;
+}
+
 describe('parking deck meshes', () => {
   it('makes sound triangles: unit normals, no NaN, a uv for each vertex of the textured ones', () => {
     for (const m of meshes) {
@@ -80,6 +102,41 @@ describe('parking deck meshes', () => {
         expect(t.indices.length % 3).toBe(0);
         expect(Math.max(...t.indices)).toBeLessThan(t.vertices.length / 3);
       }
+    });
+  });
+
+  it('lights the floors under the decks with their own lights, and only the open top deck by the sun', () => {
+    decks.forEach((d, i) => {
+      const { layers } = meshes[i];
+      const heights = (name: 'floor' | 'floorIn') => {
+        const p = layers[name]!.position;
+        const ys = new Set<number>();
+        for (let k = 1; k < p.length; k += 3) ys.add(Math.round(p[k] * 100) / 100);
+        return [...ys].sort((a, b) => a - b);
+      };
+      expect(heights('floor')).toEqual([Math.round(levelY(d.top) * 100) / 100]);
+      const inside = heights('floorIn');
+      expect(inside).toHaveLength(d.top);
+      inside.forEach((y, k) => expect(y).toBeCloseTo(levelY(k), 1));
+      expect(layers.ceiling).toBeDefined();
+      expect(layers.concreteIn).toBeDefined();
+      expect(layers.atlasIn).toBeDefined();
+    });
+  });
+
+  it('screens the covered decks from the street, and leaves the top deck open', () => {
+    decks.forEach((d, i) => {
+      const e = d.walls.reduce((a, b) => (b.len > a.len ? b : a));
+      const mid: [number, number] = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2];
+      // A cop 25 m out on the street, eyes at 1.4 m; the player 6 m inside, roof height.
+      const out = [mid[0] - e.n[0] * 25, 1.4, -(mid[1] - e.n[1] * 25)];
+      const at = (k: number) => [mid[0] + e.n[0] * 6, levelY(k) + 1.5, -(mid[1] + e.n[1] * 6)];
+      // What blocks a cop's view: the walls and the structures (the decks).
+      const sight = (a: number[], b: number[]) => blocked(meshes[i].walls, a, b) || blocked(meshes[i].structures, a, b);
+      for (let k = 1; k < d.top; k++) expect(sight(out, at(k)), `${d.site.name} P${k + 1}`).toBe(true);
+      // The top deck: from high up (a cop on a flyover), over the parapet.
+      const above = [mid[0] - e.n[0] * 25, levelY(d.top) + 6, -(mid[1] - e.n[1] * 25)];
+      expect(sight(above, at(d.top))).toBe(false);
     });
   });
 

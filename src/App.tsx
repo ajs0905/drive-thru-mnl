@@ -14,7 +14,7 @@ import { DebrisStore } from './scene/breakaway';
 import { propLists } from './geometry/dressing';
 import { clearEntrances, decksOf } from './geometry/parkingDecks';
 import { stallCars } from './car/parked';
-import { postItem } from './scene/deckPosts';
+import { propItem } from './scene/deckProps';
 import { ParkedCars } from './scene/ParkedCars';
 import { ParkedPoses } from './scene/parkedPoses';
 import { Roadblocks } from './scene/Roadblocks';
@@ -219,8 +219,8 @@ export default function App() {
   // The same for street furniture knocked over or broken, and the debris of what broke.
   const [knockPoses] = useState(() => new ParkedPoses());
   const [breakPoses] = useState(() => new ParkedPoses());
-  // And the parking decks' light posts and the cars in their stalls.
-  const [postPoses] = useState(() => new ParkedPoses());
+  // And what can be knocked over in the parking decks, and the cars in their stalls.
+  const [deckPropPoses] = useState(() => new ParkedPoses());
   const [stallPoses] = useState(() => new ParkedPoses());
   const [debris] = useState(() => new DebrisStore());
   const [session] = useState(() => new DriveSession());
@@ -344,11 +344,11 @@ export default function App() {
   // What the drive shares with the renderer, made once (a new object on every render would re-render the drive's physics on every pause and map toggle).
   const driveRoadblocks = useMemo(() => (roadblocks ? { loose: roadblocks.loose, poses: blockPoses } : undefined), [roadblocks, blockPoses]);
   const driveProps = useMemo(() => (props ? { knock: props.knock, broke: props.broke, knockPoses, breakPoses, debris } : undefined), [props, knockPoses, breakPoses, debris]);
-  // Kamote Mode's parking decks: the cars in their stalls, and their light posts.
+  // Kamote Mode's parking decks: the cars in their stalls, and what can be knocked over there.
   const decks = useMemo(() => (map ? decksOf(map) : []), [map]);
   const deckCars = useMemo(() => stallCars(decks.flatMap((d) => d.cars)), [decks]);
   const driveStalls = useMemo(() => (deckCars.length ? { cars: deckCars, poses: stallPoses } : undefined), [deckCars, stallPoses]);
-  const drivePosts = useMemo(() => (decks.length ? { items: decks.flatMap((d) => d.posts).map(postItem), poses: postPoses } : undefined), [decks, postPoses]);
+  const driveDeckProps = useMemo(() => (decks.length ? { items: decks.flatMap((d) => d.props).map(propItem), poses: deckPropPoses } : undefined), [decks, deckPropPoses]);
 
   const startDriving = useCallback(() => {
     // A focused button would be pressed again by the space bar (the handbrake).
@@ -495,13 +495,13 @@ export default function App() {
         )}
         {map && decks.length > 0 && built && (
           <Suspense fallback={null}>
-            <ParkingDecks map={map} game={game} posts={postPoses} shadows={settings.shadowMap > 0} />
+            <ParkingDecks map={map} game={game} props={deckPropPoses} shadows={settings.shadowMap > 0} />
             <ParkedCars cars={deckCars} near={settings.parkedNear} far={settings.parkedFar} poses={stallPoses} shadows={settings.shadowMap > 0} />
           </Suspense>
         )}
       </>
     ),
-    [map, buildNow, onBuilt, settings, mapView, built, roadblocks, blockPoses, moved, debris, poses, decks, deckCars, game, postPoses, stallPoses],
+    [map, buildNow, onBuilt, settings, mapView, built, roadblocks, blockPoses, moved, debris, poses, decks, deckCars, game, deckPropPoses, stallPoses],
   );
 
   // Phones held upright: the drive is drawn turned a quarter (it's played sideways); the main menu stays upright.
@@ -565,7 +565,7 @@ export default function App() {
                 map={map}
                 parked={poses}
                 stalls={driveStalls}
-                posts={drivePosts}
+                deckProps={driveDeckProps}
                 speedBlur={settings.speedBlur}
                 roadblocks={driveRoadblocks}
                 props={driveProps}

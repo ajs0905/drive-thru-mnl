@@ -141,7 +141,7 @@ describe('parking decks: the layout', () => {
     }
   });
 
-  it('puts two hiding bays in each building, on the top deck and the one below, a short drive from the ramp', () => {
+  it('puts two hiding bays in each building, two stalls wide, on the top deck and the one below, a short drive from the ramp', () => {
     for (const d of decks) {
       expect(d.bays.map((b) => b.k)).toEqual([d.top, d.top - 1]);
       for (const b of d.bays) {
@@ -150,7 +150,14 @@ describe('parking decks: the layout', () => {
         const far = Math.hypot(b.p[0] - head[0], b.p[1] - head[1]);
         expect(far).toBeGreaterThanOrEqual(DECK.bayMin);
         expect(far).toBeLessThan(DECK.bayFrom + 6);
-        expect(d.stalls).toContain(b);
+        expect(b.w).toBeCloseTo(DECK.bayStalls * DECK.stall);
+        expect(b.stalls).toHaveLength(DECK.bayStalls);
+        for (const s of b.stalls) {
+          expect(d.stalls).toContain(s);
+          expect(inStall(d.frame, b, s.p)).toBe(true);
+        }
+        // No stall line down its middle.
+        expect(d.lines.some((l) => l.k === b.k && l.v === b.v && Math.abs(l.u - b.u) < b.w / 2 - 0.01)).toBe(false);
       }
     }
   });
@@ -160,7 +167,7 @@ describe('parking decks: the layout', () => {
       const share = d.cars.length / d.stalls.length;
       expect(share).toBeGreaterThan(0.15);
       expect(share).toBeLessThan(0.35);
-      for (const b of d.bays) expect(d.cars.some((c) => c.p[0] === b.p[0] && c.p[1] === b.p[1] && c.y === b.y)).toBe(false);
+      for (const s of d.bays.flatMap((b) => b.stalls)) expect(d.cars.some((c) => c.p[0] === s.p[0] && c.p[1] === s.p[1] && c.y === s.y)).toBe(false);
     }
     const again = deckLayout(decks[1].site, map.buildings.find((b) => b.id === decks[1].site.id)!);
     expect(again.cars).toEqual(decks[1].cars);
@@ -168,12 +175,38 @@ describe('parking decks: the layout', () => {
 
   it('stands the light posts on the top deck, inside, clear of the ramps', () => {
     for (const d of decks) {
-      expect(d.posts.length).toBeGreaterThan(5);
-      for (const p of d.posts) {
+      const lamps = d.props.filter((p) => p.kind === 'lamp');
+      expect(lamps.length).toBeGreaterThan(5);
+      for (const p of lamps) {
         expect(p.y).toBeCloseTo(levelY(d.top));
         expect(pointInRing(p.p, d.ring)).toBe(true);
         const [u, v] = deckUV(d.frame, p.p);
         expect(inRampZone(u, v)).toBe(false);
+      }
+    }
+  });
+
+  it('puts SLOW at every ramp foot and the level sign at every ramp head, and the gate arms by the entrances', () => {
+    for (const d of decks) {
+      const signs = d.props.filter((p) => p.kind === 'sign');
+      expect(signs.filter((s) => s.look === 'slow')).toHaveLength(d.ramps.length);
+      expect(signs.filter((s) => s.look !== 'slow').map((s) => s.look)).toEqual(d.ramps.map((r) => `P${r.k + 2}`));
+      for (const s of signs) expect(pointInRing(s.p, d.ring)).toBe(true);
+      const arms = d.props.filter((p) => p.kind === 'gate');
+      expect(arms).toHaveLength(d.doors.length * 2);
+      // Standing up, under the deck above.
+      for (const a of arms) expect(a.y + DECK.gateArm.length).toBeLessThan(levelY(1) - DECK.slab - 0.3);
+    }
+  });
+
+  it('lights the aisles every lampEvery m, half a step off the frame middle (in step with the floor tile)', () => {
+    for (const d of decks) {
+      expect(d.lamps.length).toBeGreaterThan(10);
+      for (const l of d.lamps) {
+        const [u, v] = deckUV(d.frame, l.p);
+        const off = (((u - DECK.lampEvery / 2) % DECK.lampEvery) + DECK.lampEvery) % DECK.lampEvery;
+        expect(Math.min(off, DECK.lampEvery - off)).toBeLessThan(1e-6);
+        expect(Math.abs(v / DECK.period - Math.round(v / DECK.period))).toBeLessThan(1e-6);
       }
     }
   });
@@ -187,7 +220,7 @@ describe('parking decks: the layout', () => {
     expect(levelAt(d, -1)).toBe(0);
     expect(levelAt(d, 100)).toBe(d.top);
     expect(inStall(d.frame, bay, bay.p)).toBe(true);
-    expect(inStall(d.frame, bay, deckAt(d.frame, bay.u + DECK.stall, bay.v))).toBe(false);
+    expect(inStall(d.frame, bay, deckAt(d.frame, bay.u + bay.w / 2 + DECK.stall / 2, bay.v))).toBe(false);
   });
 });
 

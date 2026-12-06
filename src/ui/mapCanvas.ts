@@ -292,36 +292,85 @@ export function drawSearchRing(ctx: CanvasRenderingContext2D, center: Point, rad
   ctx.restore();
 }
 
-/** The hiding spots (Kamote Mode's parking decks, kamote/hideouts.ts) on a map during a chase or while alerted: a green P where a building's bays are lit. */
-export const HIDEOUT_COLOR = '#22b866';
+/** The hiding bays (Kamote Mode's parking decks, kamote/hideouts.ts) on a map: green, while they show. */
+export const HIDEOUT_COLOR = '#00d957';
 
-/** A parking deck with lit hiding bays: a green rounded square with a white P, `size` px across; nothing if it's off the canvas. */
-export function drawHideout(ctx: CanvasRenderingContext2D, p: Point, view: MapViewport, size: number) {
+/** A lit hiding bay to show on a map: where it is, and its floor ('P3'). */
+export interface HideoutSpot {
+  p: Point;
+  floor: string;
+}
+
+/**
+ * A hiding bay on a map, right where it is: a green diamond with a white rim and its
+ * floor beside it, `size` px across. Off the canvas (less `inset` px) and `rim`, an arrow
+ * at the rim pointing toward it instead (the minimap does that for the nearest one).
+ */
+export function drawHideout(ctx: CanvasRenderingContext2D, spot: HideoutSpot, view: MapViewport, size: number, inset = 0, rim = false) {
   const { width: w, height: h } = ctx.canvas;
-  const [x, y] = toCanvas(p, view, w, h);
+  const [x, y] = toCanvas(spot.p, view, w, h);
   const r = size / 2;
-  if (x < -r || y < -r || x > w + r || y > h + r) return;
+  const on = x >= inset && y >= inset && x <= w - inset && y <= h - inset;
+  if (!on && !rim) return;
   ctx.save();
   ctx.fillStyle = HIDEOUT_COLOR;
   ctx.strokeStyle = '#fff';
-  ctx.lineWidth = Math.max(1.5, size * 0.1);
-  ctx.beginPath();
-  ctx.roundRect(x - r, y - r, size, size, size * 0.22);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#fff';
-  ctx.font = `800 ${Math.round(size * 0.68)}px 'Overpass Variable', 'Helvetica Neue', Arial, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('P', x, y + size * 0.05);
+  ctx.lineWidth = Math.max(1.5, size * 0.12);
+  ctx.lineJoin = 'round';
+  if (on) {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r, y);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = `800 ${Math.round(size * 0.62)}px 'Overpass Variable', 'Helvetica Neue', Arial, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = Math.max(2, size * 0.16);
+    ctx.strokeStyle = 'rgba(5,10,20,0.85)';
+    ctx.strokeText(spot.floor, x + r + 2, y);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(spot.floor, x + r + 2, y);
+  } else {
+    // Clamp onto the rim along the line from the center, and point outward.
+    const [cx, cy] = [w / 2, h / 2];
+    const [dx, dy] = [x - cx, y - cy];
+    const k = Math.min((w / 2 - inset) / Math.abs(dx || 1e-9), (h / 2 - inset) / Math.abs(dy || 1e-9));
+    ctx.translate(cx + dx * k, cy + dy * k);
+    ctx.rotate(Math.atan2(dy, dx));
+    ctx.strokeStyle = 'rgba(5,10,20,0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.9, 0);
+    ctx.lineTo(-r * 0.9, r * 0.8);
+    ctx.lineTo(-r * 0.45, 0);
+    ctx.lineTo(-r * 0.9, -r * 0.8);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+  }
   ctx.restore();
 }
 
-/** The lit hiding spots, for the maps: the middle of each parking deck whose bays are lit, while a chase is on or the cops are alerted; none otherwise. */
-export function hideoutSpots(game: { chasing: boolean; layLow: unknown; hideouts: { decks: { frame: { o: Point } }[]; lit: (i: number) => boolean } | null }): Point[] {
+/** The lit hiding bays, for the maps, while they show (a chase's COOLDOWN, or the cops alerted); none otherwise. */
+export function hideoutSpots(game: { baysShown: boolean; hideouts: { decks: { bays: { p: Point; k: number }[] }[]; lit: (i: number) => boolean } | null }): HideoutSpot[] {
   const h = game.hideouts;
-  if (!h || (!game.chasing && game.layLow === null)) return [];
-  return h.decks.flatMap((d, i) => (h.lit(i) ? [d.frame.o] : []));
+  if (!h || !game.baysShown) return [];
+  return h.decks.flatMap((d, i) => (h.lit(i) ? d.bays.map((b) => ({ p: b.p, floor: `P${b.k + 1}` })) : []));
+}
+
+/** The spot nearest `p` (map), if any. */
+export function nearestSpot(spots: HideoutSpot[], p: Point): HideoutSpot | null {
+  let best: HideoutSpot | null = null;
+  let d = Infinity;
+  for (const s of spots) {
+    const e = Math.hypot(s.p[0] - p[0], s.p[1] - p[1]);
+    if (e < d) [best, d] = [s, e];
+  }
+  return best;
 }
 
 /**

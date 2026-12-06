@@ -9,34 +9,68 @@
  * a concrete skirt down each side (so nothing drives in under them), the walls joined at
  * the corners (ground floor walls with the entrances open, a parapet and a steel rail on
  * every deck), railings round the ramp holes, columns, stall lines, wheel stops, ceiling
- * lights, boom gates and the signs on their posts. Painted in the atlas (`DECK_ATLAS`,
- * drawn by scene/parkingTextures.ts): the edge pillars on the facade, the ramp's surface
- * and arrow, the column faces with their level's colours, the signs, the bay marks.
+ * lights, the boom gates' posts and the EXIT sign (the SLOW and level signs, the gates' arms
+ * and the top decks' light posts are props the car can knock over: scene/deckProps.ts).
+ * Painted in the atlas (`DECK_ATLAS`, drawn by scene/parkingTextures.ts): the edge pillars
+ * on the facade, the ramp's surface and arrow, the column faces with their level's
+ * colours, the signs, the bay marks. Under the decks everything takes the inside materials
+ * (see `DeckMaterial`).
  *
  * Solid, by what the physics does with it: `walls` (the camera keeps in front of them,
- * the cops' feelers feel them): the outer walls and parapets. `structures` (drivable or
- * overhead): the decks, the ramps and their skirts, the railings, the wheel stops.
- * `posts` (thin, the cops feel them, the camera ignores them): columns, gate and sign posts.
+ * the cops' feelers feel them, they block a cop's view): the outer walls and parapets, and
+ * an unseen screen above each covered deck's parapet. `structures` (drivable or overhead):
+ * the decks, the ramps and their skirts, the railings, the wheel stops. `posts` (thin, the
+ * cops feel them, the camera ignores them): the columns and the gate posts.
  */
 import earcut from 'earcut';
 import type { Point, Ring } from '../map/types';
 import { DECK, deckAt, deckUV, levelY, wallFrame, type ParkingDeck } from './parkingDecks';
+import { distanceToRing, pointInRing } from './polygon';
 
-export type DeckMaterial = 'concrete' | 'floor' | 'ceiling' | 'atlas' | 'metal' | 'line' | 'lamp' | 'bayOn' | 'bayOff' | 'glow';
+/**
+ * The materials. Those with an `In` twin come in two: out in the daylight (lit by the sun,
+ * in its shadows), and under the decks (`...In`: lit by the parking's own lights, baked in,
+ * so the sun never shows through and no shadow flickers there). The ceiling is always
+ * inside; the lamps, the bay marks and their glow light themselves.
+ */
+export type DeckMaterial =
+  | 'concrete'
+  | 'floor'
+  | 'atlas'
+  | 'metal'
+  | 'line'
+  | 'concreteIn'
+  | 'floorIn'
+  | 'atlasIn'
+  | 'metalIn'
+  | 'lineIn'
+  | 'ceiling'
+  | 'lamp'
+  | 'bayOn'
+  | 'bayOff'
+  | 'glow';
 
 /** Which materials have a texture (and so a `uv` per vertex). */
 export const DECK_TEXTURED: Record<DeckMaterial, boolean> = {
   concrete: false,
   floor: true,
-  ceiling: true,
   atlas: true,
   metal: false,
   line: false,
+  concreteIn: false,
+  floorIn: true,
+  atlasIn: true,
+  metalIn: false,
+  lineIn: false,
+  ceiling: true,
   lamp: false,
   bayOn: true,
   bayOff: true,
   glow: false,
 };
+
+/** The materials that have an inside twin, and its name. */
+const INSIDE: Partial<Record<DeckMaterial, DeckMaterial>> = { concrete: 'concreteIn', floor: 'floorIn', atlas: 'atlasIn', metal: 'metalIn', line: 'lineIn' };
 
 export interface DeckLayer {
   position: Float32Array;
@@ -68,8 +102,9 @@ const cell = (x: number, y: number, w: number, h: number): AtlasRect => [x / ATL
 /**
  * The atlas, 1024 square, in rows of 128 px: row 0 the facade's edge pillar (it repeats
  * sideways, one every 5 m), row 2 the ramp's surface (repeats every 4 m), row 4 the
- * level signs, EXIT and SLOW, row 5 the ramp arrow and the bay marks, rows 6 and 7 the
- * column faces by level, ENTRANCE, the boom arm and the wheel stops.
+ * level signs, EXIT and SLOW, row 5 the ramp arrow, rows 6 and 7 the column faces by
+ * level, ENTRANCE, the boom arm and the wheel stops, and the bay marks (lit and unlit,
+ * square: a bay is two stalls wide).
  */
 export const DECK_ATLAS = {
   size: ATLAS_SIZE,
@@ -81,8 +116,8 @@ export const DECK_ATLAS = {
   exit: cell(514, 514, 252, 124),
   slow: cell(770, 514, 252, 124),
   arrow: cell(52, 644, 152, 124),
-  bayOn: cell(258, 642, 380, 124),
-  bayOff: cell(642, 642, 380, 124),
+  bayOn: cell(642, 770, 188, 188),
+  bayOff: cell(834, 770, 188, 188),
   wallTop: [0, 1 - 127.5 / ATLAS_SIZE, 1, 1 - 0.5 / ATLAS_SIZE] as AtlasRect,
   ramp: [0, 1 - 383.5 / ATLAS_SIZE, 1, 1 - 256.5 / ATLAS_SIZE] as AtlasRect,
 };
@@ -109,14 +144,21 @@ class Layer {
   pos: number[] = [];
   nrm: number[] = [];
   uv: number[] | null;
+  /** Where faces under the decks go instead (see `DeckMaterial`), and what counts as under them. */
+  twin: Layer | null = null;
+  inside: ((c: V3) => boolean) | null = null;
   constructor(textured: boolean) {
     this.uv = textured ? [] : null;
   }
   get triangles() {
     return this.pos.length / 9;
   }
-  /** A convex polygon (fan), turned to face `want` if given. */
+  /** A convex polygon (fan), turned to face `want` if given; to the inside twin if it's under the decks. */
   face(pts: V3[], uvs?: UV[], want?: V3) {
+    if (this.twin && this.inside?.(scale(pts.reduce((a, b) => add(a, b), [0, 0, 0] as V3), 1 / pts.length))) {
+      this.twin.face(pts, uvs, want);
+      return;
+    }
     let n = unit(cross(sub(pts[1], pts[0]), sub(pts[2], pts[0])));
     if (want && dot(n, want) < 0) {
       pts = [pts[0], ...pts.slice(1).reverse()];
@@ -262,28 +304,27 @@ export function deckMesh(deck: ParkingDeck): DeckMesh {
   const posts = new Solid();
   const f = deck.frame;
   const { top } = deck;
+  // Under the decks: inside the walls (past the outer face) and below the open top deck.
+  const under = (c: V3) => {
+    const p: Point = [c[0], -c[2]];
+    return c[1] < levelY(top) - 0.01 && pointInRing(p, deck.ring) && distanceToRing(p, deck.ring) > 0.2;
+  };
+  for (const [out, inside] of Object.entries(INSIDE) as [DeckMaterial, DeckMaterial][]) {
+    L[out].twin = L[inside];
+    L[out].inside = under;
+  }
   const angU = f.ang;
   const at = (u: number, v: number) => deckAt(f, u, v);
   const A = DECK_ATLAS;
 
   // Decks: the ground floor (drawn only: the physics ground is under it), then a slab every
   // level, with the hole where the ramp below comes up and the ceiling under it.
-  slab(L.floor, L.concrete, null, deck, null, levelY(0) + 0.005, 0, null);
-  for (let k = 1; k <= top; k++) slab(L.floor, L.concrete, structures, deck, holeOf(deck, k), levelY(k), DECK.slab, L.ceiling);
+  // (A slab's big triangles are put inside or out by its deck, not by where their middles fall.)
+  slab(L.floorIn, L.concrete, null, deck, null, levelY(0) + 0.005, 0, null);
+  for (let k = 1; k <= top; k++) slab(k < top ? L.floorIn : L.floor, L.concrete, structures, deck, holeOf(deck, k), levelY(k), DECK.slab, L.ceiling);
 
-  // A sign on its post (beside a lane), or hung from the ceiling on two rods.
-  const signPost = (c: AtlasRect, p: Point, y: number, face: Point, w: number, h: number, k: number, post: boolean) => {
-    signAt(L.atlas, c, p, y, face, w, h);
-    if (post || k >= top) {
-      box(L.metal, posts, [p[0] - face[0] * 0.08, p[1] - face[1] * 0.08], levelY(k), y + h / 2, 0.1, 0.1, 0);
-      return;
-    }
-    const side: Point = [-face[1], face[0]];
-    for (const s of [-1, 1]) box(L.metal, null, [p[0] + side[0] * w * 0.35 * s, p[1] + side[1] * w * 0.35 * s], y + h / 2, levelY(k + 1) - DECK.slab, 0.04, 0.04, 0);
-  };
-
-  // Ramps: the slab, its grooved surface and arrow, a skirt down each side, the railings round
-  // the hole it comes up through, and SLOW at its foot.
+  // Ramps: the slab, its grooved surface and arrow, a skirt down each side, and the railings
+  // round the hole it comes up through. (Their SLOW and level signs are props: deck.props.)
   for (const r of deck.ramps) {
     const corners: [number, number, number][] = [
       [r.uA, r.v0, r.yA],
@@ -334,15 +375,12 @@ export function deckMesh(deck: ParkingDeck): DeckMesh {
     const hk = r.k + 1;
     for (const v of [r.v0, r.v1]) box(L.concrete, structures, at(0, v), levelY(hk), levelY(hk) + 1, 2 * DECK.rampRun, 0.2, angU);
     box(L.concrete, structures, at(r.uA, r.mid), levelY(hk), levelY(hk) + 1, 0.2, r.v1 - r.v0, angU);
-    // SLOW at its foot, on a post beside the lane; the level sign where it comes up.
-    const face: Point = [-f.U[0] * r.dir, -f.U[1] * r.dir];
-    signPost(A.slow, at(r.uA - r.dir, Math.sign(r.mid) * 7.8), r.yA + 1.9, face, 1.4, 0.7, r.k, true);
-    signPost(A.P[Math.min(3, hk)], at(r.uB + r.dir * 1.5, Math.sign(r.mid) * 7.8), levelY(hk) + 2, face, 1.1, 1.1, hk, true);
   }
 
   // Outer walls, joined at the corners: on every deck a parapet with a steel rail on it and
   // the edge pillars painted on one quad a level; on the ground floor a plain wall the full
-  // height, but for the entrances.
+  // height, but for the entrances. Between a covered deck's rail and the slab above, an
+  // unseen screen in the walls: no cop on the street sees in, and no camera looks out.
   const wf = wallFrame(deck.ring);
   const wallBlock = (layer: Layer, solid: Solid | null, i: number, s0: number, s1: number, o0: number, o1: number, y0: number, y1: number) => {
     const p = [wf.point(i, s0, o0), wf.point(i, s1, o0), wf.point(i, s1, o1), wf.point(i, s0, o1)];
@@ -383,6 +421,10 @@ export function deckMesh(deck: ParkingDeck): DeckMesh {
         // Solid up to the rail's top.
         walls.face([W(wf.point(i, 0, 0), y), W(wf.point(i, e.len, 0), y), W(wf.point(i, e.len, 0), y + DECK.parapet + DECK.rail + 0.07), W(wf.point(i, 0, 0), y + DECK.parapet + DECK.rail + 0.07)]);
         walls.face([W(wf.point(i, 0, DECK.wall), y), W(wf.point(i, e.len, DECK.wall), y), W(wf.point(i, e.len, DECK.wall), y + DECK.parapet + DECK.rail + 0.07), W(wf.point(i, 0, DECK.wall), y + DECK.parapet + DECK.rail + 0.07)]);
+        if (k < top) {
+          const [lo, hi] = [y + DECK.parapet + DECK.rail + 0.07, levelY(k + 1) - DECK.slab];
+          walls.face([W(wf.point(i, 0, 0), lo), W(wf.point(i, e.len, 0), lo), W(wf.point(i, e.len, 0), hi), W(wf.point(i, 0, 0), hi)]);
+        }
       }
       if (k === top) break;
       const y0 = k === 0 ? 0 : levelY(k) + DECK.parapet;
@@ -401,28 +443,23 @@ export function deckMesh(deck: ParkingDeck): DeckMesh {
     }
   });
 
-  // The entrances: ENTRANCE over each opening outside; boom gates just inside, arms up. The
-  // arms fold (a low-ceiling gate): the first part stands up, the second stays level over
-  // the lane, well under the deck above.
+  // The entrances: ENTRANCE over each opening outside, and the boom gates' posts just inside
+  // (their arms are props: deck.props).
   for (const d of deck.doors) {
     const e = wf.edges[d.edge];
     const inset = (p: Point, o: number): Point => [p[0] + e.n[0] * o, p[1] + e.n[1] * o];
     const along = (s: number): Point => [e.a[0] + e.d[0] * s, e.a[1] + e.d[1] * s];
-    signAt(L.atlas, A.entrance, inset(d.p, -0.08), levelY(0) + 2.75, [-e.n[0], -e.n[1]], 3.6, 1.15);
-    for (const sgn of [-1, 1]) {
-      const post = inset(along(d.t * e.len + sgn * (DECK.door / 2 - 0.5)), 2.5);
-      box(L.metal, posts, post, 0, levelY(0) + 1, 0.25, 0.25, e.ang);
-      const toward = dir3([e.d[0] * -sgn, e.d[1] * -sgn]);
-      const across = cross(toward, UP);
-      const base = W(post, levelY(0) + 0.95);
-      const level = DECK.door / 2 - 2.3;
-      obox(L.atlas, null, add(base, [0, 0.65, 0]), [0, 0.65, 0], scale(toward, 0.06), scale(across, 0.06), A.boom);
-      obox(L.atlas, null, add(add(base, [0, 1.3, 0]), scale(toward, level / 2)), scale(toward, level / 2), [0, 0.06, 0], scale(across, 0.06), A.boom);
-    }
+    signAt(L.atlas, A.entrance, inset(d.p, -0.08), levelY(1) - DECK.slab - 0.7, [-e.n[0], -e.n[1]], 3.6, 1.15);
+    for (const sgn of [-1, 1]) box(L.metal, posts, inset(along(d.t * e.len + sgn * (DECK.door / 2 - 0.5)), 2.5), 0, levelY(0) + 1, 0.25, 0.25, e.ang);
   }
-  // EXIT, hung inside the way out (the second entrance), facing in, to the side of the lane.
+  // EXIT, hung on two rods from the ceiling inside the way out (the second entrance), facing in, to the side of the lane.
   const exit = deck.doors[deck.doors.length - 1];
-  if (exit) signPost(A.exit, [exit.p[0] + exit.n[0] * 5, exit.p[1] + exit.n[1] * 5], levelY(0) + 2.15, exit.n, 1.8, 0.9, 0, false);
+  if (exit) {
+    const [p, face, w, h, y]: [Point, Point, number, number, number] = [[exit.p[0] + exit.n[0] * 5, exit.p[1] + exit.n[1] * 5], exit.n, 1.8, 0.9, levelY(0) + 2.6];
+    signAt(L.atlas, A.exit, p, y, face, w, h);
+    const side: Point = [-face[1], face[0]];
+    for (const s of [-1, 1]) box(L.metal, null, [p[0] + side[0] * w * 0.35 * s, p[1] + side[1] * w * 0.35 * s], y + h / 2, levelY(1) - DECK.slab, 0.04, 0.04, 0);
+  }
 
   // Stall lines and wheel stops; columns (wearing their level's colours); ceiling lights.
   for (const l of deck.lines) {
@@ -439,16 +476,18 @@ export function deckMesh(deck: ParkingDeck): DeckMesh {
     box(L.lamp, null, l.p, y - 0.035, y + 0.035, 1.2, 0.25, angU, undefined, ['top']);
   }
 
-  // The bays: their marks lit and unlit (laid along the stall: the scene shows one or the other), and the glow over them.
+  // The bays: their marks lit and unlit (the scene shows one or the other, or neither),
+  // readable from the aisle, and the glow over them.
   for (const s of deck.bays) {
     const y = levelY(s.k) + 0.03;
-    const pts = [at(s.u + 1.15, s.v - 2.6), at(s.u + 1.15, s.v + 2.6), at(s.u - 1.15, s.v + 2.6), at(s.u - 1.15, s.v - 2.6)];
+    const [hw, hd, b] = [s.w / 2 - 0.1, DECK.stallDepth / 2 - 0.15, s.back];
+    const pts = [at(s.u - hw * b, s.v - hd * b), at(s.u + hw * b, s.v - hd * b), at(s.u + hw * b, s.v + hd * b), at(s.u - hw * b, s.v + hd * b)];
     for (const [layer, c] of [
       [L.bayOn, A.bayOn],
       [L.bayOff, A.bayOff],
     ] as const)
       flat(layer, pts, y, cellUVs(c));
-    box(L.glow, null, s.p, levelY(s.k), levelY(s.k) + 2.4, 2.3, 5.2, angU);
+    box(L.glow, null, s.p, levelY(s.k), levelY(s.k) + 3, s.w - 0.2, DECK.stallDepth - 0.3, angU);
   }
 
   const layers: DeckMesh['layers'] = {};
@@ -469,6 +508,3 @@ export function deckMeshOf(deck: ParkingDeck): DeckMesh {
   if (!m) made.set(deck, (m = deckMesh(deck)));
   return m;
 }
-
-/** The light post on the top deck, as the car sees it: a concrete plinth and the pole (m). */
-export const DECK_POST = { plinth: 0.55, plinthHeight: 0.5, pole: 5.5, arm: 2.2, mass: 120 };

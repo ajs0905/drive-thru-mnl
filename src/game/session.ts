@@ -300,7 +300,20 @@ export class GameSession {
     return this.copRoads;
   }
 
-  /** The parking decks' hiding bays (kamote/hideouts.ts): which are lit, and whether the player is hiding in one. Null before the map. */
+  /**
+   * The parking decks' hiding bays show (and hiding in one counts) only while it helps:
+   * during a chase's COOLDOWN (the cops searching) and while the cops are alerted (LAY LOW).
+   */
+  get baysShown(): boolean {
+    return (this.chasing && (this.chase?.cooling ?? false)) || this.layLow !== null;
+  }
+
+  /** Parked in a lit bay while the bays show: COOLDOWN and LAY LOW run faster, the car's lights go off. */
+  get hiding(): boolean {
+    return this.baysShown && (this.hide?.hiding ?? false);
+  }
+
+  /** The parking decks' hiding bays (kamote/hideouts.ts): which are lit, and whether the player is in one. Null before the map. */
   get hideouts(): Hideouts | null {
     if (!this.map) return null;
     this.hide ??= new Hideouts(decksOf(this.map));
@@ -582,7 +595,7 @@ export class GameSession {
         const before = this.chase;
         const seer = on.find((c) => c.seen);
         const near = on.filter((c) => c.distance < CHASE.bustNear).length;
-        const { state, events } = stepChase(before, { seen: seer !== undefined, copDistance: on.length ? Math.min(...on.map((c) => c.distance)) : Infinity, copsNear: near, speed: car.speed, player: this.player, hiding: this.hide?.hiding }, dt);
+        const { state, events } = stepChase(before, { seen: seer !== undefined, copDistance: on.length ? Math.min(...on.map((c) => c.distance)) : Infinity, copsNear: near, speed: car.speed, player: this.player, hiding: this.hiding }, dt);
         this.chase = state;
         this.chaseEvents(events);
         // The HUD shows the bars: a few updates a second.
@@ -610,7 +623,7 @@ export class GameSession {
     if (this.hideouts?.step(car.p, car.height, car.speed, this.chase?.seen ?? false, this.chasing, dt)) changed = true;
     if (this.layLow) {
       const before = this.layLow.left;
-      this.layLow = stepLayLow(this.layLow, dt, this.hide?.hiding);
+      this.layLow = stepLayLow(this.layLow, dt, this.hiding);
       if (!this.layLow || Math.floor(before) !== Math.floor(this.layLow.left)) changed = true;
     }
     if (this.toasts.some((t) => t.until < this.clock)) {

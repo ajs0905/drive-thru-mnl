@@ -6,8 +6,9 @@
  *   player drive into that building in this chase (seen at the way in, or within
  *   `HIDE.enterGrace` s after it): then its bays are off and the cops follow inside. They
  *   come back on once the chase is over.
- * - **Hiding**: stopped (under `HIDE.speed` m/s) in a lit bay, on its deck. The car's
- *   lights go off, the COOLDOWN bar fills `HIDE.cooldown` times as fast and LAY LOW drains
+ * - **Hiding**: stopped (under `HIDE.speed` m/s) in a lit bay, on its deck. While the bays
+ *   show (a chase's COOLDOWN, or LAY LOW: game/session.ts `baysShown`), the car's lights go
+ *   off, the COOLDOWN bar fills `HIDE.cooldown` times as fast and LAY LOW drains
  *   `HIDE.layLow` times as fast (kamote/chase.ts, kamote/layLow.ts). A cop that sees the
  *   player there still starts the chase again, the usual way.
  */

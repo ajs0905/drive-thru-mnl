@@ -24,7 +24,12 @@ describe('hideouts', () => {
     expect(h.hiding).toBe(false);
   });
 
-  it('hides a player stopped in a lit bay, on its deck only, and not while moving', () => {
+  it('hides a player stopped in a lit bay (either of its stalls), on its deck only, and not while moving', () => {
+    const wide = new Hideouts(decks);
+    for (const s of bay.stalls) {
+      wide.step(s.p, up, 0, false, true, DT);
+      expect(wide.hiding).toBe(true);
+    }
     const h = new Hideouts(decks);
     expect(h.step(bay.p, up, 0.5, false, true, DT)).toBe(true);
     expect(h.hiding).toBe(true);
@@ -34,7 +39,7 @@ describe('hideouts', () => {
     h.step(bay.p, levelY(bay.k - 1), 0, false, true, DT);
     expect(h.hiding).toBe(false);
     // The next stall over isn't the bay.
-    h.step(deckAt(deck.frame, bay.u + 2.5, bay.v), up, 0, false, true, DT);
+    h.step(deckAt(deck.frame, bay.u + bay.w / 2 + 2.5, bay.v), up, 0, false, true, DT);
     expect(h.hiding).toBe(false);
   });
 

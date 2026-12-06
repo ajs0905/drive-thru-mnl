@@ -132,7 +132,7 @@ function startBigMap(el: HTMLCanvasElement, me: HTMLElement | null, data: MapVie
     // off in gray, the ones waiting further off too.
     const chase = game.chasing ? game.chase : null;
     if (chase?.cooling && chase.lastSeen) drawSearchRing(ctx, chase.lastSeen.p, COOLDOWN.ring, view, 2.5 * dpr);
-    for (const p of hideoutSpots(game)) drawHideout(ctx, p, view, 18 * dpr);
+    for (const s of hideoutSpots(game)) drawHideout(ctx, s, view, 16 * dpr);
     const arrow = MAP_ARROW.bigmap * dpr;
     const quiet = chase !== null || game.layLow !== null;
     let flashing = false;

@@ -80,7 +80,7 @@ export const CHASE = {
  * `distance` m behind and `height` m up (looking at `lookHeight` m), never closer than
  * `margin` m under the ceiling, easing in and out at `rate` per second.
  */
-export const LOW_CEILING = { from: 1.2, probe: 2.6, margin: 0.4, distance: 4.4, height: 1.45, lookHeight: 1, rate: 5 };
+export const LOW_CEILING = { from: 1.2, probe: 3.1, margin: 0.5, distance: 5.4, height: 2, lookHeight: 1.1, rate: 5 };
 
 /**
  * The chase view `view` under a low ceiling (three.js y of its underside), `t` of the way

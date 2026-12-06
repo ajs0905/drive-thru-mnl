@@ -106,7 +106,7 @@ function paintAtlas(g: G) {
   for (let i = 0; i < 4; i++) sign(g, i * 128, 512, 128, 128, LEVEL_COLORS[i], `P${i + 1}`, '#fff', 56);
   sign(g, 512, 512, 256, 128, '#0b6b3a', 'EXIT', '#fff', 60);
   sign(g, 768, 512, 256, 128, YELLOW, 'SLOW', BLACK, 60);
-  // Row 5: the ramp arrow, and the bay mark lit and unlit (laid along the stall).
+  // Row 5: the ramp arrow.
   g.fillStyle = '#f4f4f4';
   g.beginPath();
   g.moveTo(128, 648);
@@ -118,31 +118,6 @@ function paintAtlas(g: G) {
   g.lineTo(56, 712);
   g.closePath();
   g.fill();
-  const bay = (x: number, lit: boolean) => {
-    g.fillStyle = lit ? '#36ff8a' : '#6d7378';
-    g.fillRect(x + 4, 644, 376, 120);
-    g.strokeStyle = lit ? '#0b3a20' : '#d9dcdf';
-    g.lineWidth = 6;
-    g.strokeRect(x + 14, 654, 356, 100);
-    g.fillStyle = lit ? '#0b3a20' : '#d9dcdf';
-    for (const cx of [x + 52, x + 332]) {
-      g.beginPath();
-      g.moveTo(cx - 18, 680);
-      g.lineTo(cx + 6, 704);
-      g.lineTo(cx - 18, 728);
-      g.lineTo(cx - 6, 728);
-      g.lineTo(cx + 18, 704);
-      g.lineTo(cx - 6, 680);
-      g.closePath();
-      g.fill();
-    }
-    g.font = `900 64px ${FONT}`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText('BAY', x + 192, 708);
-  };
-  bay(256, true);
-  bay(640, false);
   // Rows 6 and 7: the column faces (hazard base, level band and label), ENTRANCE, the boom arm, the wheel stops.
   for (let i = 0; i < 4; i++) {
     const [x, y] = [i * 64, 768];
@@ -167,6 +142,32 @@ function paintAtlas(g: G) {
   sign(g, 256, 768, 384, 128, '#0b6b3a', 'ENTRANCE', '#fff', 58);
   hazard(g, 256, 900, 384, 28);
   hazard(g, 256, 934, 384, 28);
+  // The bay marks, lit and unlit, square (two stalls wide): chevrons pointing in, away from the aisle.
+  const bay = (x: number, y: number, lit: boolean) => {
+    const size = 188;
+    const ink = lit ? '#033a1a' : '#d9dcdf';
+    g.fillStyle = lit ? '#00e65c' : '#6d7378';
+    g.fillRect(x, y, size, size);
+    g.strokeStyle = ink;
+    g.lineWidth = 9;
+    g.strokeRect(x + 11, y + 11, size - 22, size - 22);
+    g.lineWidth = 11;
+    g.lineJoin = 'miter';
+    for (const cy of [y + 50, y + 80]) {
+      g.beginPath();
+      g.moveTo(x + size / 2 - 36, cy + 16);
+      g.lineTo(x + size / 2, cy - 14);
+      g.lineTo(x + size / 2 + 36, cy + 16);
+      g.stroke();
+    }
+    g.fillStyle = ink;
+    g.font = `900 54px ${FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('BAY', x + size / 2, y + 138);
+  };
+  bay(642, 770, true);
+  bay(834, 770, false);
 }
 
 /** The floor: rough concrete, two stalls (5 m) by one period of stall rows and aisle; the markings are real geometry. */
@@ -183,6 +184,33 @@ function paintFloor(g: G, w: number, h: number) {
     g.fillStyle = `rgba(60,64,70,${0.04 + rand() * 0.06})`;
     g.fillRect(rand() * w, rand() * h, 2 + rand() * 9, 1 + rand() * 3);
   }
+}
+
+/**
+ * The parking's own lights, baked into a tile (the floor's or the ceiling's, 5 m by one
+ * period): a lamp in the tile's middle, on the aisle's line, and its neighbours 5 m either
+ * way along it (`DECK.lampEvery`, so the pools line up under the real lamps and the tile
+ * repeats without a seam), each a soft pool `reach` m across; `dark` where none reaches.
+ */
+function bakeLight(g: G, w: number, h: number, dark: number, peak: number, reach: number) {
+  const img = g.getImageData(0, 0, w, h);
+  const perM = w / DECK.lampEvery;
+  for (let y = 0; y < h; y++) {
+    const dy = (y - h / 2) / perM;
+    for (let x = 0; x < w; x++) {
+      let light = 0;
+      for (const n of [-2, -1, 0, 1, 2]) {
+        const dx = (x - w / 2) / perM + n * DECK.lampEvery;
+        light += Math.exp(-(dx * dx + dy * dy) / (reach * reach));
+      }
+      const f = Math.min(1.35, dark + peak * light);
+      const i = (y * w + x) * 4;
+      img.data[i] = Math.min(255, img.data[i] * f);
+      img.data[i + 1] = Math.min(255, img.data[i + 1] * f);
+      img.data[i + 2] = Math.min(255, img.data[i + 2] * f * 1.03);
+    }
+  }
+  g.putImageData(img, 0, 0);
 }
 
 /** The ceiling: the same tile; beams on the column lines and a sprinkler pipe (the lights are real). */
@@ -212,20 +240,28 @@ function texture(c: HTMLCanvasElement, repeat: boolean): CanvasTexture {
   return t;
 }
 
-/** The three textures. The atlas is painted again once the sign font is in (the first paint may use a fallback). */
-export function parkingTextures(): { atlas: CanvasTexture; floor: CanvasTexture; ceiling: CanvasTexture } {
+/**
+ * The textures: the atlas, the floor out in the daylight, and the floor and the ceiling
+ * under the decks with the parking's lights baked in. The atlas is painted again once the
+ * sign font is in (the first paint may use a fallback).
+ */
+export function parkingTextures(): { atlas: CanvasTexture; floor: CanvasTexture; floorLit: CanvasTexture; ceiling: CanvasTexture } {
   const [ac, ag] = canvas(1024, 1024);
   paintAtlas(ag);
   const atlas = texture(ac, false);
   const [fc, fg] = canvas(256, 870);
   paintFloor(fg, 256, 870);
+  const [lc, lg] = canvas(256, 870);
+  paintFloor(lg, 256, 870);
+  bakeLight(lg, 256, 870, 0.62, 0.5, 4.5);
   const [cc, cg] = canvas(256, 870);
   paintCeiling(cg, 256, 870);
+  bakeLight(cg, 256, 870, 0.75, 0.55, 2.6);
   if ('fonts' in document) {
     void document.fonts.ready.then(() => {
       paintAtlas(ag);
       atlas.needsUpdate = true;
     });
   }
-  return { atlas, floor: texture(fc, true), ceiling: texture(cc, true) };
+  return { atlas, floor: texture(fc, true), floorLit: texture(lc, true), ceiling: texture(cc, true) };
 }

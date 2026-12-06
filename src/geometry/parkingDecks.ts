@@ -18,10 +18,14 @@
  * - **Stalls** in rows, kept `DECK.wallClear` m off the walls and, on the ground floor,
  *   away from the entrances; a parked car in about a quarter of them (seeded, so the same
  *   every time), never in a bay.
- * - **Bays**: two hiding bays a building, on the top deck and the one below, each the stall
- *   nearest `DECK.bayFrom` m from where the ramp comes up (at least `DECK.bayMin` m off it).
- * - **Light posts** along the walls of the open top deck, each one piece the car can knock
- *   over; ceiling lights along the aisles under every slab; columns on a grid.
+ * - **Bays**: two hiding bays a building, on the top deck and the one below, each two
+ *   stalls side by side nearest `DECK.bayFrom` m from where the ramp comes up (at least
+ *   `DECK.bayMin` m off it).
+ * - **Props** the car can knock over, one piece each (`props`): light posts along the walls
+ *   of the open top deck, the SLOW and level signs on their posts by the ramps, and the
+ *   boom gates' arms (standing up: the gates are open). Ceiling lights along the aisles
+ *   under every slab, every `DECK.lampEvery` m (in step with the floor's tile, so its baked
+ *   light pools sit under them); columns on a grid.
  */
 import type { Building, MapData, Point, Ring, Road } from '../map/types';
 import { distanceToRing, distanceToSegment, pointInRing } from './polygon';
@@ -51,7 +55,7 @@ export const DECK_BUILDINGS = new Set(PARKING_SITES.map((s) => s.id));
 
 export const DECK = {
   /** Floor to floor (m), a slab's thickness, the parapet and the rail on it, the walls' thickness. */
-  level: 3.2,
+  level: 4.4,
   slab: 0.35,
   parapet: 1.05,
   rail: 0.35,
@@ -59,7 +63,7 @@ export const DECK = {
   /** The ground floor's surface (m): the physics ground's top, about where the streets are drawn. */
   base: 0.2,
   /** Ramps: half their run along `u` (m), the clear run-out at both ends, and how far across (`|v|`) that stays clear. */
-  rampRun: 13,
+  rampRun: 15,
   runOut: 12,
   rampClear: 9,
   /** A cross aisle (m wide) right past each run-out, across every row, so every aisle joins the ramps (and the entrances). */
@@ -82,14 +86,17 @@ export const DECK = {
   /** Columns: every `columnEvery` m along the lines between back-to-back rows, `column` m square. */
   columnEvery: 8,
   column: 0.6,
-  /** Ceiling lights every `lampEvery` m along the aisles; light posts on the top deck every `postEvery` m along the walls. */
-  lampEvery: 6,
+  /** Ceiling lights every `lampEvery` m along the aisles (half a step off the frame's middle, like the floor tile's); light posts on the top deck every `postEvery` m along the walls. */
+  lampEvery: 5,
   postEvery: 20,
-  /** Hiding bays: the stall nearest `bayFrom` m from where the ramp comes up, at least `bayMin` m off it. */
+  /** Hiding bays: two stalls wide, nearest `bayFrom` m from where the ramp comes up, at least `bayMin` m off it. */
+  bayStalls: 2,
   bayFrom: 18,
   bayMin: 9,
   /** Share of the stalls with a parked car. */
   carShare: 0.25,
+  /** The boom gates' arms: standing up from beside their posts (the gates are open), this far up and this long (m). */
+  gateArm: { from: 0.9, length: 2.6 },
 };
 
 /** The deck's box: `u` along `U` (its long side), `v` along `V`, round `o`; half sizes `hu` and `hv`. Map space. */
@@ -142,10 +149,28 @@ export interface DeckStall {
   p: Point;
   y: number;
   back: 1 | -1;
+  /** Its width along `u` (m), if not one stall's (a bay). */
+  w?: number;
 }
 
-/** A light post on the open top deck: where it stands, which way its arm reaches (rad, into the deck), on which floor height. */
-export interface DeckPost {
+/** A hiding bay: stalls side by side (`stalls`), as one wide stall. */
+export interface DeckBay extends DeckStall {
+  w: number;
+  stalls: DeckStall[];
+}
+
+/**
+ * Something on a deck the car can knock over (one piece): a light post on the top deck
+ * (`rot`: the way its arm reaches, into the deck), a sign on its post (`rot`: the way it
+ * faces; `look`: 'slow', or the level, 'P1' to 'P4'), or a boom gate's arm (`rot`: toward
+ * the middle of its lane). Where its foot stands, on which floor height (or, the arm, the
+ * height it stands from).
+ */
+export type DeckPropKind = 'lamp' | 'sign' | 'gate';
+
+export interface DeckProp {
+  kind: DeckPropKind;
+  look: string;
   p: Point;
   rot: number;
   y: number;
@@ -173,8 +198,8 @@ export interface ParkingDeck {
   stalls: DeckStall[];
   columns: { k: number; p: Point }[];
   lamps: { k: number; p: Point }[];
-  posts: DeckPost[];
-  bays: DeckStall[];
+  props: DeckProp[];
+  bays: DeckBay[];
   cars: DeckCar[];
 }
 
@@ -320,6 +345,8 @@ export function deckLayout(site: ParkingSite, building: Building): ParkingDeck {
     ramps.push({ k, v0, v1, mid: (v0 + v1) / 2, dir, uA: -DECK.rampRun * dir, uB: DECK.rampRun * dir, yA: levelY(k), yB: levelY(k + 1) });
   }
 
+  const props: DeckProp[] = [];
+
   // Stall lines and stalls, row by row: clear of the walls (a lane runs all round) and, on the ground floor, the entrances.
   const lines: ParkingDeck['lines'] = [];
   const stalls: DeckStall[] = [];
@@ -363,7 +390,8 @@ export function deckLayout(site: ParkingSite, building: Building): ParkingDeck {
     for (let row = -rows; row <= rows; row++) {
       const v = row * DECK.period;
       if (Math.abs(v) > f.hv) continue;
-      for (let u = -f.hu + 3; u < f.hu; u += DECK.lampEvery) {
+      const step = DECK.lampEvery;
+      for (let u = Math.ceil((-f.hu + 2 - step / 2) / step) * step + step / 2; u < f.hu - 2; u += step) {
         const p = deckAt(f, u, v);
         if ((Math.abs(u) < DECK.rampRun + 1 && Math.abs(v) < 7.5) || !pointInRing(p, ring) || distanceToRing(p, ring) < 2) continue;
         lamps.push({ k, p });
@@ -371,37 +399,65 @@ export function deckLayout(site: ParkingSite, building: Building): ParkingDeck {
     }
   }
 
-  // Two bays: the stall nearest `bayFrom` m from where the ramp comes up, on the top deck and the one below.
-  const bays: DeckStall[] = [];
+  // Two bays, each two stalls side by side: nearest `bayFrom` m from where the ramp comes up, on the top deck and the one below.
+  const bays: DeckBay[] = [];
+  const at = new Map(stalls.map((s) => [`${s.k}:${s.u.toFixed(2)}:${s.v}`, s]));
   for (const k of [top, top - 1].filter((x) => x >= 1)) {
     const r = ramps[k - 1];
     const head = deckAt(f, r.uB, r.mid);
-    const d = (s: DeckStall) => Math.hypot(s.p[0] - head[0], s.p[1] - head[1]);
-    const pick = stalls.filter((s) => s.k === k && d(s) >= DECK.bayMin).sort((a, b) => Math.abs(d(a) - DECK.bayFrom) - Math.abs(d(b) - DECK.bayFrom))[0];
+    const options = stalls.flatMap((s): DeckBay[] => {
+      if (s.k !== k) return [];
+      const row = Array.from({ length: DECK.bayStalls }, (_, i) => at.get(`${k}:${(s.u + i * DECK.stall).toFixed(2)}:${s.v}`));
+      if (row.some((x) => !x)) return [];
+      const u = s.u + ((DECK.bayStalls - 1) * DECK.stall) / 2;
+      return [{ ...s, u, p: deckAt(f, u, s.v), w: DECK.bayStalls * DECK.stall, stalls: row as DeckStall[] }];
+    });
+    const d = (b: DeckBay) => Math.hypot(b.p[0] - head[0], b.p[1] - head[1]);
+    const pick = options.filter((b) => d(b) >= DECK.bayMin).sort((a, b) => Math.abs(d(a) - DECK.bayFrom) - Math.abs(d(b) - DECK.bayFrom))[0];
     if (pick) bays.push(pick);
   }
+  // No stall line through the middle of a bay.
+  const inBay = (k: number, u: number, v: number) => bays.some((b) => b.k === k && b.v === v && Math.abs(u - b.u) < b.w / 2 - 0.01);
+  const kept = lines.filter((l) => !inBay(l.k, l.u, l.v));
 
-  // Light posts on the open top deck: along the walls, the lamp reaching in over the lane.
-  const posts: DeckPost[] = [];
+  // The props: light posts on the open top deck along the walls, the lamp reaching in over the lane;
   for (const e of edges) {
     for (let s = 10; s < e.len - 5; s += DECK.postEvery) {
       const p: Point = [e.a[0] + e.d[0] * s + e.n[0] * 0.8, e.a[1] + e.d[1] * s + e.n[1] * 0.8];
       const [pu, pv] = deckUV(f, p);
       if (inRampZone(pu, pv)) continue;
-      posts.push({ p, rot: Math.atan2(e.n[1], e.n[0]), y: levelY(top) });
+      props.push({ kind: 'lamp', look: 'lamp', p, rot: Math.atan2(e.n[1], e.n[0]), y: levelY(top) });
+    }
+  }
+  // SLOW at each ramp's foot and the level's sign where it comes up, on posts beside the lane;
+  for (const r of ramps) {
+    const face = Math.atan2(-f.U[1] * r.dir, -f.U[0] * r.dir);
+    const side = Math.sign(r.mid) * 7.8;
+    props.push({ kind: 'sign', look: 'slow', p: deckAt(f, r.uA - r.dir, side), rot: face, y: r.yA });
+    props.push({ kind: 'sign', look: `P${Math.min(3, r.k + 1) + 1}`, p: deckAt(f, r.uB + r.dir * 1.5, side), rot: face, y: r.yB });
+  }
+  // the boom gates' arms, standing up beside their posts just inside each entrance.
+  for (const door of doors) {
+    const e = edges[door.edge];
+    for (const sgn of [-1, 1]) {
+      const s = door.t * e.len + sgn * (DECK.door / 2 - 0.5);
+      const post: Point = [e.a[0] + e.d[0] * s + e.n[0] * 2.5, e.a[1] + e.d[1] * s + e.n[1] * 2.5];
+      const toward: Point = [-e.d[0] * sgn, -e.d[1] * sgn];
+      props.push({ kind: 'gate', look: 'gate', p: [post[0] + toward[0] * 0.2, post[1] + toward[1] * 0.2], rot: Math.atan2(toward[1], toward[0]), y: levelY(0) + DECK.gateArm.from });
     }
   }
 
   // Parked cars, nose in (toward the stall's back), never in a bay.
   const cars: DeckCar[] = [];
   const back = Math.atan2(f.V[1], f.V[0]);
+  const taken = new Set(bays.flatMap((b) => b.stalls));
   for (const s of stalls) {
     const r = rand();
-    if (bays.includes(s) || r >= DECK.carShare) continue;
+    if (taken.has(s) || r >= DECK.carShare) continue;
     cars.push({ p: s.p, rot: s.back > 0 ? back : back + Math.PI, y: s.y, pick: rand() });
   }
 
-  return { site, ring, frame: f, top, walls: edges, doors, ramps, lines, stalls, columns, lamps, posts, bays, cars };
+  return { site, ring, frame: f, top, walls: edges, doors, ramps, lines: kept, stalls, columns, lamps, props, bays, cars };
 }
 
 /** The decks of every site whose building is in the map (and in the playable area). */
@@ -455,9 +511,9 @@ export function deckPlace(decks: ParkingDeck[], p: Point, height: number): { dec
 }
 
 /** Is a point (map) in a stall (frame coordinates of the stall's middle), with a margin (m)? */
-export function inStall(f: DeckFrame, s: Pick<DeckStall, 'u' | 'v'>, p: Point, margin = 0): boolean {
+export function inStall(f: DeckFrame, s: Pick<DeckStall, 'u' | 'v' | 'w'>, p: Point, margin = 0): boolean {
   const [u, v] = deckUV(f, p);
-  return Math.abs(u - s.u) <= DECK.stall / 2 + margin && Math.abs(v - s.v) <= DECK.stallDepth / 2 + margin;
+  return Math.abs(u - s.u) <= (s.w ?? DECK.stall) / 2 + margin && Math.abs(v - s.v) <= DECK.stallDepth / 2 + margin;
 }
 
 // ---------- The cops' roads inside ----------
