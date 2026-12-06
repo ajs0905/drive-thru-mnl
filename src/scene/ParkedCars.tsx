@@ -22,6 +22,7 @@ import { parkedCarShape } from '../geometry/parkedCarShape';
 import type { ParkedCar } from '../map/types';
 import { blobShadowGeometry } from './carModel';
 import { blobMaterial, paintMaterial, parkedGeometries } from './carPaint';
+import { setCarIndoor } from './carShine';
 import { geometryFromArrays } from './meshUtils';
 import { homePose, PARKED_Y, type ParkedPoses } from './parkedPoses';
 
@@ -35,10 +36,26 @@ const VIEW_MARGIN = 8;
 /** Blob shadow size around a car's footprint, and how dark it is in the middle. */
 const BLOB = { grow: 1.06, darkness: 0.4, lift: 0.04 };
 
-export function ParkedCars({ cars, near, far, poses, shadows }: { cars: ParkedCar[]; near: number; far: number; poses: ParkedPoses; shadows: boolean }) {
+export function ParkedCars({
+  cars,
+  near,
+  far,
+  poses,
+  shadows,
+  indoor = false,
+}: {
+  cars: ParkedCar[];
+  near: number;
+  far: number;
+  poses: ParkedPoses;
+  shadows: boolean;
+  /** Cars under a parking deck: lit by the parking's lights, not the sun (carShine.ts `setCarIndoor`). */
+  indoor?: boolean;
+}) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}models/parked-cars.glb`);
   const built = useMemo(() => {
     const material = paintMaterial();
+    setCarIndoor(material, indoor ? 1 : 0);
     const geometries = parkedGeometries(gltf.scene);
     const count = (v: number) => cars.filter((c) => c.v === v).length;
     const nearMeshes = geometries.map((g, v) => new InstancedMesh(g, material, Math.max(1, count(v))));
@@ -68,7 +85,7 @@ export function ParkedCars({ cars, near, far, poses, shadows }: { cars: ParkedCa
       grid.set(k, list);
     });
     return { material, geometries, boxGeometry, nearMeshes, farMesh, paints, grid, blobGeometry, shadowMaterial, blobs };
-  }, [gltf, cars]);
+  }, [gltf, cars, indoor]);
   useEffect(
     () => () => {
       built.material.dispose();

@@ -113,8 +113,16 @@ describe('parking decks: the layout', () => {
     }
   });
 
-  it('keeps the columns out of the ramps, the run-outs and the cross aisles, and off the open top deck', () => {
+  it('keeps the columns out of the ramps, the run-outs and the cross aisles, off the open top deck, and out of the way in from each entrance', () => {
     for (const d of decks) {
+      for (const c of d.columns.filter((x) => x.k === 0)) {
+        for (const door of d.doors) {
+          const [x, y] = [c.p[0] - door.p[0], c.p[1] - door.p[1]];
+          const ahead = x * door.n[0] + y * door.n[1];
+          const side = Math.abs(x * door.d[0] + y * door.d[1]);
+          expect(ahead > 0 && ahead < DECK.doorClear && side < DECK.door / 2 + 1, `${d.site.name} column in the way in`).toBe(false);
+        }
+      }
       for (const c of d.columns) {
         const [u, v] = deckUV(d.frame, c.p);
         expect(inRampZone(u, v)).toBe(false);

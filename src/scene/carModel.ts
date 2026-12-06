@@ -59,6 +59,8 @@ export interface CarModel {
   halos: { head: Sprite[]; tail: Sprite[]; reverse: Sprite[] };
   /** The roof light bar's red and blue lamps, on the cars that have one. */
   sirens: { red: SirenLamp | null; blue: SirenLamp | null };
+  /** The painted shell's material (everything but the lamps): its indoor setting (carShine.ts `setCarIndoor`). */
+  shell: MeshLambertMaterial;
   dispose: () => void;
 }
 
@@ -200,6 +202,7 @@ export function prepareCarModel(scene: Object3D, { reverseLamps: addReverse = tr
     lamps: { head, tail, reverse },
     halos,
     sirens,
+    shell: material,
     dispose: () => {
       [material, head, tail, reverse, tailHalo, headHalo, reverseHalo, sirenRed, sirenBlue, redHalo, blueHalo].forEach((m) => m?.dispose());
       [glow, flare].forEach((t) => t.dispose());

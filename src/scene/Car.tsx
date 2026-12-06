@@ -27,6 +27,7 @@ import { headingOfDirection, yawForHeading } from '../car/spawn';
 import { sirenGlow } from '../car/sirens';
 import { restLift, wheelHardPoint, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, poseLost, resetOnGround, RESET, setupWheels, stepVehicle, type DriveState, type ResetPose, type VehicleController } from '../car/vehicle';
+import { setCarIndoor } from './carShine';
 import { blinkAfterReset, blobShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
 import { mergeKeys, type DriveSession } from './driveSession';
 
@@ -263,6 +264,8 @@ export function Car({
     if (ceiling < Infinity) v.ceiling = ceiling;
     v.low += ((ceiling < Infinity ? 1 : 0) - v.low) * (first ? 1 : damp(LOW_CEILING.rate, dt));
     if (v.low > 0.001) cam = lowCeilingView(cam, [v.pos.x, v.pos.y, v.pos.z], v.dir[0], v.dir[1], v.ceiling, v.low);
+    // Under a deck the car takes the parking's light, not the sun's.
+    setCarIndoor(model.shell, v.low);
     // Keep buildings and walls from coming between the car and the camera (thin posts and
     // overhead decks don't count: the camera passing a tree trunk looks fine, snapping in front of it didn't).
     // Under a low ceiling, the decks and ramps count too.

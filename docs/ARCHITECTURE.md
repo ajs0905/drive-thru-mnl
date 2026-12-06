@@ -63,7 +63,7 @@ src/
   geometry/   polygons, clipping, spatial grid, extrusion,      pure TS, no three.js, no React
               road ribbons, junction polygons, mesh builder
               (typed arrays), the car's collision mesh,
-              the parking decks' layout and meshes
+              the parking decks' layout, meshes and light
   map/        data contract (types.ts), loader, hashing,         pure TS (loader uses fetch)
               shared road rules (lanes, sidewalks)
   car/        car spec and tuning, arcade controls, drift         pure TS, no three.js, no React

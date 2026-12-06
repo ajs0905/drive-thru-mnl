@@ -12,7 +12,7 @@ import { Dressing } from './scene/Dressing';
 import { Debris } from './scene/Debris';
 import { DebrisStore } from './scene/breakaway';
 import { propLists } from './geometry/dressing';
-import { clearEntrances, decksOf } from './geometry/parkingDecks';
+import { clearEntrances, decksOf, levelY } from './geometry/parkingDecks';
 import { stallCars } from './car/parked';
 import { propItem } from './scene/deckProps';
 import { ParkedCars } from './scene/ParkedCars';
@@ -222,6 +222,7 @@ export default function App() {
   // And what can be knocked over in the parking decks, and the cars in their stalls.
   const [deckPropPoses] = useState(() => new ParkedPoses());
   const [stallPoses] = useState(() => new ParkedPoses());
+  const [roofPoses] = useState(() => new ParkedPoses());
   const [debris] = useState(() => new DebrisStore());
   const [session] = useState(() => new DriveSession());
   const [quality, setQuality] = useState<Quality>(initialQuality);
@@ -346,8 +347,16 @@ export default function App() {
   const driveProps = useMemo(() => (props ? { knock: props.knock, broke: props.broke, knockPoses, breakPoses, debris } : undefined), [props, knockPoses, breakPoses, debris]);
   // Kamote Mode's parking decks: the cars in their stalls, and what can be knocked over there.
   const decks = useMemo(() => (map ? decksOf(map) : []), [map]);
-  const deckCars = useMemo(() => stallCars(decks.flatMap((d) => d.cars)), [decks]);
-  const driveStalls = useMemo(() => (deckCars.length ? { cars: deckCars, poses: stallPoses } : undefined), [deckCars, stallPoses]);
+  // The cars under the decks (lit by the parking's lights), and the ones on the open top decks.
+  const deckCars = useMemo(() => stallCars(decks.flatMap((d) => d.cars.filter((c) => c.y < levelY(d.top) - 0.01))), [decks]);
+  const roofCars = useMemo(() => stallCars(decks.flatMap((d) => d.cars.filter((c) => c.y >= levelY(d.top) - 0.01))), [decks]);
+  const driveStalls = useMemo(
+    () => [
+      { cars: deckCars, poses: stallPoses },
+      { cars: roofCars, poses: roofPoses },
+    ].filter((s) => s.cars.length > 0),
+    [deckCars, roofCars, stallPoses, roofPoses],
+  );
   const driveDeckProps = useMemo(() => (decks.length ? { items: decks.flatMap((d) => d.props).map(propItem), poses: deckPropPoses } : undefined), [decks, deckPropPoses]);
 
   const startDriving = useCallback(() => {
@@ -496,12 +505,13 @@ export default function App() {
         {map && decks.length > 0 && built && (
           <Suspense fallback={null}>
             <ParkingDecks map={map} game={game} props={deckPropPoses} shadows={settings.shadowMap > 0} />
-            <ParkedCars cars={deckCars} near={settings.parkedNear} far={settings.parkedFar} poses={stallPoses} shadows={settings.shadowMap > 0} />
+            <ParkedCars cars={deckCars} near={settings.parkedNear} far={settings.parkedFar} poses={stallPoses} shadows={settings.shadowMap > 0} indoor />
+            <ParkedCars cars={roofCars} near={settings.parkedNear} far={settings.parkedFar} poses={roofPoses} shadows={settings.shadowMap > 0} />
           </Suspense>
         )}
       </>
     ),
-    [map, buildNow, onBuilt, settings, mapView, built, roadblocks, blockPoses, moved, debris, poses, decks, deckCars, game, deckPropPoses, stallPoses],
+    [map, buildNow, onBuilt, settings, mapView, built, roadblocks, blockPoses, moved, debris, poses, decks, deckCars, roofCars, game, deckPropPoses, stallPoses, roofPoses],
   );
 
   // Phones held upright: the drive is drawn turned a quarter (it's played sideways); the main menu stays upright.

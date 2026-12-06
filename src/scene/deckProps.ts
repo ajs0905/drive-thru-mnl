@@ -130,12 +130,12 @@ export function propModels(): Map<string, { geometry: BufferGeometry; material: 
     },
     { geometry: new PlaneGeometry(0.6, 0.26).rotateX(Math.PI / 2).translate(arm + 0.05, top - 0.26, 0), material: 'lamp' },
   ]);
-  // The signs: the plate (facing +x) on a steel post just behind it.
+  // The signs: the plate (facing +x), its plain back (so it doesn't read backwards from behind), on a steel post just behind it.
   for (const [look, s] of Object.entries(SIGNS)) {
     const top = s.y + s.h / 2;
     out.set(look, [
       { geometry: onCell(new PlaneGeometry(s.w, s.h), s.cell).rotateY(Math.PI / 2).translate(0, s.y, 0), material: 'atlas' },
-      { geometry: new BoxGeometry(0.1, top, 0.1).translate(-SIGN_POST, top / 2, 0), material: 'metal' },
+      { geometry: joined([new BoxGeometry(0.1, top, 0.1).translate(-SIGN_POST, top / 2, 0), new PlaneGeometry(s.w, s.h).rotateY(-Math.PI / 2).translate(-0.03, s.y, 0)]), material: 'metal' },
     ]);
   }
   // The gate's arm, standing up: the striped boom (its length along the cell), turned upright.

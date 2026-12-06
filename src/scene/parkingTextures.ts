@@ -186,33 +186,6 @@ function paintFloor(g: G, w: number, h: number) {
   }
 }
 
-/**
- * The parking's own lights, baked into a tile (the floor's or the ceiling's, 5 m by one
- * period): a lamp in the tile's middle, on the aisle's line, and its neighbours 5 m either
- * way along it (`DECK.lampEvery`, so the pools line up under the real lamps and the tile
- * repeats without a seam), each a soft pool `reach` m across; `dark` where none reaches.
- */
-function bakeLight(g: G, w: number, h: number, dark: number, peak: number, reach: number) {
-  const img = g.getImageData(0, 0, w, h);
-  const perM = w / DECK.lampEvery;
-  for (let y = 0; y < h; y++) {
-    const dy = (y - h / 2) / perM;
-    for (let x = 0; x < w; x++) {
-      let light = 0;
-      for (const n of [-2, -1, 0, 1, 2]) {
-        const dx = (x - w / 2) / perM + n * DECK.lampEvery;
-        light += Math.exp(-(dx * dx + dy * dy) / (reach * reach));
-      }
-      const f = Math.min(1.35, dark + peak * light);
-      const i = (y * w + x) * 4;
-      img.data[i] = Math.min(255, img.data[i] * f);
-      img.data[i + 1] = Math.min(255, img.data[i + 1] * f);
-      img.data[i + 2] = Math.min(255, img.data[i + 2] * f * 1.03);
-    }
-  }
-  g.putImageData(img, 0, 0);
-}
-
 /** The ceiling: the same tile; beams on the column lines and a sprinkler pipe (the lights are real). */
 function paintCeiling(g: G, w: number, h: number) {
   const rand = seeded(5);
@@ -240,28 +213,39 @@ function texture(c: HTMLCanvasElement, repeat: boolean): CanvasTexture {
   return t;
 }
 
+/** The soft round glow under a ceiling lamp: white in the middle, gone at the edge. */
+function paintGlow(g: G, size: number) {
+  const r = size / 2;
+  const grad = g.createRadialGradient(r, r, 0, r, r, r);
+  grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+  grad.addColorStop(0.25, 'rgba(255,255,255,0.45)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+}
+
 /**
- * The textures: the atlas, the floor out in the daylight, and the floor and the ceiling
- * under the decks with the parking's lights baked in. The atlas is painted again once the
- * sign font is in (the first paint may use a fallback).
+ * The textures: the atlas, the floor and the ceiling tiles (under the decks the light
+ * comes from each building's own light map, geometry/parkingLight.ts), and a lamp's glow.
+ * The atlas is painted again once the sign font is in (the first paint may use a fallback).
  */
-export function parkingTextures(): { atlas: CanvasTexture; floor: CanvasTexture; floorLit: CanvasTexture; ceiling: CanvasTexture } {
+export function parkingTextures(): { atlas: CanvasTexture; floor: CanvasTexture; ceiling: CanvasTexture; glow: CanvasTexture } {
   const [ac, ag] = canvas(1024, 1024);
   paintAtlas(ag);
   const atlas = texture(ac, false);
   const [fc, fg] = canvas(256, 870);
   paintFloor(fg, 256, 870);
-  const [lc, lg] = canvas(256, 870);
-  paintFloor(lg, 256, 870);
-  bakeLight(lg, 256, 870, 0.62, 0.5, 4.5);
   const [cc, cg] = canvas(256, 870);
   paintCeiling(cg, 256, 870);
-  bakeLight(cg, 256, 870, 0.75, 0.55, 2.6);
+  const [gc, gg] = canvas(64, 64);
+  paintGlow(gg, 64);
   if ('fonts' in document) {
     void document.fonts.ready.then(() => {
       paintAtlas(ag);
       atlas.needsUpdate = true;
     });
   }
-  return { atlas, floor: texture(fc, true), floorLit: texture(lc, true), ceiling: texture(cc, true) };
+  const glow = new CanvasTexture(gc);
+  glow.colorSpace = SRGBColorSpace;
+  return { atlas, floor: texture(fc, true), ceiling: texture(cc, true), glow };
 }

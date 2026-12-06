@@ -5,9 +5,11 @@
  * (parkingTextures.ts). Loaded on its own (React.lazy in App.tsx), after the city.
  *
  * - Out in the daylight the materials take the sun and its shadows. Under the decks they
- *   don't: they show the parking's own lights, baked into their textures and colours
- *   (`...In` materials), so no sunlight shows through a slab and no shadow flickers there.
- *   Only the concrete (and the light posts) cast shadows.
+ *   don't: each building's `...In` materials are lit by its own baked light map instead
+ *   (deckLight.ts, geometry/parkingLight.ts: the lamps' pools, daylight at the open sides,
+ *   the entrances and the ramp hole, shade under the cars and round the columns), so no
+ *   sunlight shows through a slab and no shadow flickers there. The lamps glow (a soft
+ *   sprite under each). Only the concrete (and the light posts) cast shadows.
  * - The hiding bays show only while they matter, during a chase's COOLDOWN and while the
  *   cops are alerted (game/session.ts `baysShown`): the lit mark and its green glow, or the
  *   unlit mark in a building a cop saw the player go into.
@@ -15,13 +17,14 @@
  *   instances, one draw a part a look a building, each where the physics put it once moved.
  * - The parked cars in the stalls are drawn with the street's (ParkedCars.tsx).
  */
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Quaternion, Vector3, type Material } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, PointsMaterial, Quaternion, Vector3, type Material } from 'three';
 import type { GameSession } from '../game/session';
-import { decksOf, levelY } from '../geometry/parkingDecks';
+import { DECK, decksOf, levelY } from '../geometry/parkingDecks';
 import { deckMeshOf, type DeckLayer, type DeckMaterial } from '../geometry/parkingMesh';
 import type { MapData } from '../map/types';
+import { deckLight, deckLitMaterial, type DeckLight } from './deckLight';
 import { propModels, type PropMaterial } from './deckProps';
 import type { ParkedPoses } from './parkedPoses';
 import { parkingTextures } from './parkingTextures';
@@ -30,6 +33,10 @@ import { parkingTextures } from './parkingTextures';
 const CASTS: DeckMaterial[] = ['concrete'];
 /** The bays' glow pulses between these opacities, this fast (rad/s). */
 const GLOW = { low: 0.22, high: 0.42, rate: 3.3, color: 0x14ff5e };
+/** A ceiling lamp's glow: its size (m), colour (cool white) and strength, just under the fitting. */
+const LAMP_GLOW = { size: 2.6, color: 0xe6f0ff, opacity: 0.5, below: 0.2 };
+/** The materials each building has its own of: lit by its light map, under the decks. */
+const INSIDE: DeckMaterial[] = ['concreteIn', 'floorIn', 'atlasIn', 'metalIn', 'lineIn', 'ceiling'];
 
 function geometryOf(l: DeckLayer): BufferGeometry {
   const g = new BufferGeometry();
@@ -44,25 +51,30 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
   const built = useMemo(() => {
     const decks = decksOf(map);
     const textures = parkingTextures();
-    // Inside: unlit (the parking's lights are baked in), a little dimmer than daylight.
-    const dim = new Color(0xc4c8cc);
-    const materials: Record<DeckMaterial, Material> = {
+    // Out in the daylight: lit by the sun and the sky, the same for every building.
+    const shared: Partial<Record<DeckMaterial, Material>> = {
       concrete: new MeshLambertMaterial({ color: 0xa7abb0 }),
       floor: new MeshLambertMaterial({ map: textures.floor }),
       atlas: new MeshLambertMaterial({ map: textures.atlas, alphaTest: 0.5, side: DoubleSide }),
       metal: new MeshLambertMaterial({ color: 0x5f666e }),
       line: new MeshLambertMaterial({ color: 0xf2c230 }),
-      concreteIn: new MeshBasicMaterial({ color: 0x8e9399 }),
-      floorIn: new MeshBasicMaterial({ map: textures.floorLit }),
-      atlasIn: new MeshBasicMaterial({ map: textures.atlas, color: dim, alphaTest: 0.5, side: DoubleSide }),
-      metalIn: new MeshBasicMaterial({ color: 0x50565d }),
-      lineIn: new MeshBasicMaterial({ color: 0xd8ac2a }),
-      ceiling: new MeshBasicMaterial({ map: textures.ceiling }),
-      lamp: new MeshBasicMaterial({ color: 0xf6f8ff }),
+      lamp: new MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
       bayOn: new MeshBasicMaterial({ map: textures.atlas }),
-      bayOff: new MeshBasicMaterial({ map: textures.atlas, color: dim }),
+      bayOff: new MeshBasicMaterial({ map: textures.atlas, color: 0x9a9ea3 }),
       glow: new MeshBasicMaterial({ color: GLOW.color, transparent: true, opacity: GLOW.high, depthWrite: false }),
     };
+    // Under the decks: each building's own, lit by its light map (full daylight colours; the map dims them).
+    const lights = decks.map((d) => deckLight(d));
+    const insides = lights.map((light) => ({
+      concreteIn: deckLitMaterial({ color: 0xb4b8bd }, light),
+      floorIn: deckLitMaterial({ map: textures.floor }, light),
+      atlasIn: deckLitMaterial({ map: textures.atlas, alphaTest: 0.5, side: DoubleSide }, light),
+      metalIn: deckLitMaterial({ color: 0x6d737a }, light),
+      lineIn: deckLitMaterial({ color: 0xf2c230 }, light),
+      ceiling: deckLitMaterial({ map: textures.ceiling, color: 0xd4d8dd }, light),
+    }));
+    const materialFor = (deck: number, m: DeckMaterial): Material => (INSIDE.includes(m) ? insides[deck][m as keyof (typeof insides)[number]] : shared[m]!);
+    const glowMaterial = new PointsMaterial({ map: textures.glow, color: LAMP_GLOW.color, size: LAMP_GLOW.size, sizeAttenuation: true, transparent: true, opacity: LAMP_GLOW.opacity, depthWrite: false, blending: AdditiveBlending, toneMapped: false });
     const root = new Group();
     const casters: Mesh[] = [];
     const bays = decks.map(() => ({ on: [] as Mesh[], off: [] as Mesh[] }));
@@ -72,15 +84,27 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
       for (const [m, layer] of Object.entries(layers) as [DeckMaterial, DeckLayer][]) {
         const g = geometryOf(layer);
         geometries.push(g);
-        const mesh = new Mesh(g, materials[m]);
+        const material = materialFor(i, m);
+        const mesh = new Mesh(g, material);
         // The lit materials take shadows; the unlit ones (inside, the lamps, the bays) can't.
-        mesh.receiveShadow = materials[m] instanceof MeshLambertMaterial;
+        mesh.receiveShadow = material instanceof MeshLambertMaterial;
         if (m === 'glow') mesh.renderOrder = 2;
         if (CASTS.includes(m)) casters.push(mesh);
         if (m === 'bayOn' || m === 'glow') bays[i].on.push(mesh);
         if (m === 'bayOff') bays[i].off.push(mesh);
         if (m === 'bayOn' || m === 'bayOff' || m === 'glow') mesh.visible = false;
         root.add(mesh);
+      }
+      // A soft glow under each ceiling lamp.
+      if (deck.lamps.length) {
+        const pts = new Float32Array(deck.lamps.flatMap((l) => [l.p[0], levelY(l.k + 1) - DECK.slab - LAMP_GLOW.below, -l.p[1]]));
+        const g = new BufferGeometry();
+        g.setAttribute('position', new BufferAttribute(pts, 3));
+        g.computeBoundingSphere();
+        geometries.push(g);
+        const glows = new Points(g, glowMaterial);
+        glows.renderOrder = 3;
+        root.add(glows);
       }
     });
     // What can be knocked over, as instances: by building, look and part, inside or out.
@@ -95,13 +119,12 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
         groups.set(key, [...(groups.get(key) ?? []), at++]);
       }
     });
-    const inner: Record<PropMaterial, Material> = { atlas: materials.atlasIn, metal: materials.metalIn, lamp: materials.lamp };
-    const choose = (m: PropMaterial, inside: boolean): Material => (inside ? inner[m] : materials[m]);
+    const choose = (deck: number, m: PropMaterial, inside: boolean): Material => (m === 'lamp' ? shared.lamp! : inside ? insides[deck][`${m}In` as 'atlasIn' | 'metalIn'] : shared[m]!);
     const instances: { mesh: InstancedMesh; props: number[] }[] = [];
     for (const [key, members] of groups) {
-      const [, look, where] = key.split('|');
+      const [deck, look, where] = key.split('|');
       for (const part of models.get(look) ?? []) {
-        const mesh = new InstancedMesh(part.geometry, choose(part.material, where === 'in'), members.length);
+        const mesh = new InstancedMesh(part.geometry, choose(Number(deck), part.material, where === 'in'), members.length);
         mesh.receiveShadow = where === 'out' && part.material !== 'lamp';
         if (look === 'lamp' && part.material !== 'lamp') casters.push(mesh);
         instances.push({ mesh, props: members });
@@ -109,19 +132,24 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
       }
     }
     for (const parts of models.values()) for (const part of parts) geometries.push(part.geometry);
-    return { root, materials, textures, casters, bays, geometries, list, instances, version: -1, shown: '' };
+    const materials = [...Object.values(shared), ...insides.flatMap((x) => Object.values(x)), glowMaterial].filter((m): m is Material => m !== undefined);
+    return { root, materials, glow: shared.glow as MeshBasicMaterial, textures, lights, casters, bays, geometries, list, instances, version: -1, shown: '' };
   }, [map]);
 
   useEffect(
     () => () => {
       for (const g of built.geometries) g.dispose();
-      for (const m of Object.values(built.materials)) m.dispose();
+      for (const m of built.materials) m.dispose();
       for (const t of Object.values(built.textures)) t.dispose();
+      for (const l of built.lights) l.texture.dispose();
       for (const { mesh } of built.instances) mesh.dispose();
     },
     [built],
   );
   useEffect(() => setShadows(built.casters, shadows), [built, shadows]);
+  // The light maps, baked a building at a time once the decks are up (each takes a moment).
+  const invalidate = useThree((st) => st.invalidate);
+  useEffect(() => bakeInTurn(built.lights, invalidate), [built, invalidate]);
 
   const scratch = useMemo(() => ({ m: new Matrix4(), q: new Quaternion(), p: new Vector3(), one: new Vector3(1, 1, 1), up: new Vector3(0, 1, 0) }), []);
   useFrame(({ clock, invalidate }) => {
@@ -132,13 +160,28 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
 }
 
 type Built = {
-  materials: Record<DeckMaterial, Material>;
+  glow: MeshBasicMaterial;
   bays: { on: Mesh[]; off: Mesh[] }[];
   list: { p: [number, number]; rot: number; y: number }[];
   instances: { mesh: InstancedMesh; props: number[] }[];
   version: number;
   shown: string;
 };
+
+/** Bakes the light maps one at a time, a short wait apart; returns the clean-up. */
+function bakeInTurn(lights: DeckLight[], redraw: () => void): () => void {
+  let i = 0;
+  let timer = 0;
+  const next = () => {
+    const light = lights[i++];
+    if (!light) return;
+    light.bake();
+    redraw();
+    timer = window.setTimeout(next, 40);
+  };
+  timer = window.setTimeout(next, 300);
+  return () => window.clearTimeout(timer);
+}
 
 function setShadows(meshes: Mesh[], on: boolean) {
   for (const m of meshes) m.castShadow = on;
@@ -177,7 +220,7 @@ function update(built: Built, poses: ParkedPoses, game: GameSession | undefined,
     });
     changed = true;
   }
-  const glow = built.materials.glow as MeshBasicMaterial;
+  const glow = built.glow;
   glow.opacity = GLOW.low + (GLOW.high - GLOW.low) * (0.5 + 0.5 * Math.sin(time * GLOW.rate));
   return changed;
 }

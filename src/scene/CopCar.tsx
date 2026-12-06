@@ -48,6 +48,8 @@ import { CHASE, COOLDOWN } from '../kamote/chase';
 import { boosted, catchUp, FEELER_ANGLE, feelerReach, huntTarget, newCatchUp, newDriver, pursue, PURSUIT, setRoute, spawnBehind, wantsRoute, type Feelers, type Spot } from '../kamote/pursuit';
 import { PATROL, type Unit } from '../kamote/units';
 import { blobShadow, placeShadow, prepareCarModel, setBrakeLights, updateHalos, updateSirens } from './carModel';
+import { setCarIndoor } from './carShine';
+import { underDeck } from '../geometry/parkingDecks';
 import type { CopReport, DriveSession } from './driveSession';
 
 /**
@@ -70,6 +72,8 @@ const LEAVE_SHARE = 0.7;
 const PARKED: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
 /** Heights (m) this close count as the same level (the cop drives straight at the player only then). */
 const SAME_LEVEL = 2;
+/** The car's body sits about this far (m) over the road it's on. */
+const BODY_ABOVE_GROUND = 0.6;
 /** Seconds upside down before it's put back. */
 const FLIPPED_FOR = 2;
 /** The player's crash counts as a hit on the cop when they're this close (m, center to center). */
@@ -147,6 +151,8 @@ export function CopCar({
     touchRest: 0,
     sightIn: 0,
     seen: false,
+    /** How far under a parking deck it is (0 to 1, eased): lit by the parking's lights there. */
+    indoor: 0,
   });
 
   useEffect(() => {
@@ -265,10 +271,14 @@ export function CopCar({
     const facing = at.fwd.dot(at.toCamera.copy(state.camera.position).sub(at.cop).normalize());
     const lights = unit.role === 'chase' || unit.role === 'ambush';
     sirenGlow(state.clock.elapsedTime, !lights ? 'off' : reduceFlashing ? 'steady' : 'flash', glow);
+    const decks = game.hideouts?.decks ?? [];
+    const inside = decks.length > 0 && underDeck(decks, [at.cop.x, -at.cop.z], at.cop.y - BODY_ABOVE_GROUND) ? 1 : 0;
+    s.indoor += (inside - s.indoor) * Math.min(1, frameDt * 5);
     for (const m of models) {
       updateSirens(m, glow);
       setBrakeLights(m, s.drive.braking);
       updateHalos(m, s.drive.braking, -facing, facing);
+      setCarIndoor(m.shell, s.indoor);
     }
     // Shadow under the wheels that touch the ground.
     let y = 0;

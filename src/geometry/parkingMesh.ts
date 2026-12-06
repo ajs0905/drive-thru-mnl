@@ -227,13 +227,20 @@ function box(layer: Layer | null, solid: Solid | null, p: Point, y0: number, y1:
   obox(layer, solid, W(p, (y0 + y1) / 2), scale(d, len / 2), [0, (y1 - y0) / 2, 0], scale(across, wid / 2), cellRect, skip);
 }
 
-/** A flat sign: an atlas cell on a `w` by `h` m plane, its middle at map point `p` and height `y`, facing map direction `face`. */
-function signAt(layer: Layer, c: AtlasRect, p: Point, y: number, face: Point, w: number, h: number) {
+/**
+ * A flat sign: an atlas cell on a `w` by `h` m plane, its middle at map point `p` and
+ * height `y`, facing map direction `face`; with a plain back (`back`) just behind it, so
+ * from behind it doesn't read backwards (the atlas is drawn both sides).
+ */
+function signAt(layer: Layer, c: AtlasRect, p: Point, y: number, face: Point, w: number, h: number, back?: Layer) {
   const n = dir3(face);
   const right: V3 = [n[2], 0, -n[0]];
   const m = W(p, y);
   const [r, u] = [scale(right, w / 2), scale(UP, h / 2)];
   layer.face([sub(sub(m, r), u), sub(add(m, r), u), add(add(m, r), u), add(sub(m, r), u)], cellUVs(c), n);
+  if (!back) return;
+  const b = sub(m, scale(n, 0.03));
+  back.face([sub(sub(b, r), u), sub(add(b, r), u), add(add(b, r), u), add(sub(b, r), u)], undefined, scale(n, -1));
 }
 
 /** Flat on a floor: the four map corners at height `y`, facing up. */
@@ -449,14 +456,14 @@ export function deckMesh(deck: ParkingDeck): DeckMesh {
     const e = wf.edges[d.edge];
     const inset = (p: Point, o: number): Point => [p[0] + e.n[0] * o, p[1] + e.n[1] * o];
     const along = (s: number): Point => [e.a[0] + e.d[0] * s, e.a[1] + e.d[1] * s];
-    signAt(L.atlas, A.entrance, inset(d.p, -0.08), levelY(1) - DECK.slab - 0.7, [-e.n[0], -e.n[1]], 3.6, 1.15);
+    signAt(L.atlas, A.entrance, inset(d.p, -0.08), levelY(1) - DECK.slab - 0.7, [-e.n[0], -e.n[1]], 3.6, 1.15, L.metal);
     for (const sgn of [-1, 1]) box(L.metal, posts, inset(along(d.t * e.len + sgn * (DECK.door / 2 - 0.5)), 2.5), 0, levelY(0) + 1, 0.25, 0.25, e.ang);
   }
   // EXIT, hung on two rods from the ceiling inside the way out (the second entrance), facing in, to the side of the lane.
   const exit = deck.doors[deck.doors.length - 1];
   if (exit) {
     const [p, face, w, h, y]: [Point, Point, number, number, number] = [[exit.p[0] + exit.n[0] * 5, exit.p[1] + exit.n[1] * 5], exit.n, 1.8, 0.9, levelY(0) + 2.6];
-    signAt(L.atlas, A.exit, p, y, face, w, h);
+    signAt(L.atlas, A.exit, p, y, face, w, h, L.metal);
     const side: Point = [-face[1], face[0]];
     for (const s of [-1, 1]) box(L.metal, null, [p[0] + side[0] * w * 0.35 * s, p[1] + side[1] * w * 0.35 * s], y + h / 2, levelY(1) - DECK.slab, 0.04, 0.04, 0);
   }

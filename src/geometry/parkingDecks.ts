@@ -337,6 +337,13 @@ export function deckLayout(site: ParkingSite, building: Building): ParkingDeck {
     return { edge, t, p, n, d };
   });
   const nearDoor = (p: Point, m: number) => doors.some((d) => Math.hypot(p[0] - d.p[0], p[1] - d.p[1]) < m);
+  // The way in from each entrance, as wide as the opening and a little more, until past the stalls it keeps clear.
+  const inDoorLane = (p: Point) =>
+    doors.some((d) => {
+      const [x, y] = [p[0] - d.p[0], p[1] - d.p[1]];
+      const ahead = x * d.n[0] + y * d.n[1];
+      return ahead > -1 && ahead < DECK.doorClear + 4 && Math.abs(x * d.d[0] + y * d.d[1]) < DECK.door / 2 + 1.5;
+    });
 
   const ramps: DeckRamp[] = [];
   for (let k = 0; k < top; k++) {
@@ -381,7 +388,7 @@ export function deckLayout(site: ParkingSite, building: Building): ParkingDeck {
         const vv = row * DECK.period - DECK.period / 2;
         const key = `${u.toFixed(2)},${vv}`;
         const p = deckAt(f, u, vv);
-        if (seen.has(key) || Math.abs(vv) > f.hv || inRampZone(u, vv) || inCrossAisle(u - 1, u + 1) || !pointInRing(p, ring) || distanceToRing(p, ring) < 1.2) continue;
+        if (seen.has(key) || Math.abs(vv) > f.hv || inRampZone(u, vv) || inCrossAisle(u - 1, u + 1) || (k === 0 && inDoorLane(p)) || !pointInRing(p, ring) || distanceToRing(p, ring) < 1.2) continue;
         seen.add(key);
         columns.push({ k, p });
       }
@@ -393,7 +400,8 @@ export function deckLayout(site: ParkingSite, building: Building): ParkingDeck {
       const step = DECK.lampEvery;
       for (let u = Math.ceil((-f.hu + 2 - step / 2) / step) * step + step / 2; u < f.hu - 2; u += step) {
         const p = deckAt(f, u, v);
-        if ((Math.abs(u) < DECK.rampRun + 1 && Math.abs(v) < 7.5) || !pointInRing(p, ring) || distanceToRing(p, ring) < 2) continue;
+        // (The middle aisle's lamps run on over the ramps, along the strip between them: the deck above is solid there.)
+        if (!pointInRing(p, ring) || distanceToRing(p, ring) < 2) continue;
         lamps.push({ k, p });
       }
     }
@@ -508,6 +516,12 @@ export function deckPlace(decks: ParkingDeck[], p: Point, height: number): { dec
     if (pointInRing(p, d.ring)) return { deck: i, k: levelAt(d, height) };
   }
   return null;
+}
+
+/** Is a point (map, height of the car's base) under a deck: on a covered floor of a parking deck, not the open top one? */
+export function underDeck(decks: ParkingDeck[], p: Point, height: number): boolean {
+  const at = deckPlace(decks, p, height);
+  return at !== null && at.k < decks[at.deck].top;
 }
 
 /** Is a point (map) in a stall (frame coordinates of the stall's middle), with a margin (m)? */

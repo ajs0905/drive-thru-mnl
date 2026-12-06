@@ -87,8 +87,8 @@ export default function Drive({
 }: {
   map: MapData;
   parked?: ParkedPoses;
-  /** The cars parked in the parking decks' stalls, and where moved ones are (shared with the renderer). */
-  stalls?: { cars: ParkedCar[]; poses: ParkedPoses };
+  /** The cars parked in the parking decks' stalls (under the decks, and on the top decks), and where moved ones are (shared with the renderer). */
+  stalls?: { cars: ParkedCar[]; poses: ParkedPoses }[];
   /** What can be knocked over in the parking decks (light posts, signs, gate arms), and where moved ones are (shared with the renderer). */
   deckProps?: { items: PropItem[]; poses: ParkedPoses };
   speedBlur?: boolean;
@@ -180,7 +180,7 @@ export default function Drive({
       )}
       {props && <PropPhysics knock={props.knock} broke={props.broke} knockPoses={props.knockPoses} breakPoses={props.breakPoses} debris={props.debris} spawn={spawnAt} car={carBody} />}
       {parked && map.parked && <ParkedPhysics cars={map.parked} poses={parked} spawn={spawnAt} />}
-      {stalls && <ParkedPhysics cars={stalls.cars} poses={stalls.poses} spawn={spawnAt} options={STALL_POOL} />}
+      {stalls?.map((s, i) => <ParkedPhysics key={i} cars={s.cars} poses={s.poses} spawn={spawnAt} options={STALL_POOL} />)}
       {deckProps && deckProps.items.length > 0 && <ParkedPhysics cars={deckProps.items} poses={deckProps.poses} spawn={spawnAt} options={DECK_PROP_POOL} />}
       {roadblocks && roadblocks.loose.length > 0 && (
         <ParkedPhysics cars={roadblocks.loose} poses={roadblocks.poses} spawn={spawnAt} options={ROADBLOCK_POOL} groundY={ROADBLOCK_Y} />
