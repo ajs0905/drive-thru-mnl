@@ -9,7 +9,7 @@
  *   changes; one bar at the bottom, BUSTED while a cop sees the player, EVADE while
  *   losing them, COOLDOWN while they search; the ALERT LEVEL panel at a
  *   level up (the new level's bar pulsing, then staying); AMBUSH AHEAD when an ambusher
- *   comes in.
+ *   comes in; UNIT DISABLED when a cop car is taken out (in the same spot, AMBUSH AHEAD first).
  * - COPS ALERTED after a run with violations, with its LAY LOW bar.
  * - The violations that count, as toasts (a cop saw it, during a run, while alerted).
  *
@@ -94,12 +94,19 @@ export function RunHud({ game }: { game: GameSession }) {
           </div>
         </div>
       )}
-      {chase && chase.seen && game.clock < game.ambushUntil && (
+      {chase && chase.seen && game.clock < game.ambushUntil ? (
         <div className="ambush" role="alert">
           <Warning />
           AMBUSH AHEAD: WATCH OUT!
           <Warning />
         </div>
+      ) : (
+        chase &&
+        game.clock < game.disabledUntil && (
+          <div className="ambush unit-down" role="status">
+            UNIT DISABLED
+          </div>
+        )
       )}
       {layLow && (
         <div className="lay-low" role="status">

@@ -35,11 +35,13 @@ import { buyCar, creditGetaway, creditRun, loadSave, payFine, writeSave, type Sa
 import { Signals } from '../traffic/signals';
 import { streetNameLookup } from '../geometry/mapView';
 import { stopSignEdges, ViolationWatch, VIOLATIONS, type Violation, type ViolationKind } from '../kamote/violations';
-import { addViolation, CHASE, fineFor, newChase, payoutFor, stepChase, type ChaseEvent, type ChaseState, type PlayerSpot } from '../kamote/chase';
+import { addDisabled, addViolation, CHASE, fineFor, newChase, payoutFor, stepChase, type ChaseEvent, type ChaseState, type PlayerSpot } from '../kamote/chase';
 import { newLayLow, stepLayLow, unseenViolation, LAY_LOW, type LayLow } from '../kamote/layLow';
 import { PURSUIT, type Spot } from '../kamote/pursuit';
 import { searchSpot, Units, type UnitReport } from '../kamote/units';
 import { Hideouts } from '../kamote/hideouts';
+import { SightLines } from '../kamote/sightLines';
+import { MoveBudget } from '../kamote/tactics';
 import { decksOf, deckRoads } from '../geometry/parkingDecks';
 
 /** Where to put the car: map position, heading (radians counter-clockwise from east), height of the road (m). */
@@ -84,13 +86,15 @@ export interface CarState extends CarSignals {
   damage?: number;
   copHits?: number;
   cops?: CopSighting[];
+  /** Cop cars the drive found disabled since the last frame (unit ids): flipped over, or slammed into something (kamote/takedowns.ts). */
+  disabled?: number[];
 }
 
 /** Seconds a violation's toast stays up, and the most shown at once. */
 export const TOAST = { time: 2.5, most: 3 };
 
-/** Seconds the ALERT LEVEL panel and the AMBUSH AHEAD warning stay up; idle units waiting near a drop-off once the cops are alerted. */
-export const KAMOTE_HUD = { alertUp: 2.6, ambush: 3, nearDropoff: 3 };
+/** Seconds the ALERT LEVEL panel, the AMBUSH AHEAD warning and the UNIT DISABLED banner stay up; idle units waiting near a drop-off once the cops are alerted. */
+export const KAMOTE_HUD = { alertUp: 2.6, ambush: 3, disabled: 2.5, nearDropoff: 3 };
 
 /** How a chase ended, for its result: the fine or the payout, the wallet before and after, where, the citation number, a new best getaway. */
 export interface ChaseEnd {
@@ -133,6 +137,12 @@ export class GameSession {
   /** The ALERT LEVEL panel (the level, until when on the game clock), and the AMBUSH AHEAD warning (until when). */
   alertUp: { level: number; until: number } | null = null;
   ambushUntil = 0;
+  /** The UNIT DISABLED banner: until when (game clock). */
+  disabledUntil = 0;
+  /** The chase's move budget (kamote/tactics.ts): which cops are making a move, and the player's breather after a hit. */
+  readonly moves = new MoveBudget();
+  /** The chase's roadblocks as last drawn (kamote/units.ts `roadblockVersion`). */
+  private roadblockVersion = 0;
   /** The chase's units count went up (1) or down (-1) last, for the HUD's pop; 0 at a chase's start. */
   unitsChange = 0;
   /** COPS ALERTED after a run with violations: the LAY LOW bar. */
@@ -355,7 +365,7 @@ export class GameSession {
    * cop car for each live unit (scene/Cops.tsx).
    */
   get units(): Units {
-    this.force ??= new Units(this.graph, Math.random, (this.map?.parked ?? []).map((c) => c.p));
+    this.force ??= new Units(this.graph, Math.random, (this.map?.parked ?? []).map((c) => c.p), this.map ? new SightLines(this.map.buildings) : null);
     return this.force;
   }
 
@@ -372,8 +382,8 @@ export class GameSession {
   }
 
   /** A spot on the roads round where the player was last seen, for a searching cop. */
-  searchSpot(center: Point, near: number, far: number): Spot | null {
-    return searchSpot(this.graph, center, near, far, Math.random);
+  searchSpot(center: Point, near: number, far: number, heading?: number): Spot | null {
+    return searchSpot(this.graph, center, near, far, Math.random, heading);
   }
 
   /** A chase is on: no runs or teleports until it ends (busted or escaped). */
@@ -403,6 +413,8 @@ export class GameSession {
     this.chaseEnd = null;
     this.alertUp = null;
     this.ambushUntil = 0;
+    this.disabledUntil = 0;
+    this.moves.clear();
     this.unitsChange = 0;
     this.units.startChase(player, from);
     this.unitsShown = this.units.active.length;
@@ -422,6 +434,7 @@ export class GameSession {
     this.chase = null;
     this.chaseEnd = null;
     this.alertUp = null;
+    this.moves.clear();
     this.force?.endChase();
     this.changed();
   }
@@ -583,6 +596,13 @@ export class GameSession {
       this.watch.alerted = this.layLow !== null;
       for (const v of this.watch.step({ p: car.p, heading: car.heading, height: car.height, speed: car.speed, damage: car.damage ?? 0, copHits: car.copHits ?? 0 }, dt)) changed = this.onViolation(v, reports) || changed;
     }
+    // Cop cars disabled in the chase: out of it, counted for the payout, UNIT DISABLED.
+    for (const id of car.disabled ?? []) {
+      if (this.chase?.phase !== 'chasing' || !this.units.disable(id)) continue;
+      this.chase = addDisabled(this.chase);
+      this.disabledUntil = this.clock + KAMOTE_HUD.disabled;
+      changed = true;
+    }
     if (this.chase?.phase === 'chasing') {
       // The chasing cops on the road (none yet: the chase waits for its first).
       const active = new Set(this.units.active.map((u) => u.id));
@@ -606,6 +626,10 @@ export class GameSession {
       const running = this.run !== null;
       for (const e of this.units.step({ player: this.player, mode: running ? 'run' : this.layLow ? 'alerted' : 'free', level: this.chasing ? this.chase!.level : null, cap: this.copCap, reports, seen: this.chase?.seen ?? false, lastSeen: this.chase?.lastSeen?.p ?? null }, dt)) {
         if (e.type === 'ambush') this.ambushUntil = this.clock + KAMOTE_HUD.ambush;
+      }
+      if (this.units.roadblockVersion !== this.roadblockVersion) {
+        this.roadblockVersion = this.units.roadblockVersion;
+        changed = true;
       }
       if (this.units.version !== this.forceVersion) {
         this.forceVersion = this.units.version;

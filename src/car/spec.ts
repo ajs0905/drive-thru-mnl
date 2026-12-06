@@ -90,6 +90,8 @@ export interface CarSpec {
   /** Chassis collider: half extents and the height of its center. */
   halfExtents: [number, number, number];
   colliderY: number;
+  /** A massless box over the chassis box for a cabin that stands above it (half extents, the height of its center, how far forward), so nothing ends up on the roof. */
+  cabin?: { halfExtents: [number, number, number]; y: number; z: number };
   /** Center of mass height (low, so the car doesn't roll over in every corner). */
   centerOfMassY: number;
   wheelRadius: number;
@@ -109,6 +111,8 @@ export const SEDAN: CarSpec = {
   mass: 1200,
   halfExtents: [0.95, 0.42, 2.15],
   colliderY: 0.82,
+  // The roof is at about 1.53 m (the model's top over its wheel centers), above the chassis box's 1.24.
+  cabin: { halfExtents: [0.8, 0.16, 1.25], y: 1.38, z: -0.15 },
   centerOfMassY: 0.45,
   wheelRadius: 0.345,
   wheelY: 0.345,

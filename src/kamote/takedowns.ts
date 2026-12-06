@@ -1,0 +1,160 @@
+/**
+ * Kamote Mode's big hits, cop damage and cop weights (K5). Pure numbers and rules; the
+ * drive applies them to the physics bodies (scene/CopCar.tsx, scene/Car.tsx). How hard the
+ * cops' own moves hit the player is by alert level: kamote/tactics.ts.
+ *
+ * - **Hard crashes**: a crash changing a car's speed by more than `crash.from` m/s adds a roll
+ *   push (`crash.roll` rad/s for each m/s over, at most `crash.most`), by how much of it was
+ *   sideways: a big side hit can flip a car, the player's or a cop's. A cop rolls more easily
+ *   hit by the player's car (`byPlayer`) and much less crashing into anything else
+ *   (`otherRoll`); a heavier cop rolls less (divided by its weight). Normal driving is untouched.
+ * - **Cop HP** (`COP_HP`, by car): crashes cost a cop HP, `damage.per` for each m/s of speed
+ *   change over `damage.from`, by what it hit: the player's car (most, and more again into
+ *   its side), another cop, traffic and the like, or a wall. A cop making a move (heavy,
+ *   braced for it) takes less. At no HP, or lying tilted past 75 degrees for
+ *   `disable.tiltFor` s, it's **disabled**: out of the chase, smoking. It smokes before
+ *   that too, lightly under `smoke.light` of its HP, heavily under `smoke.heavy`.
+ * - **Weight** (`WEIGHT`, a share of the car's own mass, eased in over a moment): a cop just
+ *   driving is lighter (the player's hits throw it about); making a move or blocking the
+ *   road ahead it's heavier, the SUVs much heavier; parked at a roadblock, the light cars
+ *   can be shoved aside and the heavy SUVs can't.
+ */
+import type { CopId } from '../car/cops';
+
+export const TAKEDOWN = {
+  crash: { from: 12, roll: 0.25, most: 3 },
+  /** A cop hit by the player's car rolls more easily (`byPlayer`); one crashing into anything else, only `otherRoll` of the usual. */
+  byPlayer: { from: 7, roll: 0.32, most: 4 },
+  otherRoll: 0.35,
+  /** Tilted past 75 degrees: the car's up vector's height under `tiltUp` (cos 75). */
+  disable: { tiltUp: 0.26, tiltFor: 2.5 },
+};
+
+/** Each cop car's HP. */
+export const COP_HP: Record<CopId, number> = { 'patrol-sedan': 220, tuner: 240, interceptor: 300, 'light-suv': 380, suv: 520 };
+
+/** What a cop hit, for its damage. */
+export type HitBy = 'player' | 'cop' | 'traffic' | 'wall';
+
+/**
+ * Damage: HP per m/s of a crash's speed change over `from`; times `by` for what it hit,
+ * `side` more for the player's car into the cop's side, and `braced` while it's making a move.
+ */
+export const DAMAGE = { from: 5, per: 6, by: { player: 1, cop: 0.4, traffic: 0.3, wall: 0.35 } as Record<HitBy, number>, side: 2, braced: 0.5 };
+
+/** Smoke under these shares of a cop's HP. */
+export const SMOKE = { light: 0.5, heavy: 0.25 };
+
+/**
+ * Weights, as shares of each car's own mass. `base`: what its body is made with (the
+ * lightest it gets); `cruise`: just driving; `attack`: making a move or blocking ahead, by
+ * car; `roadblock`: parked at a roadblock, by car. `ease`: how fast it changes (share per s).
+ */
+export const WEIGHT = {
+  base: 0.7,
+  cruise: 0.75,
+  attack: { 'patrol-sedan': 1.4, tuner: 1.4, interceptor: 1.6, 'light-suv': 1.8, suv: 2.5 } as Record<CopId, number>,
+  roadblock: { 'patrol-sedan': 0.8, tuner: 0.8, interceptor: 0.9, 'light-suv': 1.4, suv: 3 } as Record<CopId, number>,
+  ease: 3,
+};
+
+/** How a crash rolls a car: none under `from` m/s of speed change, `roll` rad/s for each m/s over, at most `most`. */
+export type RollCurve = { from: number; roll: number; most: number };
+
+/** The roll push (rad/s, unsigned) a crash of speed change `dv` (m/s) adds (`crash` by default). */
+export function crashRoll(dv: number, curve: RollCurve = TAKEDOWN.crash): number {
+  return dv <= curve.from ? 0 : Math.min(curve.most, (dv - curve.from) * curve.roll);
+}
+
+/** Is a car tilted over (from its up vector's height)? */
+export function tilted(upY: number): boolean {
+  return upY < TAKEDOWN.disable.tiltUp;
+}
+
+/** The damage (HP) a whole crash of speed change `dv` (m/s) does, times `share` (what it hit, side, braced). */
+export function crashDamage(dv: number, share: number): number {
+  return Math.max(0, dv - DAMAGE.from) * DAMAGE.per * share;
+}
+
+/** What a hit is worth against a cop: what it hit, into its side (the player only), while it's braced in a move. */
+export function damageShare(by: HitBy, side: boolean, braced: boolean): number {
+  return DAMAGE.by[by] * (by === 'player' && side ? DAMAGE.side : 1) * (braced ? DAMAGE.braced : 1);
+}
+
+/** A cop's smoke by its HP left: none, light, heavy. */
+export function smokeStage(hp: number, full: number): 0 | 1 | 2 {
+  const share = hp / full;
+  return share < SMOKE.heavy ? 2 : share < SMOKE.light ? 1 : 0;
+}
+
+/** Is a cop disabled: out of HP, or after `tiltedFor` s tilted over? */
+export function disabledBy(hp: number, tiltedFor: number): boolean {
+  return hp <= 0 || tiltedFor >= TAKEDOWN.disable.tiltFor;
+}
+
+/** One crash's running totals: which crash (its crash counter), how much it has done so far, and the most it's worth (the share). */
+export interface CrashTally {
+  impacts: number;
+  done: number;
+  share: number;
+}
+
+export function newCrashTally(): CrashTally {
+  return { impacts: -1, done: 0, share: 0 };
+}
+
+/**
+ * One step: the damage to take now for the crash going on (it builds up over a few steps).
+ * `share` is what this step's contacts make it worth; a crash is worth the most it was.
+ */
+export function crashDamageStep(t: CrashTally, impacts: number, impact: number, share: number, crashing: boolean): number {
+  if (impacts !== t.impacts) Object.assign(t, { impacts, done: 0, share: 0 });
+  if (!crashing) return 0;
+  t.share = Math.max(t.share, share);
+  const total = crashDamage(impact, t.share);
+  const now = total - t.done;
+  t.done = total;
+  return Math.max(0, now);
+}
+
+/** A cop's weight (share of its own mass) for what it's doing. */
+export function weightFor(kind: CopId, doing: 'cruise' | 'attack' | 'roadblock' | 'disabled'): number {
+  return doing === 'attack' ? WEIGHT.attack[kind] : doing === 'roadblock' ? WEIGHT.roadblock[kind] : doing === 'disabled' ? 1 : WEIGHT.cruise;
+}
+
+/** A car's spec at a weight (a share of its mass): heavier, its engine and brakes stronger to match, so it drives the same. */
+export function weighted<S extends { mass: number; tuning: { engineForce: number; brake: number; handbrake: number; coastBrake: number } }>(spec: S, weight: number): S {
+  if (weight === 1) return spec;
+  const t = spec.tuning;
+  return { ...spec, mass: spec.mass * weight, tuning: { ...t, engineForce: t.engineForce * weight, brake: t.brake * weight, handbrake: t.handbrake * weight, coastBrake: t.coastBrake * weight } };
+}
+
+/** A car's hard-crash roll so far: for which crash (its crash counter), and how much roll push it has had (rad/s, + tips its top to the right). */
+export interface CrashRoll {
+  impacts: number;
+  rolled: number;
+}
+
+export function newCrashRoll(): CrashRoll {
+  return { impacts: -1, rolled: 0 };
+}
+
+/**
+ * One step: the roll push (rad/s about the car's nose-to-tail axis, + tips its top to the
+ * right) to add now for the crash going on. A crash builds up over a few steps; this adds
+ * what's still owed for the crash so far (`impact`: its total speed change, m/s; `side`:
+ * how much of that was sideways, + left). Pushed sideways, the top tips that way; a
+ * straight-on crash doesn't roll.
+ */
+export function crashRollStep(t: CrashRoll, impacts: number, impact: number, side: number, crashing: boolean, curve: RollCurve = TAKEDOWN.crash): number {
+  if (impacts !== t.impacts) {
+    t.impacts = impacts;
+    t.rolled = 0;
+  }
+  if (!crashing || impact <= 0) return 0;
+  const share = Math.max(-1, Math.min(1, side / impact));
+  const want = -crashRoll(impact, curve) * share;
+  const add = want - t.rolled;
+  t.rolled = want;
+  return add;
+}

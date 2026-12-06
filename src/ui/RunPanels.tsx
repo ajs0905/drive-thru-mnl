@@ -232,7 +232,7 @@ function ticketLabel(kind: ViolationKind): string {
 /**
  * A chase's end, as a paper ticket over the paused game: BUSTED, the citation (the
  * violations cops saw, the chase's time and alert level, the fine and the wallet); or YOU
- * GOT AWAY, the payout (what the time, the level and the violations paid, the wallet, a
+ * GOT AWAY, the payout (what the time, the level, the violations and the disabled cop cars paid, the wallet, a
  * new best getaway). BACK TO FREE ROAM hangs under it. Enter or Esc closes it.
  */
 export function ChaseResult({ game, touch }: { game: GameSession; touch: boolean }) {
@@ -319,6 +319,7 @@ export function ChaseResult({ game, touch }: { game: GameSession; touch: boolean
     );
   }
   const pay = end.payout;
+  const downed = chase.disabled ?? 0;
   return (
     <div className="overlay ticket-overlay" role="dialog" aria-modal="true" aria-label="You got away">
       <div className="ticket-wrap escaped">
@@ -346,9 +347,22 @@ export function ChaseResult({ game, touch }: { game: GameSession; touch: boolean
                 <span>{price(pay?.level ?? 0)}</span>
               </div>
               {count > 0 && (
-                <div className="row">
+                <div className={downed > 0 ? 'row wide' : 'row'}>
                   <span>Violations seen x{count}</span>
                   <span>{price(pay?.violations ?? 0)}</span>
+                </div>
+              )}
+              {downed > 0 && (
+                <div className="row wide">
+                  <span>Units disabled x{downed}</span>
+                  <span>{price(pay?.disabled ?? 0)}</span>
+                </div>
+              )}
+              {downed > 0 && (
+                // Short screens: violations and units on one line.
+                <div className="row short">
+                  <span>{count > 0 ? `Violations x${count} · units x${downed}` : `Units disabled x${downed}`}</span>
+                  <span>{price((pay?.violations ?? 0) + (pay?.disabled ?? 0))}</span>
                 </div>
               )}
             </div>

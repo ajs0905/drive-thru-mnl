@@ -4,7 +4,7 @@
  *
  * - Cars within `PHYSICS_RADIUS` of the player are kinematic bodies that follow the
  *   simulation exactly: solid to the player, pushed by nothing.
- * - When the player's car (or a car already knocked loose) touches one, that car is
+ * - When the player's car, a cop car (Kamote Mode) or a car already knocked loose touches one, that car is
  *   knocked out of the flow: its body turns dynamic and gets the impulse the bump would
  *   have given it at the point they touched (traffic/impact.ts), so it's shoved and spun
  *   the way it was hit, and the car that hit it keeps the momentum it didn't hand over
@@ -34,8 +34,21 @@ const PLAYER_MASS = 1200;
 export const KNOCKED = { grip: 7, rolling: 1.2, friction: 0.08, angularDamping: 1.3, after: 1.5, turn: 0.35, slide: 0.8, settle: 0.6, roll: 6, clear: 7 };
 /** Kept between steps (no garbage each step): the player as an obstacle, and the cars still around. */
 const PLAYER: Obstacle = { p: [0, 0], speed: 0, heading: 0, half: 2.25 };
-const PLAYER_LIST = [PLAYER];
+const PLAYER_LIST: Obstacle[] = [PLAYER];
 const NOTHING: Obstacle[] = [];
+const NO_COPS: ReadonlySet<number> = new Set();
+/** Cop cars with their lights on (Kamote Mode) as obstacles traffic pulls over for: at most `SIRENS.most`, within `SIRENS.near` m of the player. */
+const SIRENS = { most: 8, near: 160 };
+const COP_OBSTACLES: Obstacle[] = Array.from({ length: SIRENS.most }, () => ({ p: [0, 0] as [number, number], speed: 0, heading: 0, half: 2.4, side: 1.1, siren: true }));
+
+/** A cop car's report (what the drive session keeps: map position, heading, forward speed, lights). */
+export interface SirenCar {
+  x: number;
+  y: number;
+  heading: number;
+  speed: number;
+  lights: boolean;
+}
 const ALIVE = new Set<number>();
 
 /** A knocked car's state on the physics side: when it was knocked (s), how long it's been settled (s), and its velocity a step ago (three.js x, z). */
@@ -53,11 +66,13 @@ export interface TrafficBodies {
   /** The player's velocity a step ago (before any contact this step). */
   vx: number;
   vz: number;
+  /** The cop cars' velocities a step ago, by chassis collider handle. */
+  copVel: Map<number, Vec2>;
 }
 
 /** A new set of traffic bodies (kept with the simulation). */
 export function trafficBodies(): TrafficBodies {
-  return { map: new Map(), loose: new Map(), time: 0, vx: 0, vz: 0 };
+  return { map: new Map(), loose: new Map(), time: 0, vx: 0, vz: 0, copVel: new Map() };
 }
 
 const q = new Quaternion();
@@ -86,7 +101,7 @@ const hitPoint: Vec2 = [0, 0];
  * One physics step: the simulation, bodies in and out of the radius, kinematic targets,
  * knocks from contacts this step, knocked cars' tires, and cars rejoining.
  */
-export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIER.World, rapier: typeof RAPIER, player: RAPIER.RigidBody | null) {
+export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIER.World, rapier: typeof RAPIER, player: RAPIER.RigidBody | null, cops?: Iterable<SirenCar>, copColliders?: ReadonlySet<number>) {
   const dt = world.timestep;
   bodies.time += dt;
   const p = player?.translation();
@@ -113,6 +128,20 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
         knock(sim, bodies, rapier, a, body, player.translation(), [bodies.vx, bodies.vz], PLAYER_MASS, player, pv.y);
         continue;
       }
+      // A cop car: knocked like by the player (it isn't a wall to them; they'd climb it or wreck on it).
+      let byCop = false;
+      for (const h of copColliders ?? NO_COPS) {
+        const c = world.getCollider(h);
+        const cop = c?.parent();
+        if (!c || !cop) continue;
+        const ct = cop.translation();
+        if (Math.hypot(ct.x - a.x, -ct.z - a.y) > 8 || !touching(world, c, target)) continue;
+        const v = bodies.copVel.get(h) ?? [cop.linvel().x, cop.linvel().z];
+        knock(sim, bodies, rapier, a, body, ct, v, cop.mass(), cop, cop.linvel().y);
+        byCop = true;
+        break;
+      }
+      if (byCop) continue;
       for (const [id, loose] of bodies.loose) {
         const other = bodies.map.get(id);
         if (!other || Math.hypot(other.translation().x - a.x, -other.translation().z - a.y) > 8 || !touching(world, other.collider(0), target)) continue;
@@ -122,8 +151,29 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
     }
     bodies.vx = pv.x;
     bodies.vz = pv.z;
+    bodies.copVel.clear();
+    for (const h of copColliders ?? NO_COPS) {
+      const v = world.getCollider(h)?.parent()?.linvel();
+      if (v) bodies.copVel.set(h, [v.x, v.z]);
+    }
   }
 
+  // The player's car, and the cop cars near it with their lights on.
+  PLAYER_LIST.length = 1;
+  if (at && cops) {
+    let n = 0;
+    for (const c of cops) {
+      if (n >= SIRENS.most) break;
+      if (!c.lights || Math.hypot(c.x - at[0], c.y - at[1]) > SIRENS.near) continue;
+      const o = COP_OBSTACLES[n++];
+      o.p[0] = c.x;
+      o.p[1] = c.y;
+      // Backing up: moving the other way.
+      o.speed = Math.abs(c.speed);
+      o.heading = c.speed < 0 ? c.heading + Math.PI : c.heading;
+      PLAYER_LIST.push(o);
+    }
+  }
   sim.step(dt, at, at ? PLAYER_LIST : NOTHING);
   if (!at) return;
   const alive = ALIVE;

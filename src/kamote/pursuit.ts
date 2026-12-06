@@ -20,7 +20,7 @@
  *   circling round the end of the road.
  * - **Route** (further, or out of sight): it follows a route (planned about once a second,
  *   `PURSUIT.replan`) to the player, or out of sight to where it last saw the player and
- *   on the way the player was going (`huntTarget`), with pure pursuit steering, slowing for bends and for
+ *   on the way the player was going (`huntTarget`), with pure pursuit steering, slowing for bends (not much: `slowest`, `bend`) and for
  *   the route's end. Where it is along the route is looked for only a short way around
  *   the last answer: a route round a block passes near itself, and jumping to the far side
  *   sent the cop away.
@@ -28,10 +28,28 @@
  *   wheels turned to swing its nose round, then drives on (a car can't turn standing
  *   still, and circling forward on full lock hit the parked cars).
  * - **Feelers**: three rays ahead (the drive casts them, `Feelers`) against buildings,
- *   parked cars, traffic and the player: it steers away from the nearer side and slows
- *   for what's ahead, so it goes round parked cars and doesn't ram.
+ *   parked cars and traffic (not the player, whom it's after): with something ahead and
+ *   a side clear it goes round on the freer side without braking as if it stood still
+ *   (traffic usually moves, `pass`); hemmed in, it steers away from the nearer side and
+ *   slows. It can still hit traffic, which gets knocked out of the way.
  * - **Stuck** (wanting to move, not moving): it backs up a moment steering the other way,
  *   then tries again.
+ *
+ * - **Front block**: a cop given a spot ahead (`ahead`, `ahead-left`, `ahead-right`) that
+ *   has got there, in the player's way, stops dead (`stop`) until the player is past or
+ *   stopped, so the cops behind can close the box; with the player coming up close behind
+ *   it, it may back into them (a `reverse` move).
+ * - **Moves** (K5, kamote/tactics.ts, by the chase's `Tactic`): close in and in sight, a cop
+ *   placed for one may start a PIT (at the player's rear quarter), a side ram or a side
+ *   swipe (alongside; the SUVs always ram, the others take turns), a pin (the player stopped
+ *   or crawling, close by) or an intercept (coming across the player's way or head on: it
+ *   aims for where their front will be). The geometry for each is `PURSUIT_MOVES`. During
+ *   a move the feelers are off (the player is what it's aiming at); after one it waits
+ *   (by the move and the level) before the next. Whether it may start one at all is the
+ *   chase's move budget (`Tactic.moves`). The drive lands the hits (scene/CopCar.tsx).
+ * - **Cut-off**: from level 2 a cop given a spot ahead, while still far off, goes for where
+ *   the player will be (`cutoffTarget`): its route there may well take a parallel street.
+ * - Following behind, it keeps closer at higher levels (`TACTICS.gap`).
  *
  * `spawnBehind` finds where a chase's first cop starts: on the road, a distance back along
  * the way the player came, in the right-hand lane, facing the player's way.
@@ -40,6 +58,7 @@ import type { DriveInput } from '../car/controls';
 import type { Point } from '../map/types';
 import { anchorPose, snap, type RoadGraph } from '../routing/graph';
 import { pointOnRoute, type Route } from '../routing/route';
+import { followGap, pitRest, ramRest, swipeRest, TACTICS } from './tactics';
 
 export const PURSUIT = {
   /** Seconds between routes to the player, and what a U-turn costs a cop in them (s). */
@@ -81,8 +100,8 @@ export const PURSUIT = {
   trackBack: 10,
   trackAhead: 45,
   /** Following a route: slowest speed (m/s) for the sharpest bend ahead (`bend` rad of turn or more). */
-  slowest: 7,
-  bend: 1.7,
+  slowest: 11,
+  bend: 2.4,
   /** Share of the car's top speed it drives at. */
   topShare: 1,
   /** Turning round: what it heads for this far off its nose (rad) or more; it brakes to under `turnSpeed` (m/s), reverses until it's within `turnDone` rad, for at most `turnFor` s. */
@@ -95,9 +114,13 @@ export const PURSUIT = {
   /** Feelers: how far ahead they reach (m: base plus seconds of speed, clamped), how hard it steers away (full lock at 1), and the room it keeps (m). */
   feel: 5,
   feelPerSpeed: 0.9,
-  feelMax: 26,
+  feelMax: 34,
   avoid: 1.4,
   room: 2.5,
+  /** Something ahead with one side clear: it goes round on that side, harder (`pass` times the steer), braking as if what's ahead were moving at `passSpeed` m/s (traffic usually is) with `passBrake` m/s^2 of braking. */
+  pass: 1.4,
+  passSpeed: 6,
+  passBrake: 8,
   /** Nearly stopped (m/s) for `stuckAfter` s while wanting to go faster than `stuckWant` (m/s): back up for `backFor` s. */
   stuckSpeed: 1,
   stuckWant: 1.5,
@@ -113,31 +136,81 @@ export const PURSUIT = {
  * or ahead it steers for a point `steerAhead` m (at least, or half a second of speed)
  * past its spot, so it runs alongside instead of cutting in.
  */
-export type SlotName = 'behind' | 'left' | 'right' | 'ahead';
+export type SlotName = 'behind' | 'left' | 'right' | 'ahead' | 'ahead-left' | 'ahead-right';
 
-export const SLOT = { door: 3.6, doorBack: 1, looseDoor: 5, looseBack: 4, ahead: 12, aheadPerSpeed: 0.6, steerAhead: 4 };
+/** `aheadSide`: how far to the side (m) the spots ahead-left and ahead-right are. */
+export const SLOT = { door: 3.6, doorBack: 1, looseDoor: 5, looseBack: 4, ahead: 12, aheadPerSpeed: 0.6, aheadSide: 3.4, steerAhead: 4 };
 
-/** A slot's spot from the player (m): along the way it points (ahead positive), and to its left. `speed` is the player's (m/s). */
-export function slotOffset(slot: SlotName, speed: number, loose = false): [number, number] {
+/** Is it one of the spots ahead? */
+export function aheadSlot(slot: SlotName): boolean {
+  return slot === 'ahead' || slot === 'ahead-left' || slot === 'ahead-right';
+}
+
+/** A slot's spot from the player (m): along the way it points (ahead positive), and to its left. `speed` is the player's (m/s); `gap`, the gap behind at a standstill. */
+export function slotOffset(slot: SlotName, speed: number, loose = false, gap: number = PURSUIT.gap): [number, number] {
   const P = PURSUIT;
   const ahead = Math.max(0, speed);
   if (slot === 'left' || slot === 'right') {
     const side = slot === 'left' ? 1 : -1;
     return loose ? [-SLOT.looseBack, side * SLOT.looseDoor] : [-SLOT.doorBack, side * SLOT.door];
   }
-  if (slot === 'ahead') return [SLOT.ahead + ahead * SLOT.aheadPerSpeed, 0];
-  return [-Math.max(P.minGap, P.gap + ahead * P.gapPerSpeed - ahead * P.lead), 0];
+  if (aheadSlot(slot)) return [SLOT.ahead + ahead * SLOT.aheadPerSpeed, slot === 'ahead' ? 0 : slot === 'ahead-left' ? SLOT.aheadSide : -SLOT.aheadSide];
+  return [-Math.max(Math.min(P.minGap, gap), gap + ahead * P.gapPerSpeed - ahead * P.lead), 0];
 }
 
 /** A slot's spot on the map for a player. */
-export function slotPoint(slot: SlotName, player: Moving, loose = false): Point {
-  const [along, left] = slotOffset(slot, player.speed, loose);
+export function slotPoint(slot: SlotName, player: Moving, loose = false, gap?: number): Point {
+  const [along, left] = slotOffset(slot, player.speed, loose, gap);
   const [fx, fy] = [Math.cos(player.heading), Math.sin(player.heading)];
   return [player.p[0] + fx * along - fy * left, player.p[1] + fy * along + fx * left];
 }
 
 /** What the cop is doing (for the `?debug` minimap). */
-export type CopMode = 'route' | 'close' | 'hold' | 'turn' | 'back';
+export type CopMode = 'route' | 'close' | 'hold' | 'turn' | 'back' | 'stop' | MoveName;
+
+export type MoveName = 'pit' | 'ram' | 'swipe' | 'pin' | 'intercept' | 'reverse';
+
+/**
+ * Where a cop must be for each move, in the player's frame (`along`: m ahead of the
+ * player's middle, `side`: m to its side), the speeds (m/s) it takes, how long the move
+ * lasts at most (`for`, s) and how much faster than the player it drives into it (`push`,
+ * m/s). Going the player's way (`same`: the cosine of the angle between their headings) for
+ * a PIT, ram or swipe; across their way or head on for an intercept, up to `reach` m ahead.
+ * A pin: the player under `speed` m/s, within `near` m. How hard each hits and how long a
+ * cop waits after one go by level: kamote/tactics.ts.
+ */
+export const PURSUIT_MOVES = {
+  same: 0.8,
+  pit: { along: [-9, -1.5] as [number, number], side: [0, 4.2] as [number, number], speed: 8, for: 1, push: 2.5, corner: 0.75 },
+  ram: { along: [-1.5, 2.5] as [number, number], side: [1.4, 5.5] as [number, number], speed: 6, for: 1, push: 3, miss: 3 },
+  reverse: { near: 14, speed: 3, for: 1.3 },
+  swipe: { for: 0.6, push: 1.5 },
+  pin: { speed: 3, near: 12, for: 1.2, push: 3 },
+  intercept: { across: 0.5, along: [4, 70] as [number, number], speed: 4, for: 3, lead: 1.5 },
+  cutoff: { far: 70, lead: 6, from: 2 },
+  /** More engine and top speed by alert level (a share, like a catch-up boost): from level 3, a faster chase. */
+  levelBoost: [0, 0, 0.06, 0.1],
+};
+
+/** What the chase lets a cop do: its alert level, whether it's an SUV (they ram instead of swiping, harder), and whether it may start a move now (the chase's move budget). */
+export interface Tactic {
+  level: number;
+  suv: boolean;
+  moves: boolean;
+}
+
+/** No moves, the usual gap (what tests of the plain driving use). */
+export const NO_TACTIC: Tactic = { level: 1, suv: false, moves: false };
+
+export function tacticFor(level: number, suv: boolean, moves = true): Tactic {
+  return { level, suv, moves };
+}
+
+/** Where a cop cutting the player off heads: where the player will be in `lead` s (at least city speed). */
+export function cutoffTarget(player: Moving, lead: number = PURSUIT_MOVES.cutoff.lead): Moving {
+  const go = Math.max(8, player.speed) * lead;
+  return { p: [player.p[0] + Math.cos(player.heading) * go, player.p[1] + Math.sin(player.heading) * go], heading: player.heading, speed: player.speed };
+}
 
 export interface Driver {
   /** The route to the player, and how far along it the cop is (m). */
@@ -151,10 +224,55 @@ export interface Driver {
   turning: number;
   turnRest: number;
   mode: CopMode;
+  /** A move under way, which side of the player it's on (+1 left), its seconds left, the level it started at, and seconds before the next may start; `swiped`: its last side move was a swipe (the next is a ram). */
+  move: MoveName | null;
+  moveSide: number;
+  moveFor: number;
+  moveLevel: number;
+  moveRest: number;
+  swiped: boolean;
+  /** Stopped dead ahead of the player, in its way (a front block). */
+  stopping: boolean;
 }
 
 export function newDriver(): Driver {
-  return { route: null, s: 0, replanIn: 0, stuck: 0, backing: 0, turning: 0, turnRest: 0, mode: 'route' };
+  return { route: null, s: 0, replanIn: 0, stuck: 0, backing: 0, turning: 0, turnRest: 0, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveLevel: 1, moveRest: 0, swiped: false, stopping: false };
+}
+
+/** A move is over: it hit (`hit`) or ran out of time. Then a rest before the next, by the move and the level. */
+export function endMove(d: Driver, hit: boolean) {
+  if (!d.move) return;
+  const l = d.moveLevel;
+  d.moveRest = d.move === 'pit' ? pitRest(l) : d.move === 'ram' ? (hit ? ramRest(l) : PURSUIT_MOVES.ram.miss) : d.move === 'swipe' ? swipeRest(l) : d.move === 'pin' || d.move === 'reverse' ? TACTICS.pin.rest : TACTICS.intercept.rest;
+  d.move = null;
+}
+
+/** Starts a move if the cop is placed for one (see `PURSUIT_MOVES`). */
+function startMove(d: Driver, cop: Moving, player: Moving, tactic: Tactic, dist: number, pinOnly = false) {
+  const M = PURSUIT_MOVES;
+  const [fx, fy] = [Math.cos(player.heading), Math.sin(player.heading)];
+  const [dx, dy] = [cop.p[0] - player.p[0], cop.p[1] - player.p[1]];
+  const along = dx * fx + dy * fy;
+  const side = -dx * fy + dy * fx;
+  const same = Math.cos(cop.heading - player.heading);
+  const within = (v: number, [lo, hi]: [number, number]) => v >= lo && v <= hi;
+  let move: MoveName | null = null;
+  if (tactic.level >= TACTICS.pin.from && Math.abs(player.speed) < M.pin.speed && dist < M.pin.near) move = 'pin';
+  else if (pinOnly) return;
+  // Blocking ahead, the player coming up behind it: back into them.
+  else if (d.stopping && along > 0 && along < M.reverse.near && player.speed > M.reverse.speed && same > 0.3) move = 'reverse';
+  else if (same < M.intercept.across && player.speed > M.intercept.speed && within(along, M.intercept.along) && cop.speed > M.intercept.speed) move = 'intercept';
+  else if (same > M.same && player.speed > M.pit.speed && cop.speed > M.pit.speed && within(along, M.pit.along) && within(Math.abs(side), M.pit.side)) move = 'pit';
+  else if (same > M.same && player.speed > M.ram.speed && within(along, M.ram.along) && within(Math.abs(side), M.ram.side)) {
+    // The SUVs ram; the others take turns, a swipe then a ram.
+    move = tactic.suv || d.swiped ? 'ram' : 'swipe';
+    d.swiped = move === 'swipe';
+  }
+  if (!move) return;
+  d.move = move;
+  d.moveSide = Math.sign(side) || 1;
+  d.moveLevel = tactic.level;
+  d.moveFor = move === 'pit' ? M.pit.for : move === 'ram' ? M.ram.for : move === 'swipe' ? M.swipe.for : move === 'pin' ? M.pin.for : move === 'reverse' ? M.reverse.for : M.intercept.for;
 }
 
 /** Where a car is (map space), where it points (radians counter-clockwise from east), and its forward speed (m/s). */
@@ -232,14 +350,14 @@ function closeIn(route: Route, s: number, cop: Moving, player: Moving, seen: boo
   return offRoad && dist < P.directOffRoad && Math.hypot(end[0] - cop.p[0], end[1] - cop.p[1]) < P.routeEnd;
 }
 
-/** The cop's input for this step. `top` is its car's top speed (m/s); `feel`, what its feelers found; `slot`, where round the player it goes (`loose`: the level 1 door). */
-export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR, slot: SlotName = 'behind', loose = false): DriveInput {
+/** The cop's input for this step. `top` is its car's top speed (m/s); `feel`, what its feelers found; `slot`, where round the player it goes (`loose`: the level 1 door); `tactic`, the moves it may make. */
+export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR, slot: SlotName = 'behind', loose = false, tactic: Tactic = NO_TACTIC): DriveInput {
   const P = PURSUIT;
   const dist = Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]);
   const ahead = Math.max(0, player.speed);
   let aim: Point = player.p;
   let want: number;
-  if (seen && dist < P.hold && Math.abs(player.speed) < P.holdSpeed) {
+  if (seen && dist < P.hold && Math.abs(player.speed) < P.holdSpeed && d.move !== 'pin') {
     d.mode = 'hold';
     want = 0;
   } else if (!d.route || closeIn(d.route, d.s, cop, player, seen, dist)) {
@@ -248,10 +366,19 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
     // Ahead of the player (in front of its nose): block it there; otherwise follow behind.
     const inFront = (cop.p[0] - player.p[0]) * fx + (cop.p[1] - player.p[1]) * fy > 0;
     const blockAt = P.block + ahead * P.blockPerSpeed;
-    if (slot !== 'behind' && Math.cos(cop.heading - player.heading) > 0.3) {
+    const gap = followGap(tactic.level);
+    // A front block: ahead of the player in its way, it stops dead until they're past (or stopped).
+    const [copAlong, copSide] = [(cop.p[0] - player.p[0]) * fx + (cop.p[1] - player.p[1]) * fy, -(cop.p[0] - player.p[0]) * fy + (cop.p[1] - player.p[1]) * fx];
+    if (aheadSlot(slot) && seen && Math.abs(player.speed) > 1 && copAlong > SLOT.ahead * 0.5 && Math.abs(copSide - slotOffset(slot, 0)[1]) < 2.2) d.stopping = true;
+    else if (d.stopping && (copAlong < 2 || !seen || Math.abs(player.speed) <= 1 || !aheadSlot(slot))) d.stopping = false;
+    if (d.stopping) {
+      d.mode = 'stop';
+      want = 0;
+      aim = [cop.p[0] + Math.cos(cop.heading) * 10, cop.p[1] + Math.sin(cop.heading) * 10];
+    } else if (slot !== 'behind' && Math.cos(cop.heading - player.heading) > 0.3) {
       // Going the player's way: to its slot, at the player's speed plus what it can still
       // shed in time (or less, past it), steering for a point beyond it to run alongside.
-      const spot = slotPoint(slot, player, loose);
+      const spot = slotPoint(slot, player, loose, gap);
       const along = (spot[0] - cop.p[0]) * fx + (spot[1] - cop.p[1]) * fy;
       const toSpot = Math.hypot(spot[0] - cop.p[0], spot[1] - cop.p[1]);
       const closing = toSpot < P.arrive ? 0 : Math.sqrt(2 * P.closing * Math.max(0, toSpot - 1));
@@ -262,7 +389,7 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
       // Already between the player and its block spot: stop right here, facing the player.
       want = 0;
     } else {
-      const back = inFront ? -blockAt : Math.max(P.minGap, P.gap + ahead * P.gapPerSpeed - ahead * P.lead);
+      const back = inFront ? -blockAt : -slotOffset('behind', ahead, false, gap)[0];
       aim = [player.p[0] - fx * back, player.p[1] - fy * back];
       const toAim = Math.hypot(aim[0] - cop.p[0], aim[1] - cop.p[1]);
       // Following, it matches the player's speed; blocking, the spot comes at it at the player's speed, so it leaves that much less.
@@ -283,6 +410,44 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
     // The route ends at the player: arrive at the player's pace, not flat out.
     want = Math.min(want, ahead + Math.sqrt(2 * P.closing * Math.max(0, route.length - d.s - P.gap)));
   }
+  // The moves: under way, or starting now (close in, in sight, the budget allowing).
+  d.moveRest = Math.max(0, d.moveRest - dt);
+  const close = d.mode === 'close' || d.mode === 'stop';
+  if (d.move) {
+    d.moveFor -= dt;
+    const passed = d.move === 'intercept' && (player.p[0] - cop.p[0]) * Math.cos(cop.heading) + (player.p[1] - cop.p[1]) * Math.sin(cop.heading) < -3;
+    if (d.moveFor <= 0 || (!close && d.mode !== 'hold') || !seen || passed) endMove(d, false);
+  } else if ((close || d.mode === 'hold') && seen && tactic.moves && d.moveRest <= 0) startMove(d, cop, player, tactic, dist, d.mode === 'hold');
+  if (d.move) {
+    const M = PURSUIT_MOVES;
+    const [fx, fy] = [Math.cos(player.heading), Math.sin(player.heading)];
+    const [lx, ly] = [-fy, fx];
+    let [along, side] = [0, 0];
+    if (d.move === 'pit') {
+      // The rear corner on its side.
+      [along, side] = [-1.7, d.moveSide * M.pit.corner];
+      want = ahead + M.pit.push;
+    } else if (d.move === 'ram') {
+      [along, side] = [ahead * 0.15, 0];
+      want = ahead + M.ram.push;
+    } else if (d.move === 'swipe') {
+      // Just into the side facing it: a swerve, not a T-bone.
+      [along, side] = [0.3 + ahead * 0.1, d.moveSide * 0.8];
+      want = ahead + M.swipe.push;
+    } else if (d.move === 'pin') {
+      want = M.pin.push;
+    } else if (d.move === 'reverse') {
+      want = 0;
+    } else {
+      // Where the player's front will be when it gets there.
+      const closing = Math.max(10, cop.speed + Math.max(0, -Math.cos(cop.heading - player.heading)) * ahead);
+      along = ahead * clamp(dist / closing, 0, 3) + M.intercept.lead;
+      want = top;
+    }
+    aim = [player.p[0] + fx * along + lx * side, player.p[1] + fy * along + ly * side];
+    d.stopping = false;
+    d.mode = d.move;
+  }
   want = clamp(want, 0, top * P.topShare);
   const err = wrap(Math.atan2(aim[1] - cop.p[1], aim[0] - cop.p[0]) - cop.heading);
   let steer = clamp(err / P.fullLock, -1, 1);
@@ -291,10 +456,18 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
   const reach = feelerReach(cop.speed);
   const near = (x: number) => (x < reach ? 1 - x / reach : 0);
   const [l, c, r] = [near(feel.left), near(feel.ahead), near(feel.right)];
-  if (d.mode !== 'hold') {
-    const away = r - l || (c > 0 ? Math.sign(steer || 1) : 0);
-    steer = clamp(steer + P.avoid * (away * Math.max(l, r, c)), -1, 1);
-    want = Math.min(want, Math.sqrt(2 * P.closing * Math.max(0, feel.ahead - P.room)));
+  if (d.mode !== 'hold' && d.mode !== 'stop' && !d.move) {
+    // Something ahead and a side clear: round it on that side (the freer one), without braking as if it were standing still.
+    const open = c > 0 && Math.max(feel.left, feel.right) >= reach;
+    if (open) {
+      const side = feel.left >= feel.right ? 1 : -1;
+      steer = clamp(steer + P.avoid * P.pass * side * c, -1, 1);
+      want = Math.min(want, P.passSpeed + Math.sqrt(2 * P.passBrake * Math.max(0, feel.ahead - P.room)));
+    } else {
+      const away = r - l || (c > 0 ? Math.sign(steer || 1) : 0);
+      steer = clamp(steer + P.avoid * (away * Math.max(l, r, c)), -1, 1);
+      want = Math.min(want, Math.sqrt(2 * P.closing * Math.max(0, feel.ahead - P.room)));
+    }
   }
 
   out.handbrake = false;
@@ -306,12 +479,19 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
   // 0.6 m/s, where the brake pedal starts reversing.
   else if (want < 0.5 && cop.speed > 0.6) out.brake = 1;
   else if (cop.speed > want + 1.5 && cop.speed > 0.5) out.brake = clamp((cop.speed - want) * 0.25, 0.2, 1);
+  // Backing into the player: the brake pedal reverses once stopped; the tail steered at them (reversing, the tail goes the way the wheels turn).
+  if (d.move === 'reverse') {
+    const back = wrap(Math.atan2(player.p[1] - cop.p[1], player.p[0] - cop.p[0]) - (cop.heading + Math.PI));
+    out.throttle = 0;
+    out.brake = 1;
+    out.steer = -clamp(back / P.fullLock, -1, 1);
+  }
 
   // Turning round for something behind it: stop, then reverse with the wheels turned to
   // swing the nose round; then (or after `turnFor` s of it) forward again for a while
   // before it may reverse again, so it can't back up forever.
   d.turnRest = Math.max(0, d.turnRest - dt);
-  if (d.mode !== 'hold' && d.backing <= 0 && d.turnRest <= 0 && (d.turning > 0 || Math.abs(err) > P.turnFrom)) {
+  if (d.mode !== 'hold' && d.mode !== 'stop' && !d.move && d.backing <= 0 && d.turnRest <= 0 && (d.turning > 0 || Math.abs(err) > P.turnFrom)) {
     d.mode = 'turn';
     if (d.turning === 0 && cop.speed > P.turnSpeed) {
       out.throttle = 0;
@@ -344,38 +524,46 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
 }
 
 /**
- * Catching up (rubber-banding): a cop that has fallen far behind (`far` m) or lost sight
- * of the player may get more engine and top speed, by chance. It rolls once each time it
- * falls behind: `chance` of a boost of `least` to `most` (a share of its power), none
- * otherwise; then it keeps that until it's back close (`near` m) and in sight, which
- * re-arms the roll. In sight, the boost fades out toward `near`; close and in sight, none.
+ * Catching up (rubber-banding): a cop gets more engine and top speed, always, growing with
+ * how far it is from where it's going round the player (`catchUpDistance`: a cop going for
+ * a spot ahead still has to get past the player): none within `near` m, all of `most` (a
+ * share of its power, by alert level; `aheadMore` times that for a spot ahead) from `far`
+ * m. Out of sight it gets at least `unseen` of that.
+ * The boost eases toward what it should be at `ease` per second, so it never jumps.
  */
-export const CATCH_UP = { chance: 0.55, least: 0.08, most: 0.2, far: 120, near: 40 };
+export const CATCH_UP = { most: [0.15, 0.2, 0.25, 0.3], near: 35, far: 150, unseen: 0.5, ease: 0.25, aheadMore: 1.3, overtake: 60 };
 
 export interface CatchUp {
-  /** Rolled for this time behind, and the boost it got (0: none). */
-  rolled: boolean;
+  /** The boost now. */
   boost: number;
 }
 
 export function newCatchUp(): CatchUp {
-  return { rolled: false, boost: 0 };
+  return { boost: 0 };
 }
 
-/** The boost this step (a share of the cop's power), given how far the player is (m) and whether the cop sees them. `random` gives 0..1. */
-export function catchUp(c: CatchUp, dist: number, seen: boolean, random: () => number): number {
+/**
+ * How far a cop is from where it's going round the player, for its catch-up: its slot's
+ * spot (the player for `behind`); for a spot ahead while still behind the player's nose,
+ * `overtake` m more (it has to get past them first, and catch up harder for it).
+ */
+export function catchUpDistance(cop: Point, player: Moving, slot: SlotName): number {
+  if (slot === 'behind') return Math.hypot(player.p[0] - cop[0], player.p[1] - cop[1]);
+  const spot = slotPoint(slot, player);
+  const d = Math.hypot(spot[0] - cop[0], spot[1] - cop[1]);
+  const along = (cop[0] - player.p[0]) * Math.cos(player.heading) + (cop[1] - player.p[1]) * Math.sin(player.heading);
+  return aheadSlot(slot) && along < 0 ? d + CATCH_UP.overtake : d;
+}
+
+/** The boost this step (a share of the cop's power), given how far it is from where it's going (m, `catchUpDistance`), whether it sees the player, the alert level and the step (s); `ahead`: going for a spot ahead (`aheadMore` times the boost). */
+export function catchUp(c: CatchUp, dist: number, seen: boolean, level: number, dt: number, ahead = false): number {
   const C = CATCH_UP;
-  if (seen && dist < C.near) {
-    c.rolled = false;
-    c.boost = 0;
-    return 0;
-  }
-  if (!c.rolled && (dist > C.far || !seen)) {
-    c.rolled = true;
-    c.boost = random() < C.chance ? C.least + random() * (C.most - C.least) : 0;
-  }
-  if (!c.rolled) return 0;
-  return seen ? c.boost * clamp((dist - C.near) / (C.far - C.near), 0, 1) : c.boost;
+  const most = C.most[Math.min(C.most.length, Math.max(1, level)) - 1] * (ahead ? C.aheadMore : 1);
+  const far = clamp((dist - C.near) / (C.far - C.near), 0, 1);
+  const want = most * (seen ? far : Math.max(C.unseen, far));
+  const step = C.ease * dt;
+  c.boost = clamp(want, c.boost - step, c.boost + step);
+  return c.boost;
 }
 
 /** A car's spec with `boost` more engine and top speed (catching up). */
@@ -397,24 +585,54 @@ export interface Spot {
  * the way the player drives. Null off the road network.
  */
 export function spawnBehind(graph: RoadGraph, player: Spot, back: number): Spot | null {
+  const at = alongRoad(graph, player, -back);
+  if (!at) return null;
+  const { e, pose, oneway } = at;
+  const heading = at.against ? pose.heading + Math.PI : pose.heading;
+  const off = e.oneway || oneway ? 0 : Math.min(e.w / 4, 2);
+  return { p: [pose.p[0] + Math.sin(heading) * off, pose.p[1] - Math.cos(heading) * off], heading: wrap(heading), z: pose.z };
+}
+
+/**
+ * A spot `ahead` meters ahead of the player along the road they're on (through junctions,
+ * straightest on), on the same carriageway (never the far side of a divided road), in
+ * the player's lane, facing back at the player (`lane`: false for the middle of the
+ * carriageway, as for a roadblock). Its `w` is the carriageway's width. Null off the roads.
+ */
+export function spawnAhead(graph: RoadGraph, player: Spot, ahead: number, lane = true): (Spot & { w: number; edge: number; s: number }) | null {
+  const at = alongRoad(graph, player, ahead);
+  if (!at) return null;
+  const { e, pose, oneway } = at;
+  // The way the player goes there, and back at them.
+  const going = at.against ? pose.heading + Math.PI : pose.heading;
+  // The player's lane: right of the middle, the way they go (on a two-way road).
+  const off = lane && !e.oneway && !oneway ? Math.min(e.w / 4, 2) : 0;
+  return { p: [pose.p[0] + Math.sin(going) * off, pose.p[1] - Math.cos(going) * off], heading: wrap(going + Math.PI), z: pose.z, w: e.w, edge: at.edge, s: at.s };
+}
+
+/** Where the road the player is on goes `d` m on (back if negative), the way they drive along it, through junctions the straightest way. */
+function alongRoad(graph: RoadGraph, player: Spot, d: number) {
   const at = snap(graph, player.p, { heading: player.heading, z: player.z, reach: 30 });
   if (!at) return null;
   let edge = at.edge;
   const first = graph.edges[edge];
-  // Going against a one-way: "behind" is further along it, facing the other way.
+  // Going against a one-way: forward is back along it.
   const against = Math.cos(player.heading - anchorPose(graph, at).heading) < 0;
-  let s = against ? at.s + back : at.s - back;
+  // Along the edge's direction: forward for the player is + unless going against it.
+  const step = against ? -d : d;
+  let s = at.s + step;
   for (let guard = 0; guard < 12 && (s < 0 || s > graph.edges[edge].length); guard++) {
     const e = graph.edges[edge];
-    // Behind the start: an edge arriving there; past the end: one leaving. The straightest.
-    const options = against ? graph.out[e.to] : graph.inc[e.from];
-    const h0 = anchorPose(graph, { edge, s: against ? e.length : 0 }).heading;
+    // Past the end: an edge leaving there; before the start: one arriving. The straightest.
+    const past = s > e.length;
+    const options = past ? graph.out[e.to] : graph.inc[e.from];
+    const h0 = anchorPose(graph, { edge, s: past ? e.length : 0 }).heading;
     let best = -1;
     let bestCos = -2;
     for (const ei of options) {
       const x = graph.edges[ei];
       if (ei === e.twin || !x.main) continue;
-      const h = anchorPose(graph, { edge: ei, s: against ? 0 : x.length }).heading;
+      const h = anchorPose(graph, { edge: ei, s: past ? 0 : x.length }).heading;
       const c = Math.cos(h - h0);
       if (c > bestCos) [best, bestCos] = [ei, c];
     }
@@ -422,12 +640,11 @@ export function spawnBehind(graph: RoadGraph, player: Spot, back: number): Spot 
       s = clamp(s, 0, e.length);
       break;
     }
-    s = against ? s - e.length : s + graph.edges[best].length;
+    s = past ? s - e.length : s + graph.edges[best].length;
     edge = best;
   }
   const e = graph.edges[edge];
-  const pose = anchorPose(graph, { edge, s: clamp(s, 0, e.length) });
-  const heading = against ? pose.heading + Math.PI : pose.heading;
-  const off = e.oneway || first.oneway ? 0 : Math.min(e.w / 4, 2);
-  return { p: [pose.p[0] + Math.sin(heading) * off, pose.p[1] - Math.cos(heading) * off], heading: wrap(heading), z: pose.z };
+  const sAt = clamp(s, 0, e.length);
+  return { e, edge, s: sAt, pose: anchorPose(graph, { edge, s: sAt }), against, oneway: first.oneway };
 }
+

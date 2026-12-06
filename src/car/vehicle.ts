@@ -32,6 +32,25 @@ export function chassisCollider(rapier: Rapier, spec: CarSpec): RAPIER.ColliderD
     .setRestitution(0.1);
 }
 
+/** The cabin's collider, if the spec has one: a box with no mass of its own, so the handling is the chassis's. */
+export function cabinCollider(rapier: Rapier, spec: CarSpec): RAPIER.ColliderDesc | null {
+  const c = spec.cabin;
+  if (!c) return null;
+  const [x, y, z] = c.halfExtents;
+  return rapier.ColliderDesc.cuboid(x, y, z).setTranslation(0, c.y, c.z).setDensity(0).setFriction(0.3).setRestitution(0.1);
+}
+
+/**
+ * What the wheels stand on: anything fixed (the ground, roads, decks) and small loose things
+ * (cones, signs), never another car (traffic, parked cars, cops): wheels that found a car's
+ * roof drove the car up onto it.
+ */
+export const WHEEL_GROUND_MASS = 300;
+function wheelGround(c: RAPIER.Collider): boolean {
+  const b = c.parent();
+  return !b || b.isFixed() || b.mass() < WHEEL_GROUND_MASS;
+}
+
 /** Adds the four wheels with the spec's suspension and grip; forward is +z, up is +y. */
 export function setupWheels(controller: VehicleController, spec: CarSpec) {
   const t = spec.tuning;
@@ -83,11 +102,13 @@ export interface DriveState {
   braking: boolean;
   /**
    * Crashes so far (a counter, so the renderer notices one between frames), the last
-   * one's total speed change (m/s; a crash spreads over a few steps), and whether one is
-   * still going on.
+   * one's total speed change (m/s; a crash spreads over a few steps), how much of that
+   * was sideways (m/s in the car's frame, + left: what can roll it, kamote/takedowns.ts),
+   * and whether one is still going on.
    */
   impacts: number;
   impact: number;
+  impactSide: number;
   crashing: boolean;
 }
 
@@ -102,6 +123,7 @@ export const newDriveState = (): DriveState => ({
   braking: false,
   impacts: 0,
   impact: 0,
+  impactSide: 0,
   crashing: false,
 });
 
@@ -123,13 +145,16 @@ export function stepVehicle(vc: VehicleController, body: RAPIER.RigidBody, spec:
   if (s.lastVel) {
     const dv = Math.hypot(vel.x - s.lastVel.x, vel.z - s.lastVel.z);
     const hit = dv / dt > IMPACT_ACCEL;
-    if (hit && s.crashing) s.impact += dv;
-    else if (hit) {
+    const a = toLocal({ x: (vel.x - s.lastVel.x) / dt, y: (vel.y - s.lastVel.y) / dt, z: (vel.z - s.lastVel.z) / dt }, rot);
+    if (hit && s.crashing) {
+      s.impact += dv;
+      s.impactSide += a.x * dt;
+    } else if (hit) {
       s.impacts++;
       s.impact = dv;
+      s.impactSide = a.x * dt;
     }
     s.crashing = hit;
-    const a = toLocal({ x: (vel.x - s.lastVel.x) / dt, y: (vel.y - s.lastVel.y) / dt, z: (vel.z - s.lastVel.z) / dt }, rot);
     const k = 1 - Math.exp(-dt / ACCEL_SMOOTHING);
     s.accel = { forward: s.accel.forward + (a.z - s.accel.forward) * k, left: s.accel.left + (a.x - s.accel.left) * k };
   }
@@ -154,7 +179,7 @@ export function stepVehicle(vc: VehicleController, body: RAPIER.RigidBody, spec:
   }
   const turn = driftTurn(input.steer, s.drifting, t) + antiSpin(s.slip, body.angvel().y, t);
   if (turn) body.applyTorqueImpulse({ x: 0, y: turn * chassisInertia(spec)[1] * dt, z: 0 }, true);
-  vc.updateVehicle(dt);
+  vc.updateVehicle(dt, undefined, undefined, wheelGround);
 }
 
 /** Reset (R, the reset button, or upside down for a while): how often, and where the ground is looked for. */

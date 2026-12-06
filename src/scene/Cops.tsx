@@ -5,7 +5,7 @@
  * sleeps); each car reads its unit's role and slot every frame.
  */
 import { Suspense, useSyncExternalStore, type RefObject } from 'react';
-import type { RapierCollider } from '@react-three/rapier';
+import type { RapierCollider, RapierRigidBody } from '@react-three/rapier';
 import type { ResetPose } from '../car/vehicle';
 import type { GameSession } from '../game/session';
 import { CopCar } from './CopCar';
@@ -17,6 +17,7 @@ export function Cops({
   groundY,
   findReset,
   blockers,
+  player,
   paused,
   reduceFlashing,
 }: {
@@ -25,6 +26,8 @@ export function Cops({
   groundY: number;
   findReset?: (x: number, y: number, z: number, heading: number) => ResetPose | null;
   blockers: RefObject<RapierCollider | null>[];
+  /** The player's car's body (a PIT or a ram pushes it). */
+  player?: RefObject<RapierRigidBody | null>;
   paused: boolean;
   reduceFlashing?: boolean;
 }) {
@@ -36,7 +39,7 @@ export function Cops({
         .filter((u) => u.live)
         .map((u) => (
           <Suspense key={u.id} fallback={null}>
-            <CopCar unit={u} game={game} session={session} groundY={groundY} findReset={findReset} blockers={blockers} paused={paused} reduceFlashing={reduceFlashing} />
+            <CopCar unit={u} game={game} session={session} groundY={groundY} findReset={findReset} blockers={blockers} player={player} paused={paused} reduceFlashing={reduceFlashing} />
           </Suspense>
         ))}
     </>

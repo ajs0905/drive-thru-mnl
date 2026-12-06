@@ -48,9 +48,27 @@ export class DriveSession {
   hold = false;
   /** The car's lights are off (parked in a parking deck's hiding bay, Kamote Mode). */
   lightsOff = false;
+  /** A Kamote Mode chase is on: big hits can roll the player's car (kamote/takedowns.ts). */
+  bigHits = false;
+  /** The cop cars' chassis colliders (handles), so a cop can tell another cop from traffic when it crashes (CopCar.tsx). */
+  readonly copColliders = new Set<number>();
+  /** Cop cars disabled since the game last took them (unit ids, CopCar.tsx). */
+  private disabledIds: number[] = [];
   /** Put the car back on its wheels at the next physics step. */
   private resetAsked = false;
   private teleportAsked: MapPose | null = null;
+
+  /** A cop car is disabled (flipped over, or wrecked): for the game's next step. */
+  copDisabled(id: number) {
+    if (!this.disabledIds.includes(id)) this.disabledIds.push(id);
+  }
+
+  /** The cop cars disabled since the last call, taken. */
+  takeDisabled(): number[] {
+    const out = this.disabledIds;
+    this.disabledIds = [];
+    return out;
+  }
 
   /** Holds the car still, or lets it go. */
   setHold(hold: boolean) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addViolation, CHASE, COOLDOWN, EVADE, RADIO, fineFor, heatFill, HEAT, levelFor, newChase, payoutFor, stepChase, type ChaseEvent, type ChaseInput, type ChaseState } from './chase';
+import { addDisabled, addViolation, CHASE, COOLDOWN, EVADE, RADIO, fineFor, heatFill, HEAT, levelFor, newChase, PAYOUT, payoutFor, stepChase, type ChaseEvent, type ChaseInput, type ChaseState } from './chase';
 import { HIDE } from './hideouts';
 
 const DT = 1 / 60;
@@ -144,6 +144,16 @@ describe('fines and payouts', () => {
   it('fines by the level, and pays for time, level and violations', () => {
     expect([1, 2, 3, 4].map(fineFor)).toEqual([500, 1200, 2500, 4500]);
     const pay = payoutFor({ time: 180, level: 3, seenViolations: { 'red-light': 2, speeding: 5 } });
-    expect(pay).toEqual({ time: 180, level: 400, violations: 105, total: 685 });
+    expect(pay).toEqual({ time: 180, level: 400, violations: 105, disabled: 0, total: 685 });
+    expect(payoutFor({ time: 180, level: 3, seenViolations: {}, disabled: 2 })).toMatchObject({ disabled: 2 * PAYOUT.perDisabled, total: 180 + 400 + 2 * PAYOUT.perDisabled });
+  });
+});
+
+describe('disabled cop cars', () => {
+  it('counts them while the chase is on, not after', () => {
+    let s = newChase();
+    s = addDisabled(addDisabled(s));
+    expect(s.disabled).toBe(2);
+    expect(addDisabled({ ...s, phase: 'escaped' }).disabled).toBe(2);
   });
 });

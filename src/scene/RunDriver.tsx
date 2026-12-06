@@ -34,11 +34,13 @@ function step(game: GameSession, session: DriveSession, car: CarState, paused: b
   car.crashing = c.crashing;
   car.damage = c.damage;
   car.copHits = c.copHits;
+  car.disabled = session.takeDisabled();
   sightings(session, car);
   // A long gap (a slow frame) isn't time to count against the run.
   game.tick(car, Math.min(dt, 0.1));
   session.setHold(game.holding);
   session.lightsOff = game.hiding;
+  session.bigHits = game.chasing;
 }
 
 /** The cop cars on the road, into the car's report (the same objects each frame). */

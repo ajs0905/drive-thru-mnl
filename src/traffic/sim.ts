@@ -137,6 +137,12 @@ export const TRAFFIC = {
   evadeMin: 0.4,
   evadeAhead: 25,
   evadeFor: 1.6,
+  /**
+   * A cop with its lights on, moving: a car with it coming up behind (within `behind` m, in
+   * this lane or the next) or coming at it (within `ahead` m, `across` m to either side)
+   * pulls over to the curb and slows, as for a dodge.
+   */
+  siren: { behind: 45, ahead: 50, across: 3.6, speed: 3 },
 };
 
 export interface TrafficModel {
@@ -216,6 +222,8 @@ export interface Obstacle {
   heading: number;
   half: number;
   side?: number;
+  /** A cop car with its lights on (Kamote Mode): cars ahead of it pull over to the curb and slow (`TRAFFIC.siren`). */
+  siren?: boolean;
 }
 
 interface Movement {
@@ -515,11 +523,20 @@ export class TrafficSim {
   private threat(a: Agent, obstacles: Obstacle[]): number {
     const [c, s] = [Math.cos(a.path), Math.sin(a.path)];
     for (const o of obstacles) {
-      if (o.speed < 4) continue;
       const [dx, dy] = [o.p[0] - a.x, o.p[1] - a.y];
       const along = dx * c + dy * s;
       const across = -dx * s + dy * c;
       const facing = Math.cos(o.heading - a.path);
+      if (o.siren) {
+        // A cop with its lights on: pull over to the curb (as if it'll pass on the left).
+        const S = TRAFFIC.siren;
+        if (o.speed < S.speed || Math.abs(across) > S.across) continue;
+        const behind = facing > 0.5 && along < -a.len / 2 && along > -S.behind;
+        const coming = facing < -0.5 && along > a.len / 2 && along < S.ahead;
+        if (behind || coming) return 1;
+        continue;
+      }
+      if (o.speed < 4) continue;
       const headOn = facing < -0.7 && along > a.len / 2 && Math.abs(across) < a.width / 2 + (o.side ?? 1.2) + 0.6 && along / (o.speed + a.v) < TRAFFIC.evadeTime;
       const behind = facing > 0.7 && along < -a.len / 2 && along > -TRAFFIC.evadeBehind && Math.abs(across) < 2 && o.speed * facing - a.v > TRAFFIC.evadeClosing;
       if (!headOn && !behind) continue;

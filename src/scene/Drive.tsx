@@ -16,7 +16,8 @@
  * that have it, fast driving blurs the screen's edges (SpeedBlur.tsx).
  *
  * Kamote Mode: the cops on the road (Cops.tsx), idle ones near the player and every one
- * in a chase; the parking decks (geometry/parkingDecks.ts) in the collision meshes, their
+ * in a chase, with the player's car to push (PITs and rams); the chase's roadblocks' cones
+ * and drums (ChaseRoadblocks.tsx); the parking decks (geometry/parkingDecks.ts) in the collision meshes, their
  * columns and gate posts in a third one (`posts`: the cops' feelers feel them, the camera
  * doesn't), their light posts, signs and gate arms knockable like the street furniture
  * (deckProps.ts), and the cars in their stalls pooled like the street's. For testing its
@@ -49,6 +50,7 @@ import type { ParkedPoses } from './parkedPoses';
 import type { DebrisStore } from './breakaway';
 import { PropPhysics } from './PropPhysics';
 import { ROADBLOCK_POOL, ROADBLOCK_Y, type LooseProp } from './roadblockBodies';
+import { ChaseRoadblocks } from './ChaseRoadblocks';
 import { RunDriver } from './RunDriver';
 import { SignalLights } from './SignalLights';
 import { Traffic } from './Traffic';
@@ -187,10 +189,11 @@ export default function Drive({
       )}
       {game && session && <RunDriver game={game} session={session} paused={paused} />}
       {session && damageStores.length > 0 && <DamageCount stores={damageStores} session={session} />}
-      {game && session && <Cops game={game} session={session} groundY={GROUND_Y} findReset={findReset} blockers={sightBlockers} paused={paused} reduceFlashing={reduceFlashing} />}
+      {game && session && <Cops game={game} session={session} groundY={GROUND_Y} findReset={findReset} blockers={sightBlockers} player={carBody} paused={paused} reduceFlashing={reduceFlashing} />}
+      {game && <ChaseRoadblocks game={game} spawn={spawnAt} />}
       {game && <RunMarkers game={game} />}
       {game && map.dressing && <SignalLights game={game} pieces={map.dressing} near={signalsNear} paused={paused} knock={props?.knock} knockPoses={props?.knockPoses} />}
-      {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} />}
+      {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} session={session} />}
       {speedBlur && <SpeedBlur speed={speed} />}
     </Physics>
   );

@@ -75,7 +75,8 @@ src/
   kamote/     Kamote Mode: traffic violations (red lights,       pure TS, no three.js, no React
               counterflow, speeding, stop signs, damage), the
               chase (seen, BUSTED bar), how cops drive,
-              hiding in the parking decks' bays
+              hiding in the parking decks' bays, tactics
+              by level, roadblocks, takedowns
   routing/    road graph, closures, A* and ALT routes, tracking  pure TS, no three.js, no React
   sim/        headless drive (the game's physics without a       pure TS, no three.js, no React
               screen), replays, autopilot                          (Rapier passed in)

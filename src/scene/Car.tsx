@@ -9,7 +9,9 @@
  * the wheels, body lean, camera, shadow and lights are placed from it. Moving the map
  * controls' target along with the car keeps the sun's shadow area and the prop distance
  * limits centered on it. Each frame the car also writes where it is to the drive session
- * (for the HUD), and each physics step reads the touch buttons from it.
+ * (for the HUD), and each physics step reads the touch buttons from it. In a Kamote Mode
+ * chase (the session's `bigHits`), a hard crash adds a roll push that can flip the car;
+ * flipped, it's put back on its wheels after a moment, as always.
  *
  * A cop car (`?drive=`, for testing) also flashes its light bar (car/sirens.ts), or keeps
  * it glowing steady with Reduce flashing, which also skips the blink after a reset.
@@ -26,10 +28,12 @@ import { inputFromKeys, KEY_BINDINGS, NO_KEYS, type DriveInput } from '../car/co
 import { headingOfDirection, yawForHeading } from '../car/spawn';
 import { sirenGlow } from '../car/sirens';
 import { restLift, wheelHardPoint, type CarSpec } from '../car/spec';
-import { chassisCollider, newDriveState, poseLost, resetOnGround, RESET, setupWheels, stepVehicle, type DriveState, type ResetPose, type VehicleController } from '../car/vehicle';
+import { cabinCollider, chassisCollider, newDriveState, poseLost, resetOnGround, RESET, setupWheels, stepVehicle, type DriveState, type ResetPose, type VehicleController } from '../car/vehicle';
+import { crashRollStep, newCrashRoll } from '../kamote/takedowns';
 import { setCarIndoor } from './carShine';
 import { blinkAfterReset, blobShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
 import { mergeKeys, type DriveSession } from './driveSession';
+import { rollPush } from './takedownBodies';
 
 /** Seconds upside down (or fallen off the world) before the car puts itself back on its wheels. */
 const STUCK_RESET = 2;
@@ -90,7 +94,7 @@ export function Car({
   const own = useRef<RapierRigidBody>(null);
   const body = bodyRef ?? own;
   const { world, rapier } = useRapier();
-  const sim = useRef({ vc: null as VehicleController | null, drive: newDriveState(), keys: { ...NO_KEYS }, held: { ...NO_KEYS }, reset: false, stuck: 0, time: 0, lastReset: -Infinity, good: { x: spawn.position[0], y: spawn.position[1], z: spawn.position[2], heading: 0 } });
+  const sim = useRef({ vc: null as VehicleController | null, drive: newDriveState(), keys: { ...NO_KEYS }, held: { ...NO_KEYS }, reset: false, stuck: 0, time: 0, lastReset: -Infinity, roll: newCrashRoll(), good: { x: spawn.position[0], y: spawn.position[1], z: spawn.position[2], heading: 0 } });
   const view = useRef({
     dir: [0, 1] as [number, number],
     placed: false,
@@ -115,6 +119,8 @@ export function Car({
     if (!b) return;
     const s = sim.current;
     const collider = world.createCollider(chassisCollider(rapier, spec), b);
+    const cabinDesc = cabinCollider(rapier, spec);
+    const cabin = cabinDesc ? world.createCollider(cabinDesc, b) : null;
     const vc = world.createVehicleController(b);
     setupWheels(vc, spec);
     s.vc = vc;
@@ -122,6 +128,7 @@ export function Car({
       s.vc = null;
       world.removeVehicleController(vc);
       world.removeCollider(collider, false);
+      if (cabin) world.removeCollider(cabin, false);
     };
   }, [world, rapier, spec, body]);
 
@@ -202,6 +209,9 @@ export function Car({
     }
     const keys = session ? mergeKeys(s.keys, session.touch, s.held) : s.keys;
     stepVehicle(s.vc, b, spec, s.drive, session?.hold ? HOLD : inputFromKeys(keys), dt);
+    // In a Kamote Mode chase, a hard crash can roll the car (kamote/takedowns.ts).
+    const roll = crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing);
+    if (session?.bigHits) rollPush(b, roll);
   });
 
   useFrame((state, frameDt) => {

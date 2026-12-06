@@ -1309,6 +1309,11 @@ kbd.wide {
   width: 12px;
   height: 12px;
 }
+/* UNIT DISABLED: the AMBUSH AHEAD banner's place and shape, in amber. */
+.ambush.unit-down {
+  border-color: #ffb020;
+  color: #ffd27a;
+}
 /* COPS ALERTED after a run with violations: an orange sign with the LAY LOW bar and the time left, and a hint for its first seconds. */
 .lay-low {
   position: absolute;
