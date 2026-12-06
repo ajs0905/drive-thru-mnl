@@ -292,6 +292,38 @@ export function drawSearchRing(ctx: CanvasRenderingContext2D, center: Point, rad
   ctx.restore();
 }
 
+/** The hiding spots (Kamote Mode's parking decks, kamote/hideouts.ts) on a map during a chase or while alerted: a green P where a building's bays are lit. */
+export const HIDEOUT_COLOR = '#22b866';
+
+/** A parking deck with lit hiding bays: a green rounded square with a white P, `size` px across; nothing if it's off the canvas. */
+export function drawHideout(ctx: CanvasRenderingContext2D, p: Point, view: MapViewport, size: number) {
+  const { width: w, height: h } = ctx.canvas;
+  const [x, y] = toCanvas(p, view, w, h);
+  const r = size / 2;
+  if (x < -r || y < -r || x > w + r || y > h + r) return;
+  ctx.save();
+  ctx.fillStyle = HIDEOUT_COLOR;
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = Math.max(1.5, size * 0.1);
+  ctx.beginPath();
+  ctx.roundRect(x - r, y - r, size, size, size * 0.22);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = `800 ${Math.round(size * 0.68)}px 'Overpass Variable', 'Helvetica Neue', Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('P', x, y + size * 0.05);
+  ctx.restore();
+}
+
+/** The lit hiding spots, for the maps: the middle of each parking deck whose bays are lit, while a chase is on or the cops are alerted; none otherwise. */
+export function hideoutSpots(game: { chasing: boolean; layLow: unknown; hideouts: { decks: { frame: { o: Point } }[]; lit: (i: number) => boolean } | null }): Point[] {
+  const h = game.hideouts;
+  if (!h || (!game.chasing && game.layLow === null)) return [];
+  return h.decks.flatMap((d, i) => (h.lit(i) ? [d.frame.o] : []));
+}
+
 /**
  * A chasing cop on a map: an arrow like the player's, drawn in a `size` px box like the
  * player's icon (CarArrow, 24 units across) so they're the same size, pointing the cop's

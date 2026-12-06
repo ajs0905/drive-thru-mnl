@@ -6,10 +6,10 @@ import { ROAD_Y } from './cityGeometry';
 /** Parked cars stand on minor-road asphalt (the physics ground's top is there too). */
 export const PARKED_Y = ROAD_Y.minor;
 
-/** A car's pose on its spot, three.js space, model origin on the ground; optionally scaled. */
+/** A car's pose on its spot, three.js space, model origin on the ground (or the deck it's parked on); optionally scaled. */
 export function homePose(car: ParkedCar, out = new Matrix4(), scale = new Vector3(1, 1, 1)): Matrix4 {
   const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yawForHeading(car.rot));
-  return out.compose(new Vector3(car.p[0], PARKED_Y, -car.p[1]), q, scale);
+  return out.compose(new Vector3(car.p[0], car.y ?? PARKED_Y, -car.p[1]), q, scale);
 }
 
 /**

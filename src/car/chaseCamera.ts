@@ -13,6 +13,10 @@
  * (the camera jumped about 2 m in and zoomed in a 79 km/h crash). So the camera follows
  * a smoothed speed, reads at most hard braking's worth of deceleration, and shows a
  * crash with a short shake instead. Three.js space throughout (y up).
+ *
+ * Under a low ceiling (a parking deck's slab above the car or the camera: the drive looks
+ * with a ray up), it comes in close and low (`LOW_CEILING`, `lowCeilingView`), easing in
+ * and out, and stays under the ceiling.
  */
 export type Vec3 = [number, number, number];
 
@@ -69,6 +73,31 @@ export const CHASE = {
   /** The camera's view line starts this high above the car's base (about its roof). */
   focusHeight: 1.3,
 };
+
+/**
+ * Under a low ceiling: a ceiling counts when a ray up from `from` m above the car (or
+ * above where the camera would be) meets one within `probe` m. The camera then comes in to
+ * `distance` m behind and `height` m up (looking at `lookHeight` m), never closer than
+ * `margin` m under the ceiling, easing in and out at `rate` per second.
+ */
+export const LOW_CEILING = { from: 1.2, probe: 2.6, margin: 0.4, distance: 4.4, height: 1.45, lookHeight: 1, rate: 5 };
+
+/**
+ * The chase view `view` under a low ceiling (three.js y of its underside), `t` of the way
+ * (0: the usual view, 1: all the way in). The car faces ground direction (fx, fz).
+ */
+export function lowCeilingView(view: ChaseView, car: Vec3, fx: number, fz: number, ceiling: number, t: number): ChaseView {
+  const L = LOW_CEILING;
+  const k = Math.max(0, Math.min(1, t));
+  if (k === 0) return view;
+  const len = Math.hypot(fx, fz) || 1;
+  const [dx, dz] = [fx / len, fz / len];
+  const mix = (a: Vec3, b: Vec3): Vec3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  const position = mix(view.position, [car[0] - dx * L.distance, car[1] + L.height, car[2] - dz * L.distance]);
+  const lookAt = mix(view.lookAt, [car[0] + dx * CHASE.lookAhead, car[1] + L.lookHeight, car[2] + dz * CHASE.lookAhead]);
+  position[1] -= Math.max(0, position[1] - (ceiling - L.margin)) * k;
+  return { position, lookAt };
+}
 
 /**
  * How far along the line from the car to the camera the camera goes this frame: all the

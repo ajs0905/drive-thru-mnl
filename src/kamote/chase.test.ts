@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addViolation, CHASE, COOLDOWN, EVADE, RADIO, fineFor, heatFill, HEAT, levelFor, newChase, payoutFor, stepChase, type ChaseEvent, type ChaseInput, type ChaseState } from './chase';
+import { HIDE } from './hideouts';
 
 const DT = 1 / 60;
 
@@ -94,6 +95,14 @@ describe('getting away', () => {
     expect(outside.state.phase).toBe('escaped');
     expect(outside.events).toEqual(['lost', 'cooling', 'escaped']);
     expect(stepChase(outside.state, pinned, 10).state).toBe(outside.state);
+  });
+
+  it('fills the COOLDOWN faster parked in a hiding bay, and EVADE no faster', () => {
+    const lost = run(start(), away(50), EVADE.time[0] + 0.1).state;
+    const hiding = { ...away(50), speed: 0, hiding: true };
+    const plain = run(lost, { ...away(50), speed: 0 }, 3).state.cooldown - lost.cooldown;
+    expect(run(lost, hiding, 3).state.cooldown - lost.cooldown).toBeCloseTo(plain * HIDE.cooldown, 2);
+    expect(run(start(), hiding, 2).state.evade).toBeCloseTo(run(start(), away(50), 2).state.evade, 5);
   });
 
   it('fills EVADE slower with a cop near, and takes longer at higher alert levels', () => {

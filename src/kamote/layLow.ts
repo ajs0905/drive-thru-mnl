@@ -1,11 +1,14 @@
 /**
  * COPS ALERTED after a cargo run with violations (the cops stay off during runs): the
  * LAY LOW bar. Pure. It starts at `base` s plus `perViolation` s for each violation of
- * the run (at most `most`), and drains as the player drives on. A violation no cop sees
+ * the run (at most `most`), and drains as the player drives on (`HIDE.layLow` times as
+ * fast parked in a parking deck's hiding bay, kamote/hideouts.ts). A violation no cop sees
  * adds `unseen` s back; one a cop sees starts a chase (the game session's call). While
  * it's up, violations go by the real rules (the posted limits: kamote/violations.ts),
  * and runs and teleports wait.
  */
+
+import { HIDE } from './hideouts';
 
 export const LAY_LOW = { base: 20, perViolation: 10, most: 90, unseen: 10 };
 
@@ -30,8 +33,8 @@ export function unseenViolation(l: LayLow): LayLow {
   return { ...l, left, total: Math.max(l.total, left) };
 }
 
-/** One step: the bar drains; null once it's empty (the cops stand down). */
-export function stepLayLow(l: LayLow, dt: number): LayLow | null {
-  const left = l.left - dt;
+/** One step: the bar drains (faster `hiding` in a bay); null once it's empty (the cops stand down). */
+export function stepLayLow(l: LayLow, dt: number, hiding = false): LayLow | null {
+  const left = l.left - dt * (hiding ? HIDE.layLow : 1);
   return left > 0 ? { ...l, left } : null;
 }

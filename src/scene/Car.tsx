@@ -20,7 +20,8 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { kick, STILL, stepBody } from '../car/bodyMotion';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, shakeOffset, speedFov, turnToward, type Vec3 } from '../car/chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, LOW_CEILING, lowCeilingView, shakeOffset, speedFov, turnToward, type Vec3 } from '../car/chaseCamera';
+import { DECK } from '../geometry/parkingDecks';
 import { inputFromKeys, KEY_BINDINGS, NO_KEYS, type DriveInput } from '../car/controls';
 import { headingOfDirection, yawForHeading } from '../car/spawn';
 import { sirenGlow } from '../car/sirens';
@@ -43,6 +44,7 @@ export function Car({
   spawn,
   onSpeed,
   cameraBlockers,
+  ceilings,
   session,
   paused = false,
   findReset,
@@ -55,6 +57,8 @@ export function Car({
   onSpeed?: (speed: number) => void;
   /** The collider the chase camera keeps in front of (buildings and walls); anything if not given. */
   cameraBlockers?: RefObject<RapierCollider | null>;
+  /** Decks and slabs overhead (the structures): under one close above, the camera comes in low; and keeps in front of them while it is. */
+  ceilings?: RefObject<RapierCollider | null>;
   /** Shared with the HUD and the touch controls. */
   session?: DriveSession;
   /** The physics is stopped (loading, pause menu, big map): the camera holds still too. */
@@ -91,6 +95,8 @@ export function Car({
     placed: false,
     pull: 0,
     clip: Infinity,
+    low: 0,
+    ceiling: Infinity,
     speed: 0,
     shake: 0,
     impacts: 0,
@@ -239,15 +245,34 @@ export function Car({
     v.impacts = drive.impacts;
     v.shake *= 1 - damp(CHASE.shakeDecay, dt);
     v.placed = true;
-    const cam = chaseView([v.pos.x, v.pos.y, v.pos.z], v.dir[0], v.dir[1], v.speed, v.pull);
+    let cam = chaseView([v.pos.x, v.pos.y, v.pos.z], v.dir[0], v.dir[1], v.speed, v.pull);
+    // Under a low ceiling (a parking deck's slab over the car or over where the camera would
+    // be): in close and low, under it.
+    const overhead = ceilings?.current;
+    const own = body.current ?? undefined;
+    let ceiling = Infinity;
+    if (overhead) {
+      for (const [x, z] of [
+        [v.pos.x, v.pos.z],
+        [cam.position[0], cam.position[2]],
+      ]) {
+        const up = world.castRay(new rapier.Ray({ x, y: v.pos.y + LOW_CEILING.from, z }, { x: 0, y: 1, z: 0 }), LOW_CEILING.probe, true, undefined, undefined, undefined, own, (c) => c.handle === overhead.handle);
+        if (up) ceiling = Math.min(ceiling, v.pos.y + LOW_CEILING.from + up.timeOfImpact - DECK.slab);
+      }
+    }
+    if (ceiling < Infinity) v.ceiling = ceiling;
+    v.low += ((ceiling < Infinity ? 1 : 0) - v.low) * (first ? 1 : damp(LOW_CEILING.rate, dt));
+    if (v.low > 0.001) cam = lowCeilingView(cam, [v.pos.x, v.pos.y, v.pos.z], v.dir[0], v.dir[1], v.ceiling, v.low);
     // Keep buildings and walls from coming between the car and the camera (thin posts and
     // overhead decks don't count: the camera passing a tree trunk looks fine, snapping in front of it didn't).
+    // Under a low ceiling, the decks and ramps count too.
     const from = { x: v.pos.x, y: v.pos.y + CHASE.focusHeight, z: v.pos.z };
     const to = { x: cam.position[0] - from.x, y: cam.position[1] - from.y, z: cam.position[2] - from.z };
     const full = Math.hypot(to.x, to.y, to.z);
     const dir = { x: to.x / full, y: to.y / full, z: to.z / full };
     const blockers = cameraBlockers?.current;
-    const hit = world.castRay(new rapier.Ray(from, dir), full, true, undefined, undefined, undefined, body.current ?? undefined, blockers ? (c) => c.handle === blockers.handle : undefined);
+    const decks = v.low > 0.5 ? overhead : undefined;
+    const hit = world.castRay(new rapier.Ray(from, dir), full, true, undefined, undefined, undefined, own, blockers ? (c) => c.handle === blockers.handle || c.handle === decks?.handle : undefined);
     v.clip = clipDistance(Math.min(v.clip, full), hit ? hit.timeOfImpact : null, full, dt);
     const camera = state.camera as PerspectiveCamera;
     const [sx, sy] = shakeOffset(v.shake, state.clock.elapsedTime);
@@ -278,12 +303,14 @@ export function Car({
     // And its shadow from the sun, beside it (not in the sun's shadow map, which lags behind a moving car).
     placeSunShadow(sunShadow, v.pos.x, n > 0 ? y / n : null, v.pos.z, Math.atan2(v.fwd.x, v.fwd.z), spec.halfExtents[0] * 2, spec.halfExtents[2] * 2);
     // Backing up: reverse lights on, and no brake lights (the brake key is also reverse).
-    const reversing = speed < -0.3;
-    const braking = drive.braking && !reversing;
+    // Hiding in a parking deck's bay: lights off.
+    const dark = session?.lightsOff ?? false;
+    const reversing = speed < -0.3 && !dark;
+    const braking = drive.braking && !reversing && !dark;
     setBrakeLights(model, braking);
     setReverseLights(model, reversing);
     v.toCamera.copy(camera.position).sub(v.pos).normalize();
-    const facing = v.fwd.dot(v.toCamera);
+    const facing = dark ? 0 : v.fwd.dot(v.toCamera);
     updateHalos(model, braking, -facing, facing, reversing);
     if (session) writeCar(session, v.pos, v.fwd, speed, drive);
     onSpeed?.(speed);

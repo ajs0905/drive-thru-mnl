@@ -14,7 +14,7 @@ import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
 import { CarArrow } from './icons';
 import { COOLDOWN } from '../kamote/chase';
-import { copArrowColors, drawCopArrow, drawRoute, drawSearchRing, drawStop, MAP_ARROW, MAP_COLORS, QUIET_COP, ROUTE_COLORS, type MapViewport } from './mapCanvas';
+import { copArrowColors, drawCopArrow, drawHideout, drawRoute, drawSearchRing, drawStop, hideoutSpots, MAP_ARROW, MAP_COLORS, QUIET_COP, ROUTE_COLORS, type MapViewport } from './mapCanvas';
 import { MapTiles } from './mapTiles';
 import { RunHud } from './RunHud';
 import { StreetSign } from './streetSign';
@@ -119,8 +119,8 @@ export function Hud({
 
 /**
  * One minimap frame: the map turned so the car points up, the GPS route and its stop, and
- * Kamote Mode's cops: the search ring where they lost the player, chasing cops flashing,
- * the ones with their lights off in gray (only while alerted or in a chase: in free roam
+ * Kamote Mode's cops: the search ring where they lost the player, the hiding spots (parking
+ * decks with lit bays), chasing cops flashing, the ones with their lights off in gray (only while alerted or in a chase: in free roam
  * the cops waiting about aren't given away). False if some tiles weren't drawn yet.
  */
 function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x: number; y: number; heading: number }, game: GameSession, cops: DriveSession['cops'], time: number, reduceFlashing: boolean, debug: boolean): boolean {
@@ -140,6 +140,7 @@ function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x
   } else if (game.run?.phase === 'intro' || game.run?.phase === 'countdown') drawStop(ctx, game.run.pickup, view, 6 * dpr, ROUTE_COLORS.pickup, 10 * dpr);
   const chase = game.chasing ? game.chase : null;
   if (chase?.cooling && chase.lastSeen) drawSearchRing(ctx, chase.lastSeen.p, COOLDOWN.ring, view, 2 * dpr);
+  for (const p of hideoutSpots(game)) drawHideout(ctx, p, view, 14 * dpr);
   // With ?debug, each cop's route and what it's doing (kamote/pursuit.ts), to tell what went wrong when one does something odd.
   if (debug && cops.size) {
     ctx.save();

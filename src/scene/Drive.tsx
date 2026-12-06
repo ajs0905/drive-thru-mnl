@@ -16,8 +16,12 @@
  * that have it, fast driving blurs the screen's edges (SpeedBlur.tsx).
  *
  * Kamote Mode: the cops on the road (Cops.tsx), idle ones near the player and every one
- * in a chase. For testing its cars, `car` swaps the player's car (`?drive=` a cop) and
- * `lineup` parks the five cops behind the start (`?cops`, CopLineup.tsx).
+ * in a chase; the parking decks (geometry/parkingDecks.ts) in the collision meshes, their
+ * columns and posts in a third one (`posts`: the cops' feelers feel them, the camera
+ * doesn't), their light posts knockable like the street furniture (deckPosts.ts) and the
+ * cars in their stalls pooled like the street's. For testing its cars, `car` swaps the
+ * player's car (`?drive=` a cop) and `lineup` parks the five cops behind the start
+ * (`?cops`, CopLineup.tsx).
  */
 import { useThree } from '@react-three/fiber';
 import { CuboidCollider, Physics, RigidBody, TrimeshCollider, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
@@ -30,7 +34,10 @@ import type { ResetPose } from '../car/vehicle';
 import { copById } from '../car/cops';
 import { restLift, SEDAN } from '../car/spec';
 import { buildCollision } from '../geometry/collision';
-import type { Dressing, MapData } from '../map/types';
+import { decksOf } from '../geometry/parkingDecks';
+import type { Dressing, MapData, ParkedCar } from '../map/types';
+import { POST_POOL, type PostItem } from './deckPosts';
+import type { PoolOptions } from './parkedPool';
 import { Car } from './Car';
 import { Cops } from './Cops';
 import { CopLineup } from './CopLineup';
@@ -49,6 +56,12 @@ import { RunMarkers } from './RunMarkers';
 import { SpeedBlur } from './SpeedBlur';
 import type { GameSession } from '../game/session';
 
+/**
+ * The cars in the parking decks' stalls are bodies only this close (m): a deck has cars on
+ * every floor, and a pool reaching as far as the street's would make hundreds at once.
+ */
+const STALL_POOL: PoolOptions<ParkedCar> = { radius: 28, margin: 8 };
+
 /** Top of the physics ground: about where roads are drawn (0.16 to 0.24 m), so tires sit on them. */
 const GROUND_Y = 0.2;
 const GROUND_HALF = 6000;
@@ -56,6 +69,8 @@ const GROUND_HALF = 6000;
 export default function Drive({
   map,
   parked,
+  stalls,
+  posts,
   speedBlur = false,
   roadblocks,
   start,
@@ -72,6 +87,10 @@ export default function Drive({
 }: {
   map: MapData;
   parked?: ParkedPoses;
+  /** The cars parked in the parking decks' stalls, and where moved ones are (shared with the renderer). */
+  stalls?: { cars: ParkedCar[]; poses: ParkedPoses };
+  /** The parking decks' light posts, and where moved ones are (shared with the renderer). */
+  posts?: { items: PostItem[]; poses: ParkedPoses };
   speedBlur?: boolean;
   /** The roadblocks' loose pieces and where moved ones are (shared with the renderer). */
   roadblocks?: { loose: LooseProp[]; poses: ParkedPoses };
@@ -112,7 +131,7 @@ export default function Drive({
     return { position: [s.p[0], GROUND_Y + restLift(spec), -s.p[1]] as [number, number, number], yaw: yawForHeading(s.heading) };
   }, [map, get, start, spec]);
 
-  const solid = useMemo(() => buildCollision(map, { surfaceY: ROAD_Y }), [map]);
+  const solid = useMemo(() => buildCollision(map, { surfaceY: ROAD_Y, decks: decksOf(map) }), [map]);
   // The reset key's open-road search (car/resetSpot.ts). Building it takes about 100 ms
   // on a desktop, so it's done a moment after the drive starts rather than while loading
   // (or right away, if the reset key comes first).
@@ -133,10 +152,12 @@ export default function Drive({
   );
   const spawnAt = useMemo((): [number, number] => [spawn.position[0], -spawn.position[2]], [spawn]);
   // The pieces the car can knock over or break, for Kamote Mode's property damage.
-  const damageStores = useMemo(() => [props?.knockPoses, props?.breakPoses, roadblocks?.poses].filter((p): p is ParkedPoses => p !== undefined), [props, roadblocks]);
+  const damageStores = useMemo(() => [props?.knockPoses, props?.breakPoses, roadblocks?.poses, posts?.poses].filter((p): p is ParkedPoses => p !== undefined), [props, roadblocks, posts]);
   const walls = useRef<RapierCollider>(null);
   const structures = useRef<RapierCollider>(null);
-  const sightBlockers = useMemo(() => [walls, structures], []);
+  const columns = useRef<RapierCollider>(null);
+  // What blocks a cop's view; the cops' feelers feel the first and the last (kamote, CopCar.tsx).
+  const sightBlockers = useMemo(() => [walls, structures, columns], []);
   const carBody = useRef<RapierRigidBody>(null);
 
   return (
@@ -148,8 +169,10 @@ export default function Drive({
         {solid.walls.indices.length > 0 && <TrimeshCollider ref={walls} args={[solid.walls.vertices, solid.walls.indices]} friction={0.2} restitution={0.1} />}
         {/* Decks need road grip; their sides are thin enough that it barely matters. */}
         {solid.structures.indices.length > 0 && <TrimeshCollider ref={structures} args={[solid.structures.vertices, solid.structures.indices]} friction={1} restitution={0.1} />}
+        {/* The parking decks' columns and posts. */}
+        {solid.posts.indices.length > 0 && <TrimeshCollider ref={columns} args={[solid.posts.vertices, solid.posts.indices]} friction={0.5} restitution={0.1} />}
       </RigidBody>
-      <Car spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} />
+      <Car spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ceilings={structures} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} />
       {lineup && (
         <Suspense fallback={null}>
           <CopLineup spawn={spawn} groundY={GROUND_Y} findReset={findReset} reduceFlashing={reduceFlashing} />
@@ -157,6 +180,8 @@ export default function Drive({
       )}
       {props && <PropPhysics knock={props.knock} broke={props.broke} knockPoses={props.knockPoses} breakPoses={props.breakPoses} debris={props.debris} spawn={spawnAt} car={carBody} />}
       {parked && map.parked && <ParkedPhysics cars={map.parked} poses={parked} spawn={spawnAt} />}
+      {stalls && <ParkedPhysics cars={stalls.cars} poses={stalls.poses} spawn={spawnAt} options={STALL_POOL} />}
+      {posts && posts.items.length > 0 && <ParkedPhysics cars={posts.items} poses={posts.poses} spawn={spawnAt} options={POST_POOL} />}
       {roadblocks && roadblocks.loose.length > 0 && (
         <ParkedPhysics cars={roadblocks.loose} poses={roadblocks.poses} spawn={spawnAt} options={ROADBLOCK_POOL} groundY={ROADBLOCK_Y} />
       )}

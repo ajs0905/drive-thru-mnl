@@ -46,6 +46,8 @@ export class DriveSession {
   readonly touch: DriveKeys = { ...NO_KEYS };
   /** The car is held still (a run's countdown): input is ignored, the handbrake is on. */
   hold = false;
+  /** The car's lights are off (parked in a parking deck's hiding bay, Kamote Mode). */
+  lightsOff = false;
   /** Put the car back on its wheels at the next physics step. */
   private resetAsked = false;
   private teleportAsked: MapPose | null = null;

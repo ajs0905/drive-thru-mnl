@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, shakeOffset, speedFov, turnToward } from './chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, LOW_CEILING, lowCeilingView, shakeOffset, speedFov, turnToward } from './chaseCamera';
 
 describe('chaseView', () => {
   it('sits behind and above the car, looking ahead of it', () => {
@@ -126,5 +126,30 @@ describe('compressedLift', () => {
     // Pressed all the way in, it ends up well above the roof (the view line starts at roof height, the car is about 1.7 m tall).
     const lowest = CHASE.focusHeight + compressedLift(CHASE.minDistance) - 0.5;
     expect(lowest).toBeGreaterThan(2.1);
+  });
+});
+
+describe('lowCeilingView', () => {
+  const car: [number, number, number] = [0, 3.4, 0];
+  const view = chaseView(car, 0, 1, 20);
+
+  it('leaves the view as it is with no ceiling', () => {
+    expect(lowCeilingView(view, car, 0, 1, 6.25, 0)).toBe(view);
+  });
+
+  it('comes in close and keeps under the ceiling, all the way in', () => {
+    const ceiling = 6.25;
+    const low = lowCeilingView(view, car, 0, 1, ceiling, 1);
+    expect(low.position[1]).toBeLessThanOrEqual(ceiling - LOW_CEILING.margin + 1e-9);
+    expect(Math.hypot(low.position[0] - car[0], low.position[2] - car[2])).toBeCloseTo(LOW_CEILING.distance);
+    expect(Math.hypot(view.position[0] - car[0], view.position[2] - car[2])).toBeGreaterThan(LOW_CEILING.distance);
+    expect(low.lookAt[1]).toBeCloseTo(car[1] + LOW_CEILING.lookHeight);
+  });
+
+  it('eases between the two', () => {
+    const half = lowCeilingView(view, car, 0, 1, 6.25, 0.5);
+    const full = lowCeilingView(view, car, 0, 1, 6.25, 1);
+    expect(half.position[2]).toBeLessThan(full.position[2]);
+    expect(half.position[2]).toBeGreaterThan(view.position[2]);
   });
 });

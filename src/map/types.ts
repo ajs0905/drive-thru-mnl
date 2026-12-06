@@ -210,6 +210,8 @@ export interface ParkedCar {
   /** Model and paint: indices into PARKED_MODELS and PARKED_PAINTS (src/car/parked.ts). */
   v: number;
   c: number;
+  /** Height it stands at (three.js y), when not the street's: a stall on a parking deck's floor (added at run time, not in the map file). */
+  y?: number;
 }
 
 export interface MapStats {

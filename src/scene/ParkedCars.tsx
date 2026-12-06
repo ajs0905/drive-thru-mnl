@@ -155,7 +155,7 @@ function blobPose(car: ParkedCar, moved: { x: number; z: number } | undefined, o
   }
   euler.setFromQuaternion(q, 'YXZ');
   flat.setFromAxisAngle(v3.set(0, 1, 0), euler.y);
-  out.compose(v3.set(moved.x, PARKED_Y + BLOB.lift, moved.z), flat, size);
+  out.compose(v3.set(moved.x, (car.y ?? PARKED_Y) + BLOB.lift, moved.z), flat, size);
 }
 
 /** Puts the cars around `focus` (map space) into the near and far instanced meshes. */

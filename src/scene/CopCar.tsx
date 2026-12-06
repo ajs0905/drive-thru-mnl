@@ -192,7 +192,7 @@ export function CopCar({
       const toward = (to: { p: [number, number]; heading: number; speed: number }, z: number) => {
         if (wantsRoute(s.driver, dt)) setRoute(s.driver, game.copRoute({ p: cop.p, heading, z: Math.max(0, t.y - 0.6) }, { p: to.p, heading: to.heading, z }));
       };
-      feelAhead(w, rapier, b, blockers[0], spec.halfExtents[2], heading, cop.speed, s.feel);
+      feelAhead(w, rapier, b, blockers[0], blockers[2], spec.halfExtents[2], heading, cop.speed, s.feel);
       if (unit.role === 'leave') {
         const goal = unit.goal ?? unit.spot;
         toward({ ...goal, speed: 0 }, goal.z);
@@ -312,12 +312,13 @@ function report(session: DriveSession, id: number, at: Vector3, heading: number,
   else session.cops.set(id, now);
 }
 
-/** The feelers: three rays from the cop's nose, ahead and off to each side, against buildings and walls (`walls`) and anything not fixed in place. */
+/** The feelers: three rays from the cop's nose, ahead and off to each side, against buildings and walls (`walls`), the parking decks' columns (`columns`) and anything not fixed in place. */
 function feelAhead(
   world: ReturnType<typeof useRapier>['world'],
   rapier: ReturnType<typeof useRapier>['rapier'],
   own: RapierRigidBody,
   walls: RefObject<RapierCollider | null>,
+  columns: RefObject<RapierCollider | null> | undefined,
   halfLength: number,
   heading: number,
   speed: number,
@@ -326,7 +327,8 @@ function feelAhead(
   const t = own.translation();
   const reach = feelerReach(speed);
   const wall = walls.current?.handle;
-  const solid = (c: { handle: number; parent: () => { isFixed: () => boolean } | null }) => c.handle === wall || !(c.parent()?.isFixed() ?? true);
+  const column = columns?.current?.handle;
+  const solid = (c: { handle: number; parent: () => { isFixed: () => boolean } | null }) => c.handle === wall || c.handle === column || !(c.parent()?.isFixed() ?? true);
   // The nose (map heading to three.js: x = cos, z = -sin), at bumper height.
   const from = { x: t.x + Math.cos(heading) * halfLength, y: t.y + 0.7, z: t.z - Math.sin(heading) * halfLength };
   const cast = (turn: number) => {

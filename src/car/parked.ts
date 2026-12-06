@@ -9,6 +9,7 @@
  * up without anything visibly teleporting.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
+import type { ParkedCar } from '../map/types';
 import { yawForHeading } from './spawn';
 
 export interface ParkedModel {
@@ -143,4 +144,15 @@ export function createParkedBody(
   );
   body.sleep();
   return body;
+}
+
+/**
+ * Cars parked in a parking deck's stalls (Kamote Mode, geometry/parkingDecks.ts): model and
+ * paint picked by weight from each stall's number (`pick`, 0..1), standing on its deck's
+ * floor (`y`, three.js).
+ */
+export function stallCars(cars: { p: [number, number]; rot: number; y: number; pick: number }[]): ParkedCar[] {
+  const models = PARKED_MODELS.map((m) => m.weight);
+  const paints = PARKED_PAINTS.map((p) => p.weight);
+  return cars.map((c) => ({ p: c.p, rot: c.rot, y: c.y, v: pickWeighted(models, c.pick), c: pickWeighted(paints, (c.pick * 7919) % 1) }));
 }

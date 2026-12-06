@@ -39,6 +39,8 @@ import { addViolation, CHASE, fineFor, newChase, payoutFor, stepChase, type Chas
 import { newLayLow, stepLayLow, unseenViolation, LAY_LOW, type LayLow } from '../kamote/layLow';
 import { PURSUIT, type Spot } from '../kamote/pursuit';
 import { searchSpot, Units, type UnitReport } from '../kamote/units';
+import { Hideouts } from '../kamote/hideouts';
+import { decksOf, deckRoads } from '../geometry/parkingDecks';
 
 /** Where to put the car: map position, heading (radians counter-clockwise from east), height of the road (m). */
 export interface Pose {
@@ -159,6 +161,7 @@ export class GameSession {
   private watch: ViolationWatch | null = null;
   private toastKey = 0;
   private force: Units | null = null;
+  private hide: Hideouts | null = null;
   private forceVersion = -1;
   private unitsShown = 0;
   private streets: ((p: Point, raised?: boolean, heading?: number) => string | undefined) | null = null;
@@ -178,6 +181,7 @@ export class GameSession {
     this.copRoads = null;
     this.watch = null;
     this.force = null;
+    this.hide = null;
     this.streets = null;
     this.plans.clear();
   }
@@ -283,10 +287,24 @@ export class GameSession {
     return true;
   }
 
-  /** The cops' roads (built on the first chase): one-ways both ways, the wrong way costing `PURSUIT.againstOneWay` times as long. */
+  /**
+   * The cops' roads (built on the first chase): one-ways both ways, the wrong way costing
+   * `PURSUIT.againstOneWay` times as long; and into the parking decks, up their ramps.
+   */
   private get copRouter(): Router {
-    this.copRoads ??= new Router(buildRoadGraph(this.map!, { againstOneWay: PURSUIT.againstOneWay }));
+    if (!this.copRoads) {
+      const map = this.map!;
+      const inside = decksOf(map).flatMap((d) => deckRoads(d, map.roads));
+      this.copRoads = new Router(buildRoadGraph({ ...map, roads: [...map.roads, ...inside] }, { againstOneWay: PURSUIT.againstOneWay }));
+    }
     return this.copRoads;
+  }
+
+  /** The parking decks' hiding bays (kamote/hideouts.ts): which are lit, and whether the player is hiding in one. Null before the map. */
+  get hideouts(): Hideouts | null {
+    if (!this.map) return null;
+    this.hide ??= new Hideouts(decksOf(this.map));
+    return this.hide;
   }
 
   /**
@@ -564,7 +582,7 @@ export class GameSession {
         const before = this.chase;
         const seer = on.find((c) => c.seen);
         const near = on.filter((c) => c.distance < CHASE.bustNear).length;
-        const { state, events } = stepChase(before, { seen: seer !== undefined, copDistance: on.length ? Math.min(...on.map((c) => c.distance)) : Infinity, copsNear: near, speed: car.speed, player: this.player }, dt);
+        const { state, events } = stepChase(before, { seen: seer !== undefined, copDistance: on.length ? Math.min(...on.map((c) => c.distance)) : Infinity, copsNear: near, speed: car.speed, player: this.player, hiding: this.hide?.hiding }, dt);
         this.chase = state;
         this.chaseEvents(events);
         // The HUD shows the bars: a few updates a second.
@@ -588,9 +606,11 @@ export class GameSession {
       this.alertUp = null;
       changed = true;
     }
+    // Hiding in a parking deck's bay (after the chase's step, which used last frame's).
+    if (this.hideouts?.step(car.p, car.height, car.speed, this.chase?.seen ?? false, this.chasing, dt)) changed = true;
     if (this.layLow) {
       const before = this.layLow.left;
-      this.layLow = stepLayLow(this.layLow, dt);
+      this.layLow = stepLayLow(this.layLow, dt, this.hide?.hiding);
       if (!this.layLow || Math.floor(before) !== Math.floor(this.layLow.left)) changed = true;
     }
     if (this.toasts.some((t) => t.until < this.clock)) {

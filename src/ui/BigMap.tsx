@@ -17,7 +17,7 @@ import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
 import { CarArrow, Close } from './icons';
 import { COOLDOWN } from '../kamote/chase';
-import { copArrowColors, drawCopArrow, drawMapLabels, drawRoute, drawSearchRing, drawStop, MAP_ARROW, MAP_COLORS, QUIET_COP, ROUTE_COLORS, toCanvas, toMap, type MapViewport } from './mapCanvas';
+import { copArrowColors, drawCopArrow, drawHideout, drawMapLabels, drawRoute, drawSearchRing, drawStop, hideoutSpots, MAP_ARROW, MAP_COLORS, QUIET_COP, ROUTE_COLORS, toCanvas, toMap, type MapViewport } from './mapCanvas';
 import { MapTiles } from './mapTiles';
 
 export function BigMap({
@@ -127,11 +127,12 @@ function startBigMap(el: HTMLCanvasElement, me: HTMLElement | null, data: MapVie
     drawMapLabels(ctx, data, view);
     if (gps) drawStop(ctx, gps.target, view, 8 * dpr, gps.kind === 'pickup' ? ROUTE_COLORS.pickup : ROUTE_COLORS.dropoff, 12 * dpr);
     else if (game.run?.phase === 'intro' || game.run?.phase === 'countdown') drawStop(ctx, game.run.pickup, view, 8 * dpr, ROUTE_COLORS.pickup, 12 * dpr);
-    // Kamote Mode: the search ring; chasing cops, flashing (drawn again a few times a second
+    // Kamote Mode: the search ring and the hiding spots; chasing cops, flashing (drawn again a few times a second
     // while the map is open); and while alerted or in a chase, the cops with their lights
     // off in gray, the ones waiting further off too.
     const chase = game.chasing ? game.chase : null;
     if (chase?.cooling && chase.lastSeen) drawSearchRing(ctx, chase.lastSeen.p, COOLDOWN.ring, view, 2.5 * dpr);
+    for (const p of hideoutSpots(game)) drawHideout(ctx, p, view, 18 * dpr);
     const arrow = MAP_ARROW.bigmap * dpr;
     const quiet = chase !== null || game.layLow !== null;
     let flashing = false;

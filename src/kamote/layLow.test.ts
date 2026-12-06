@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HIDE } from './hideouts';
 import { LAY_LOW, newLayLow, stepLayLow, unseenViolation } from './layLow';
 
 describe('lay low', () => {
@@ -17,5 +18,11 @@ describe('lay low', () => {
     expect(back.left).toBeCloseTo(l!.left + LAY_LOW.unseen);
     expect(back.total).toBeGreaterThanOrEqual(back.left);
     expect(stepLayLow(back, 1000)).toBeNull();
+  });
+
+  it('drains faster parked in a hiding bay', () => {
+    const l = newLayLow(2, 'x')!;
+    expect(stepLayLow(l, 4, true)!.left).toBeCloseTo(l.left - 4 * HIDE.layLow);
+    expect(stepLayLow(l, 4, false)!.left).toBeCloseTo(l.left - 4);
   });
 });

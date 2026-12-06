@@ -26,9 +26,11 @@
  *   (`EVADE.time` s at the level, slower with a chasing cop near). Full, the cops have
  *   lost the player and search round where they last saw them (the search ring), and the
  *   COOLDOWN bar fills (`COOLDOWN.time` s, longer at higher levels; faster out of the
- *   ring). Seen again at either step, both empty and the chase is back on. COOLDOWN full:
- *   away, with the payout (`payoutFor`).
+ *   ring; faster still parked in a parking deck's hiding bay, kamote/hideouts.ts). Seen
+ *   again at either step, both empty and the chase is back on. COOLDOWN full: away, with
+ *   the payout (`payoutFor`).
  */
+import { HIDE } from './hideouts';
 import { VIOLATIONS, type ViolationKind } from './violations';
 import type { Point } from '../map/types';
 
@@ -125,6 +127,8 @@ export interface ChaseInput {
   speed: number;
   /** Where the player is (for where they were last seen, and the search ring). */
   player?: PlayerSpot;
+  /** Parked in a lit hiding bay (kamote/hideouts.ts): COOLDOWN fills `HIDE.cooldown` times as fast. */
+  hiding?: boolean;
 }
 
 export type ChaseEvent = 'seen' | 'lost' | 'cooling' | 'busted' | 'escaped' | 'level';
@@ -200,6 +204,7 @@ export function stepChase(s: ChaseState, input: ChaseInput, dt: number): { state
     const at = input.player?.p;
     const ring = next.lastSeen?.p;
     if (at && ring && Math.hypot(at[0] - ring[0], at[1] - ring[1]) > COOLDOWN.ring) rate *= COOLDOWN.outside;
+    if (input.hiding) rate *= HIDE.cooldown;
     next.cooldown = Math.min(1, s.cooldown + rate * dt);
   }
   const kmh = Math.abs(input.speed) * 3.6;

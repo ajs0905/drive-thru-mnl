@@ -62,7 +62,8 @@ src/
   geo/        projection: lat/long <-> local meters             pure TS
   geometry/   polygons, clipping, spatial grid, extrusion,      pure TS, no three.js, no React
               road ribbons, junction polygons, mesh builder
-              (typed arrays), the car's collision mesh
+              (typed arrays), the car's collision mesh,
+              the parking decks' layout and meshes
   map/        data contract (types.ts), loader, hashing,         pure TS (loader uses fetch)
               shared road rules (lanes, sidewalks)
   car/        car spec and tuning, arcade controls, drift         pure TS, no three.js, no React
@@ -73,7 +74,8 @@ src/
               session (wallet, GPS), saved progress (validated)
   kamote/     Kamote Mode: traffic violations (red lights,       pure TS, no three.js, no React
               counterflow, speeding, stop signs, damage), the
-              chase (seen, BUSTED bar), how cops drive
+              chase (seen, BUSTED bar), how cops drive,
+              hiding in the parking decks' bays
   routing/    road graph, closures, A* and ALT routes, tracking  pure TS, no three.js, no React
   sim/        headless drive (the game's physics without a       pure TS, no three.js, no React
               screen), replays, autopilot                          (Rapier passed in)
