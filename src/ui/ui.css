@@ -817,6 +817,12 @@ kbd.wide {
   height: 58px;
   margin-bottom: 4px;
 }
+/* Look back: over the gas, in the pedals' corner. */
+.touch-controls .look {
+  position: absolute;
+  right: 3px;
+  bottom: 114px;
+}
 .touch-controls .brake {
   width: 70px;
   height: 70px;

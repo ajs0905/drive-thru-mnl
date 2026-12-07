@@ -1,7 +1,8 @@
 /**
  * The player's car: the model on a Rapier rigid body driven by a ray-cast vehicle
- * (src/car/vehicle.ts), keyboard input, the chase camera, the blob shadow, brake lights
- * and lamp halos, and the body's pitch and roll.
+ * (src/car/vehicle.ts), keyboard input, the chase camera (turned round while C or the
+ * touch BACK button is held), the blob shadow, brake lights and lamp halos, and the body's
+ * pitch and roll.
  *
  * Physics steps at a fixed 60 Hz (Drive.tsx); before each step `stepVehicle` turns the
  * keys into what the wheels do (arcade controls, drift assist, gearbox). The rendered
@@ -22,7 +23,7 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { kick, STILL, stepBody } from '../car/bodyMotion';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, LOW_CEILING, lowCeilingView, shakeOffset, speedFov, turnToward, type Vec3 } from '../car/chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, LOW_CEILING, lowCeilingView, shakeOffset, speedFov, turnToward, viewDirection, type Vec3 } from '../car/chaseCamera';
 import { DECK } from '../geometry/parkingDecks';
 import { inputFromKeys, KEY_BINDINGS, NO_KEYS, type DriveInput } from '../car/controls';
 import { headingOfDirection, yawForHeading } from '../car/spawn';
@@ -256,7 +257,10 @@ export function Car({
     v.impacts = drive.impacts;
     v.shake *= 1 - damp(CHASE.shakeDecay, dt);
     v.placed = true;
-    let cam = chaseView([v.pos.x, v.pos.y, v.pos.z], v.dir[0], v.dir[1], v.speed, v.pull);
+    // Looking back: the same view turned round (the camera's own direction keeps trailing the car's).
+    const s = sim.current;
+    const [lx, lz] = viewDirection(v.dir, s.keys.lookBack || (session?.touch.lookBack ?? false));
+    let cam = chaseView([v.pos.x, v.pos.y, v.pos.z], lx, lz, v.speed, v.pull);
     // Under a low ceiling (a parking deck's slab over the car or over where the camera would
     // be): in close and low, under it.
     const overhead = ceilings?.current;
@@ -273,7 +277,7 @@ export function Car({
     }
     if (ceiling < Infinity) v.ceiling = ceiling;
     v.low += ((ceiling < Infinity ? 1 : 0) - v.low) * (first ? 1 : damp(LOW_CEILING.rate, dt));
-    if (v.low > 0.001) cam = lowCeilingView(cam, [v.pos.x, v.pos.y, v.pos.z], v.dir[0], v.dir[1], v.ceiling, v.low);
+    if (v.low > 0.001) cam = lowCeilingView(cam, [v.pos.x, v.pos.y, v.pos.z], lx, lz, v.ceiling, v.low);
     // Under a deck the car takes the parking's light, not the sun's.
     setCarIndoor(model.shell, v.low);
     // Keep buildings and walls from coming between the car and the camera (thin posts and

@@ -311,6 +311,7 @@ export default function App() {
   const [game] = useState(() => Object.assign(new GameSession(), { allToasts: DEBUG }));
   const runPhase = useSyncExternalStore(game.subscribe, () => game.run?.phase ?? null);
   const chasePhase = useSyncExternalStore(game.subscribe, () => game.chase?.phase ?? null);
+  const playerCar = useSyncExternalStore(game.subscribe, () => game.save.car);
   const chaseOver = chasePhase === 'busted' || chasePhase === 'escaped';
   // "How to play": 'first' on the very first drive (once the car has landed), 'menu' from the pause menu.
   const [help, setHelp] = useState<'first' | 'menu' | null>(null);
@@ -587,6 +588,7 @@ export default function App() {
                 trafficNear={settings.trafficNear}
                 signalsNear={settings.dressingMid}
                 car={DRIVE_CAR}
+                playerCar={playerCar}
                 lineup={COP_LINEUP}
                 reduceFlashing={reduceFlashing}
               />

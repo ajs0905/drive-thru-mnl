@@ -19,6 +19,8 @@ export interface DriveKeys {
   left: boolean;
   right: boolean;
   handbrake: boolean;
+  /** The camera looks back past the car while held (no effect on the driving). */
+  lookBack: boolean;
 }
 
 export interface DriveInput {
@@ -43,9 +45,9 @@ export interface DriveCommand {
   rearSideFriction: number;
 }
 
-export const NO_KEYS: DriveKeys = { up: false, down: false, left: false, right: false, handbrake: false };
+export const NO_KEYS: DriveKeys = { up: false, down: false, left: false, right: false, handbrake: false, lookBack: false };
 
-/** Keyboard code -> the control it drives (WASD and the arrow keys, space for the handbrake). */
+/** Keyboard code -> the control it drives (WASD and the arrow keys, space for the handbrake, C to look back). */
 export const KEY_BINDINGS: Record<string, keyof DriveKeys> = {
   KeyW: 'up',
   ArrowUp: 'up',
@@ -56,6 +58,7 @@ export const KEY_BINDINGS: Record<string, keyof DriveKeys> = {
   KeyD: 'right',
   ArrowRight: 'right',
   Space: 'handbrake',
+  KeyC: 'lookBack',
 };
 
 export function inputFromKeys(k: DriveKeys): DriveInput {

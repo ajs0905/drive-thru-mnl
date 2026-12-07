@@ -13,6 +13,10 @@
  *
  * Each model has a lighter `-far` version for cops far from the camera (COP_LOD), and a
  * roof light bar (car/sirens.ts).
+ *
+ * The models are written at COP_SCALE of their designed size (tools/cops/build.py SCALE), so
+ * they sit with the traffic and the player's cars; the sizes below are the designed ones,
+ * and `cop` scales them the same way. Masses and handling stay as tuned.
  */
 import { SEDAN, type CarSpec, type Tuning, type WheelSpec } from './spec';
 
@@ -38,6 +42,9 @@ export const COP_NAMES: Record<CopId, string> = {
   interceptor: 'Interceptor',
 };
 
+/** The models' share of their designed size (tools/cops/build.py SCALE). */
+export const COP_SCALE = 0.9;
+
 /** From this far from the camera (m), a cop is drawn with its lighter `-far` model. */
 export const COP_LOD = { far: 60 };
 
@@ -52,13 +59,16 @@ function wheels(track: number, front: number, rear: number): WheelSpec[] {
 }
 
 /**
- * A cop's spec. The chassis box runs from `bottom` to `top` (m above the ground), a bit
- * inside the body like the Sedan's; brakes and reverse scale with mass, so a heavy car
- * still stops (the brake values are impulses).
+ * A cop's spec, from its designed sizes (scaled by COP_SCALE here). The chassis box runs
+ * from `bottom` to `top` (m above the ground), a bit inside the body like the Sedan's;
+ * brakes and reverse scale with mass, so a heavy car still stops (the brake values are
+ * impulses).
  */
 function cop(id: CopId, size: { halfWidth: number; halfLength: number; bottom: number; top: number }, car: Omit<CarSpec, 'id' | 'model' | 'halfExtents' | 'colliderY' | 'wheelY' | 'tuning'>, tuning: Partial<Tuning>): CarSpec {
   const scale = car.mass / SEDAN.mass;
   const base = SEDAN.tuning;
+  const k = COP_SCALE;
+  const round = (v: number) => Math.round(v * k * 10000) / 10000;
   return {
     id,
     model: `models/cops/${id}.glb`,
@@ -66,9 +76,12 @@ function cop(id: CopId, size: { halfWidth: number; halfLength: number; bottom: n
     reverseLamps: false,
     sirens: true,
     ...car,
-    halfExtents: [size.halfWidth, (size.top - size.bottom) / 2, size.halfLength],
-    colliderY: (size.top + size.bottom) / 2,
-    wheelY: car.wheelRadius,
+    centerOfMassY: round(car.centerOfMassY),
+    wheelRadius: round(car.wheelRadius),
+    wheels: car.wheels.map((w) => ({ ...w, x: round(w.x), z: round(w.z) })),
+    halfExtents: [round(size.halfWidth), round((size.top - size.bottom) / 2), round(size.halfLength)],
+    colliderY: round((size.top + size.bottom) / 2),
+    wheelY: round(car.wheelRadius),
     tuning: {
       ...base,
       reverseForce: Math.round(base.reverseForce * scale),

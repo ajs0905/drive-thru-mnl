@@ -10,6 +10,8 @@ describe('inputFromKeys', () => {
     expect(KEY_BINDINGS.KeyW).toBe('up');
     expect(KEY_BINDINGS.ArrowLeft).toBe('left');
     expect(KEY_BINDINGS.Space).toBe('handbrake');
+    expect(KEY_BINDINGS.KeyC).toBe('lookBack');
+    expect(inputFromKeys({ ...NO_KEYS, lookBack: true })).toEqual(inputFromKeys(NO_KEYS)); // the camera's, not the car's
     expect(inputFromKeys({ ...NO_KEYS, up: true, left: true })).toEqual({ throttle: 1, brake: 0, steer: 1, handbrake: false });
     expect(inputFromKeys({ ...NO_KEYS, right: true })).toMatchObject({ steer: -1 });
     expect(inputFromKeys({ ...NO_KEYS, left: true, right: true })).toMatchObject({ steer: 0 });

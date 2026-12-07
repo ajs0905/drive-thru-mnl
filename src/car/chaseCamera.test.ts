@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, LOW_CEILING, lowCeilingView, shakeOffset, speedFov, turnToward } from './chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, LOW_CEILING, lowCeilingView, shakeOffset, speedFov, turnToward, viewDirection } from './chaseCamera';
+
+describe('looking back', () => {
+  it('turns the view round: in front of the car, looking back past it', () => {
+    const dir: [number, number] = [0, 1]; // car facing +z
+    expect(viewDirection(dir, false)).toBe(dir);
+    const v = chaseView([10, 0, 20], ...viewDirection(dir, true), 0);
+    expect(v.position[2]).toBeCloseTo(20 + CHASE.distance);
+    expect(v.position[1]).toBeCloseTo(CHASE.height);
+    expect(v.lookAt[2]).toBeCloseTo(20 - CHASE.lookAhead);
+  });
+});
 
 describe('chaseView', () => {
   it('sits behind and above the car, looking ahead of it', () => {

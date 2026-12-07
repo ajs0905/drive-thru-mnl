@@ -10,6 +10,7 @@ Related: [README](../README.md), [ARCHITECTURE.md](ARCHITECTURE.md) (how each pa
 | --- | --- | --- |
 | Drive | W A S D or the arrow keys | Steering arrows bottom left, brake and gas bottom right |
 | Handbrake and drift | Space (tap it mid-turn, stay on the gas to hold the slide) | Handbrake button beside the pedals |
+| Look back | Hold C | Hold the BACK button above the gas |
 | Reset the car | R (also after two seconds stuck upside down) | Reset button top right |
 | Map | M | Tap the minimap |
 | Pause | Esc (also when you leave the tab) | Pause button top right |
@@ -56,7 +57,12 @@ Patrol cars cruise the streets around you and a few more wait parked on side str
 
 ## Cars
 
-The Sedan is yours from the start. The CARS tab shows the next ones with their prices to save up for: a Cargo Van (₱6,000), a Muscle Car (₱15,000) and a Sports Coupe (₱30,000). They arrive with the coming updates; see [Planned](../README.md#planned).
+The Hot Hatch is yours from the start: light, nimble and easy to drive. Save up for the others in the CARS tab:
+
+- **Compact Coupe** (₱20,000): quicker, with its power in the back wheels; floor it in a turn and the tail swings out.
+- **Supercar** (₱50,000): the fastest car in the city, low and planted, about as quick as the fastest cops.
+
+Buying a car makes it the one you drive; DRIVE switches back to one you own. Picking a car mid-drive swaps it in where you are. A save from before the Hot Hatch had the Sedan, which is gone from the lineup: it drives the Hot Hatch, with the wallet and everything else kept.
 
 ## Saves
 

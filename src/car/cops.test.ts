@@ -7,6 +7,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DriveInput } from './controls';
 import { COP_IDS, COP_RATINGS, copById, COPS, lineupSpots, type CopId } from './cops';
+import { PLAYER_CARS, STARTER } from './playerCars';
 import { restLift, SEDAN, type CarSpec } from './spec';
 import { chassisCollider, chassisInertia, newDriveState, setupWheels, stepVehicle } from './vehicle';
 
@@ -29,8 +30,8 @@ describe('cop specs', () => {
     for (const [a, b] of rankedPairs('ramming')) expect(momentum(a), `${a} > ${b}`).toBeGreaterThan(momentum(b));
   });
 
-  it('are all at least as quick as the Sedan, so the slowest cop can still keep up', () => {
-    for (const id of COP_IDS) expect(COPS[id].tuning.topSpeed).toBeGreaterThanOrEqual(SEDAN.tuning.topSpeed);
+  it("are all at least as quick as the Sedan and the player's starter, so the slowest cop can still keep up", () => {
+    for (const id of COP_IDS) expect(COPS[id].tuning.topSpeed).toBeGreaterThanOrEqual(Math.max(SEDAN.tuning.topSpeed, PLAYER_CARS[STARTER].tuning.topSpeed));
   });
 
   it("don't push the rear tires much harder than the Sedan does (or they'd spin at every launch)", () => {

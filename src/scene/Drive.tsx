@@ -23,17 +23,21 @@
  * (deckProps.ts), and the cars in their stalls pooled like the street's. For testing its
  * cars, `car` swaps the player's car (`?drive=` a cop) and `lineup` parks the five cops
  * behind the start (`?cops`, CopLineup.tsx).
+ *
+ * The player's car is the one picked in the CARS tab (`playerCar`, car/playerCars.ts).
+ * Picking another mid-drive (the menu pauses the game) puts it where the old one was.
  */
 import { useThree } from '@react-three/fiber';
 import { CuboidCollider, Physics, RigidBody, TrimeshCollider, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
-import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Vector3 } from 'three';
 import { curbFinder } from '../car/curbSpot';
 import { resetSpotFinder } from '../car/resetSpot';
 import { headingOfDirection, spawnOnRoad, yawForHeading, type Spawn } from '../car/spawn';
 import type { ResetPose } from '../car/vehicle';
 import { copById } from '../car/cops';
-import { restLift, SEDAN } from '../car/spec';
+import { playerSpec } from '../car/playerCars';
+import { restLift, type CarSpec } from '../car/spec';
 import { buildCollision } from '../geometry/collision';
 import { decksOf } from '../geometry/parkingDecks';
 import type { Dressing, MapData, ParkedCar } from '../map/types';
@@ -68,6 +72,11 @@ const STALL_POOL: PoolOptions<ParkedCar> = { radius: 28, margin: 8 };
 const GROUND_Y = 0.2;
 const GROUND_HALF = 6000;
 
+/** A car swapped in mid-drive starts this far (m) above where the old one's origin was, and drops onto its wheels. */
+const SWAP_LIFT = 0.05;
+
+type CarSpawn = { position: [number, number, number]; yaw: number };
+
 export default function Drive({
   map,
   parked,
@@ -84,6 +93,7 @@ export default function Drive({
   trafficNear = 90,
   signalsNear = 300,
   car,
+  playerCar,
   lineup = false,
   reduceFlashing = false,
 }: {
@@ -109,29 +119,40 @@ export default function Drive({
   trafficNear?: number;
   /** How far (m) the traffic lights' lamps are drawn lit (as far as the poles themselves). */
   signalsNear?: number;
-  /** The id of a cop car to drive instead of the Sedan (car/cops.ts); anything else means the Sedan. */
+  /** The id of a cop car to drive instead of the player's car (car/cops.ts, for testing); anything else means the player's car. */
   car?: string | null;
+  /** The player's car (the save's `car`, car/playerCars.ts); the starter if not given. */
+  playerCar?: string;
   /** Park the cops behind the start, for testing them. */
   lineup?: boolean;
   /** Settings' Reduce flashing (light bars glow steady). */
   reduceFlashing?: boolean;
 }) {
-  const spec = useMemo(() => copById(car) ?? SEDAN, [car]);
+  const spec = useMemo(() => copById(car) ?? playerSpec(playerCar), [car, playerCar]);
+  // The car the drive started with: the start, the ground and the pools are placed for it.
+  const [firstSpec] = useState(spec);
   const get = useThree((s) => s.get);
   const speed = useRef(0);
   const reportSpeed = useCallback((v: number) => {
     speed.current = v;
   }, []);
   // Decided once, when driving starts.
-  const spawn = useMemo(() => {
-    if (start) return { position: [start.p[0], GROUND_Y + restLift(spec), -start.p[1]] as [number, number, number], yaw: yawForHeading(start.heading) };
+  const startSpawn = useMemo((): CarSpawn => {
+    if (start) return { position: [start.p[0], GROUND_Y + restLift(firstSpec), -start.p[1]] as [number, number, number], yaw: yawForHeading(start.heading) };
     const { controls, camera } = get();
     const target = (controls as unknown as { target?: Vector3 } | null)?.target ?? new Vector3();
     const dir = camera.getWorldDirection(new Vector3());
     const facing = headingOfDirection(dir.x, dir.z);
     const s = spawnOnRoad(map, [target.x, -target.z], facing) ?? { p: [target.x, -target.z], heading: facing };
-    return { position: [s.p[0], GROUND_Y + restLift(spec), -s.p[1]] as [number, number, number], yaw: yawForHeading(s.heading) };
-  }, [map, get, start, spec]);
+    return { position: [s.p[0], GROUND_Y + restLift(firstSpec), -s.p[1]] as [number, number, number], yaw: yawForHeading(s.heading) };
+  }, [map, get, start, firstSpec]);
+  // Another car picked in the CARS tab: it takes the old one's place (where it was last drawn, facing the same way).
+  const [swap, setSwap] = useState<{ spec: CarSpec; spawn: CarSpawn } | null>(null);
+  if (spec !== (swap?.spec ?? firstSpec)) {
+    const c = session?.car;
+    setSwap({ spec, spawn: c?.placed ? { position: [c.x, c.height + SWAP_LIFT, -c.y], yaw: yawForHeading(c.heading) } : startSpawn });
+  }
+  const spawn = swap?.spawn ?? startSpawn;
 
   const solid = useMemo(() => buildCollision(map, { surfaceY: ROAD_Y, decks: decksOf(map) }), [map]);
   // The reset key's open-road search (car/resetSpot.ts). Building it takes about 100 ms
@@ -152,7 +173,7 @@ export default function Drive({
       },
     [map, finder, avoid],
   );
-  const spawnAt = useMemo((): [number, number] => [spawn.position[0], -spawn.position[2]], [spawn]);
+  const spawnAt = useMemo((): [number, number] => [startSpawn.position[0], -startSpawn.position[2]], [startSpawn]);
   // The pieces the car can knock over or break, for Kamote Mode's property damage.
   const damageStores = useMemo(() => [props?.knockPoses, props?.breakPoses, roadblocks?.poses, deckProps?.poses].filter((p): p is ParkedPoses => p !== undefined), [props, roadblocks, deckProps]);
   const walls = useRef<RapierCollider>(null);
@@ -166,7 +187,7 @@ export default function Drive({
     // Stepped in the render loop just before other per-frame work (camera, wheels, shadow).
     <Physics timeStep={1 / 60} updatePriority={-1} paused={paused}>
       <RigidBody type="fixed" colliders={false}>
-        <CuboidCollider args={[GROUND_HALF, 0.5, GROUND_HALF]} position={[spawn.position[0], GROUND_Y - 0.5, spawn.position[2]]} friction={1} />
+        <CuboidCollider args={[GROUND_HALF, 0.5, GROUND_HALF]} position={[startSpawn.position[0], GROUND_Y - 0.5, startSpawn.position[2]]} friction={1} />
         {/* Low friction so the car scrapes along walls instead of sticking to them. (Rapier can't build an empty mesh: the sample map has none.) */}
         {solid.walls.indices.length > 0 && <TrimeshCollider ref={walls} args={[solid.walls.vertices, solid.walls.indices]} friction={0.2} restitution={0.1} />}
         {/* Decks need road grip; their sides are thin enough that it barely matters. */}
@@ -174,10 +195,10 @@ export default function Drive({
         {/* The parking decks' columns and posts. */}
         {solid.posts.indices.length > 0 && <TrimeshCollider ref={columns} args={[solid.posts.vertices, solid.posts.indices]} friction={0.5} restitution={0.1} />}
       </RigidBody>
-      <Car spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ceilings={structures} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} />
+      <Car key={spec.id} spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ceilings={structures} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} />
       {lineup && (
         <Suspense fallback={null}>
-          <CopLineup spawn={spawn} groundY={GROUND_Y} findReset={findReset} reduceFlashing={reduceFlashing} />
+          <CopLineup spawn={startSpawn} groundY={GROUND_Y} findReset={findReset} reduceFlashing={reduceFlashing} />
         </Suspense>
       )}
       {props && <PropPhysics knock={props.knock} broke={props.broke} knockPoses={props.knockPoses} breakPoses={props.breakPoses} debris={props.debris} spawn={spawnAt} car={carBody} />}

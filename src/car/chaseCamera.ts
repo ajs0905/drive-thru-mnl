@@ -17,6 +17,9 @@
  * Under a low ceiling (a parking deck's slab above the car or the camera: the drive looks
  * with a ray up), it comes in close and low (`LOW_CEILING`, `lowCeilingView`), easing in
  * and out, and stays under the ceiling.
+ *
+ * Looking back (held, `viewDirection`): the same view turned round, in front of the car
+ * looking back past it at what's behind, at once and back at once when let go.
  */
 export type Vec3 = [number, number, number];
 
@@ -160,6 +163,11 @@ export function chaseView(car: Vec3, fx: number, fz: number, speed: number, pull
     position: [car[0] - dx * back, car[1] + up, car[2] - dz * back],
     lookAt: [car[0] + dx * CHASE.lookAhead, car[1] + CHASE.lookHeight, car[2] + dz * CHASE.lookAhead],
   };
+}
+
+/** The ground direction the view is built along: the camera's own, or turned round while looking back. */
+export function viewDirection(dir: [number, number], lookBack: boolean): [number, number] {
+  return lookBack ? [-dir[0], -dir[1]] : dir;
 }
 
 /**

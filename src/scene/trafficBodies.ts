@@ -22,9 +22,8 @@ import { ROAD_Y } from './cityGeometry';
 
 /** Cars this close (m) to the player are physics bodies. */
 export const PHYSICS_RADIUS = 70;
-/** Masses (kg): traffic cars, and the player's car (car/spec.ts SEDAN). */
+/** A traffic car's mass (kg). The player's car hits with its own (its spec's, car/playerCars.ts). */
 const MASS = 1200;
-const PLAYER_MASS = 1200;
 /**
  * Knocked cars: sideways grip and rolling drag of the tires (m/s²; the box's own friction
  * is low, and the lower of the two in a contact counts, so these decide it), yaw damping, and when a car may rejoin: at least `after` s
@@ -125,7 +124,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
       let hit = false;
       for (let i = 0; i < player.numColliders() && !hit; i++) hit = touching(world, player.collider(i), target);
       if (hit) {
-        knock(sim, bodies, rapier, a, body, player.translation(), [bodies.vx, bodies.vz], PLAYER_MASS, player, pv.y);
+        knock(sim, bodies, rapier, a, body, player.translation(), [bodies.vx, bodies.vz], player.mass(), player, pv.y);
         continue;
       }
       // A cop car: knocked like by the player (it isn't a wall to them; they'd climb it or wreck on it).

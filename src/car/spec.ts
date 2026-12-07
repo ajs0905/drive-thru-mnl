@@ -84,6 +84,8 @@ export interface CarSpec {
   farModel?: string;
   /** The game adds reverse lamps to the tail lights (the pack Sedan has none); false for models that come with their own. */
   reverseLamps?: boolean;
+  /** Where the left reverse lamp's lens goes (the right one mirrors it), in the body's frame; the Sedan's spot (scene/carModel.ts REVERSE_LAMP) if not given. */
+  reverseLamp?: [number, number, number];
   /** A roof light bar: the model has `sirenRed` (and `sirenBlue`) parts that flash (car/sirens.ts). */
   sirens?: boolean;
   mass: number;

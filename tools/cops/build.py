@@ -6,6 +6,9 @@ Cars: patrol-sedan (Alert 1), tuner (Alert 2), light-suv (Alert 3 ambusher), suv
 interceptor (Fast). Each is written twice: <car>.glb (full detail) and <car>-far.glb (the
 version for cops far away). Every name, seal and number on the cars is fictional. No logos.
 See tools/cops/README.md.
+
+The cars are designed at the sizes below and written at SCALE of them, so they sit with the
+traffic and the player's cars (src/car/cops.ts scales their specs the same way).
 """
 import os
 import sys
@@ -18,6 +21,9 @@ from geom import (ball, make_deform, station, _ray_hits, swoosh, Mesh, box, corn
                   prism, rect, strip, text, tube_path, wheel_wells)
 from glbio import auto_smooth, hex_lin, write_glb  # noqa: E402
 from wheels import caliper, make_wheel  # noqa: E402
+
+# Written at this share of the designed size (the cars looked too big next to the traffic).
+SCALE = 0.9
 
 # Fleet colors (sRGB hex)
 WHITE = '#f2f3f1'
@@ -388,6 +394,8 @@ def assemble(name, spec, colorize, wheel_pos, wheel_kw, parts_fn, outdir):
             wn[id(m)] = auto_smooth(m.t, 40)
         parts[wname] = (m.t, m.c, m.s, wn[id(m)])
         tree.append((wname, p, []))
+    parts = {k: (v[0] * SCALE,) + tuple(v[1:]) for k, v in parts.items()}
+    tree = [(n, None if t is None else tuple(np.asarray(t, float) * SCALE), kids) for n, t, kids in tree]
     path = os.path.join(outdir, f'{name}.glb')
     size = write_glb(path, parts, tree)
     total = sum(len(v[0]) for v in parts.values())

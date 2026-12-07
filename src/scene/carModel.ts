@@ -113,10 +113,10 @@ export function restoreShine(geometry: BufferGeometry) {
 
 /**
  * A copy of the loaded model with the city's flat Lambert look (colors are per vertex), plus
- * the shine. Pass the car's spec: `reverseLamps: false` for models that bring their own
- * (REVERSE_LAMP is placed for the Sedan).
+ * the shine. Pass the car's spec: `reverseLamps: false` for models that bring their own, and
+ * `reverseLamp` for where they go on another body than the Sedan's (REVERSE_LAMP).
  */
-export function prepareCarModel(scene: Object3D, { reverseLamps: addReverse = true }: { reverseLamps?: boolean } = {}): CarModel {
+export function prepareCarModel(scene: Object3D, { reverseLamps: addReverse = true, reverseLamp }: { reverseLamps?: boolean; reverseLamp?: [number, number, number] } = {}): CarModel {
   const root = new Group();
   root.add(scene.clone(true));
   // Both sides: the model is a thin shell, and from a camera pressed close to it (backing
@@ -153,7 +153,8 @@ export function prepareCarModel(scene: Object3D, { reverseLamps: addReverse = tr
       ? [1, -1].map((side) => {
           const lens = new Mesh(lensGeometry, reverse);
           lens.name = 'reverselight';
-          lens.position.set(side * REVERSE_LAMP.x, REVERSE_LAMP.y, REVERSE_LAMP.z);
+          const [x, y, z] = reverseLamp ?? [REVERSE_LAMP.x, REVERSE_LAMP.y, REVERSE_LAMP.z];
+          lens.position.set(side * x, y, z);
           lens.receiveShadow = true;
           taillights.add(lens);
           return lens;

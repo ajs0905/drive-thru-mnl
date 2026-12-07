@@ -119,5 +119,6 @@ export function mergeKeys(a: DriveKeys, b: DriveKeys, out: DriveKeys): DriveKeys
   out.left = a.left || b.left;
   out.right = a.right || b.right;
   out.handbrake = a.handbrake || b.handbrake;
+  out.lookBack = a.lookBack || b.lookBack;
   return out;
 }

@@ -35,11 +35,11 @@ describe('save', () => {
     expect(loadSave(null)).toEqual(NEW_SAVE);
   });
 
-  it('clamps the wallet, drops unknown cars and bad best times, and always owns the Sedan', () => {
-    const s = parseSave(JSON.stringify({ pesos: -50, cars: ['coupe', 'hovercraft', 7], car: 'hovercraft', best: { a: { time: 61.5, net: 812.345 }, b: { time: -1, net: 5 }, c: 'x' }, runs: 2.7 }));
+  it('clamps the wallet, drops unknown cars and bad best times, and always owns the starter', () => {
+    const s = parseSave(JSON.stringify({ pesos: -50, cars: ['supercar', 'hovercraft', 7], car: 'hovercraft', best: { a: { time: 61.5, net: 812.345 }, b: { time: -1, net: 5 }, c: 'x' }, runs: 2.7 }));
     expect(s.pesos).toBe(0);
-    expect(s.cars).toEqual(['sedan', 'coupe']);
-    expect(s.car).toBe('sedan');
+    expect(s.cars).toEqual(['hot-hatch', 'supercar']);
+    expect(s.car).toBe('hot-hatch');
     expect(s.best).toEqual({ a: { time: 61.5, net: 812.35 } });
     expect(s.runs).toBe(2);
     expect(parseSave(JSON.stringify({ pesos: 1e12 })).pesos).toBe(0);
@@ -49,9 +49,9 @@ describe('save', () => {
   it('shrugs off hostile saves: prototype keys, NaN and huge numbers, nested junk, wrong types everywhere', () => {
     const hostile = [
       '{"__proto__":{"pesos":5},"best":{"__proto__":{"time":5,"net":1},"constructor":{"time":5,"net":1},"morning-parcels":{"time":40,"net":300}}}',
-      '{"pesos":-5,"runs":-1,"cars":"coupe","car":{"toString":1},"best":[1,2,3],"seenWelcome":"yes"}',
+      '{"pesos":-5,"runs":-1,"cars":"supercar","car":{"toString":1},"best":[1,2,3],"seenWelcome":"yes"}',
       '{"pesos":1e400,"runs":1e400,"best":{"a":{"time":"NaN","net":null},"b":null,"c":[1]}}',
-      '{"pesos":"NaN","cars":[null,{},["coupe"],"sedan","muscle","muscle","not-a-car"]}',
+      '{"pesos":"NaN","cars":[null,{},["supercar"],"hot-hatch","supercar","supercar","not-a-car"]}',
       '[1,2,3]',
       '"just a string"',
       'null',
@@ -64,7 +64,7 @@ describe('save', () => {
       expect(Object.keys(s.best).every((k) => /^[a-z0-9-]+$/.test(k) && k.length < 64)).toBe(true);
       expect(Number.isFinite(s.pesos) && s.pesos >= 0 && s.pesos <= MAX_PESOS).toBe(true);
       expect(Number.isInteger(s.runs) && s.runs >= 0).toBe(true);
-      expect(s.cars[0]).toBe('sedan');
+      expect(s.cars[0]).toBe('hot-hatch');
       expect(s.cars.includes(s.car)).toBe(true);
       expect(typeof s.seenWelcome).toBe('boolean');
     }
@@ -73,7 +73,7 @@ describe('save', () => {
     expect(({} as Record<string, unknown>).time).toBeUndefined();
     // And what was valid survived.
     expect(parseSave(hostile[0]).best['morning-parcels']).toEqual({ time: 40, net: 300 });
-    expect(parseSave(hostile[3]).cars).toEqual(['sedan', 'muscle']);
+    expect(parseSave(hostile[3]).cars).toEqual(['hot-hatch', 'supercar']);
   });
 
   it('credits runs, keeps the best time and pay, and never goes below zero', () => {
@@ -86,15 +86,24 @@ describe('save', () => {
     expect(creditRun({ ...NEW_SAVE, pesos: MAX_PESOS }, 'r', 100, 50).pesos).toBe(MAX_PESOS);
   });
 
+  it('moves a save from before the new lineup (the Sedan) to the Hot Hatch, keeping the rest', () => {
+    const s = parseSave(JSON.stringify({ seenWelcome: true, pesos: 1234.5, cars: ['sedan'], car: 'sedan', runs: 3 }));
+    expect(s.cars).toEqual(['hot-hatch']);
+    expect(s.car).toBe('hot-hatch');
+    expect(s.pesos).toBe(1234.5);
+    expect(s.runs).toBe(3);
+  });
+
   it('buys a car only when it is ready, not owned and affordable', () => {
-    const ready = CARS.find((c) => c.id !== 'sedan' && c.ready);
-    const locked = CARS.find((c) => !c.ready)!;
+    const ready = CARS.find((c) => c.id !== 'hot-hatch' && c.ready);
+    const locked = CARS.find((c) => !c.ready);
     const rich = { ...NEW_SAVE, pesos: 1e6 };
-    expect(buyCar(rich, locked.id)).toBe(rich);
+    if (locked) expect(buyCar(rich, locked.id)).toBe(rich);
     expect(buyCar(rich, 'nope')).toBe(rich);
+    expect(buyCar(rich, 'hot-hatch')).toBe(rich);
     expect(buyCar(rich, 'sedan')).toBe(rich);
     if (ready) {
-      expect(buyCar({ ...NEW_SAVE, pesos: ready.price - 1 }, ready.id).cars).toEqual(['sedan']);
+      expect(buyCar({ ...NEW_SAVE, pesos: ready.price - 1 }, ready.id).cars).toEqual(['hot-hatch']);
       const bought = buyCar(rich, ready.id);
       expect(bought.cars).toContain(ready.id);
       expect(bought.pesos).toBe(1e6 - ready.price);

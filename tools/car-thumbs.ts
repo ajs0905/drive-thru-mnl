@@ -2,58 +2,28 @@
  * Car pictures for the CARS tab: each car's model drawn from the front quarter into a small
  * PNG, so the menu shows a picture without a second WebGL canvas (`npm run thumbs`).
  *
- * A tiny software renderer: the binary glTF files our model tools write (non-indexed
- * triangles with vertex colors, positions already placed), or a car straight from the
- * vehicle pack's FBX for cars whose model isn't in the game yet. Flat Lambert shading with
- * the game's sun direction, the same sky reflections as in the game (scene/carShine.ts:
- * clear coat on the paint, sky in the glass, bright rims), a soft ground shadow with a
- * darker contact patch under each tire, drawn at 3x and filtered down. Same output every run.
+ * A tiny software renderer for the binary glTF files our model tools write (tools/cars,
+ * tools/cops: vertex colors and shine, indexed or not, parts placed by their nodes). Flat
+ * Lambert shading with the game's sun direction, the same sky reflections as in the game
+ * (scene/carShine.ts: clear coat on the paint, sky in the glass, bright rims), a soft
+ * ground shadow with a darker contact patch under each tire, drawn at 3x and filtered down.
+ * Same output every run.
  *
- *   npx tsx tools/car-thumbs.ts ["<vehicle pack folder>"]
- *
- * Without the pack folder, the pack's cars keep the pictures already in public/models/cars.
+ *   npx tsx tools/car-thumbs.ts
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { Color, type Mesh } from 'three';
-import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { Color } from 'three';
 import { CAR_SHINE } from '../src/scene/carShine';
 import { SKY } from '../src/scene/skyConfig';
-import { bake, SCALE } from './car-to-glb';
 import { writePng } from './png';
 
 type V3 = [number, number, number];
 
-interface Source {
-  /** A binary glTF and a node in it, or a car in the vehicle pack (path inside the pack folder). */
-  file?: string;
-  node?: string;
-  fbx?: string;
-  paint?: V3;
-  place?: Record<string, V3>;
-}
-
-/** Which model each car in the CARS tab uses. */
-const MODELS: Record<string, Source> = {
-  // The player's sedan: the wheels are modeled at the origin and placed by the game (car/spec.ts
-  // SEDAN: track 0.873, axle 1.368, wheel centers 0.165 below the body's origin), and the
-  // body's origin sits 0.51 m above the road.
-  sedan: {
-    file: 'public/models/sedan.glb',
-    node: 'car',
-    place: {
-      body: [0, 0.51, 0],
-      wheelFL: [0.873, 0.345, 1.368],
-      wheelFR: [-0.873, 0.345, 1.368],
-      wheelRL: [0.873, 0.345, -1.368],
-      wheelRR: [-0.873, 0.345, -1.368],
-    },
-  },
-  // The cargo van is the vehicle pack's van, the same one parked around the city, in white.
-  van: { file: 'public/models/parked-cars.glb', node: 'van', paint: [0.9, 0.9, 0.88] },
-  // Not drivable yet: drawn straight from the pack (its own paint colors).
-  muscle: { fbx: 'Muscle/Muscle.fbx' },
-  coupe: { fbx: 'Sports/Sports.fbx' },
+/** Which model each car in the CARS tab uses (the player's cars, tools/cars/build.py). */
+const MODELS: Record<string, string> = {
+  'hot-hatch': 'public/models/cars/hot-hatch.glb',
+  'compact-coupe': 'public/models/cars/compact-coupe.glb',
+  supercar: 'public/models/cars/supercar.glb',
 };
 
 const [W, H, SS] = [320, 160, 3];
@@ -76,66 +46,56 @@ interface Tri {
   shine: number;
 }
 
-/** A car from the vehicle pack's FBX: each part baked like tools/car-to-glb.ts does (meters, colors, shine), placed where the pack has it. */
-function readFbx(file: string): Tri[] {
-  const buf = readFileSync(file);
-  const fbx = new FBXLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
-  fbx.updateMatrixWorld(true);
-  const tris: Tri[] = [];
-  fbx.traverse((o) => {
-    const mesh = o as Mesh;
-    if (!mesh.isMesh) return;
-    const at = mesh.getWorldPosition(mesh.position.clone()).multiplyScalar(SCALE);
-    for (const g of Object.values(bake(mesh))) {
-      const [pos, col, shine] = [g.getAttribute('position'), g.getAttribute('color'), g.getAttribute('shine')];
-      for (let v = 0; v < pos.count; v += 3) {
-        const p = [0, 1, 2].map((k) => [pos.getX(v + k) + at.x, pos.getY(v + k) + at.y, pos.getZ(v + k) + at.z] as V3) as [V3, V3, V3];
-        tris.push({ p, color: [col.getX(v), col.getY(v), col.getZ(v)], shine: shine.getX(v) });
-      }
-    }
-  });
-  return tris;
-}
-
-/** The triangles under one node of a binary glTF (meshes of it and its children). */
-function readTriangles(file: string, nodeName: string, paint?: V3, place: Record<string, V3> = {}): Tri[] {
+/** All the triangles of a binary glTF, each part placed by its node (translations only), standing on y = 0. */
+function readTriangles(file: string): Tri[] {
   const buf = readFileSync(file);
   const jsonLength = buf.readUInt32LE(12);
   const gltf = JSON.parse(buf.subarray(20, 20 + jsonLength).toString('utf8'));
-  const binStart = 20 + jsonLength + 8;
-  const bin = buf.subarray(binStart);
-  const read = (index: number | undefined, size: number): Float32Array | null => {
+  const bin = buf.subarray(20 + jsonLength + 8);
+  /** An accessor as plain numbers: floats, or normalized bytes and shorts, or indices. */
+  const read = (index: number | undefined): { values: number[]; size: number } | null => {
     if (index === undefined) return null;
     const acc = gltf.accessors[index];
     const view = gltf.bufferViews[acc.bufferView];
     const offset = (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-    const copy = new Float32Array(acc.count * size);
-    for (let i = 0; i < copy.length; i++) copy[i] = bin.readFloatLE(offset + i * 4);
-    return copy;
+    const size = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[acc.type as 'SCALAR'];
+    const bytes = { 5121: 1, 5123: 2, 5125: 4, 5126: 4 }[acc.componentType as 5126];
+    const stride = view.byteStride ?? size * bytes;
+    const values: number[] = [];
+    for (let i = 0; i < acc.count; i++)
+      for (let k = 0; k < size; k++) {
+        const at = offset + i * stride + k * bytes;
+        const raw = acc.componentType === 5126 ? bin.readFloatLE(at) : acc.componentType === 5121 ? bin.readUInt8(at) : acc.componentType === 5123 ? bin.readUInt16LE(at) : bin.readUInt32LE(at);
+        values.push(acc.normalized ? raw / (acc.componentType === 5121 ? 255 : 65535) : raw);
+      }
+    return { values, size };
   };
   const tris: Tri[] = [];
   const walk = (n: number, at: V3) => {
     const node = gltf.nodes[n];
-    const move = place[node.name];
-    if (move) at = [at[0] + move[0], at[1] + move[1], at[2] + move[2]];
+    const t = node.translation ?? [0, 0, 0];
+    at = [at[0] + t[0], at[1] + t[1], at[2] + t[2]];
     if (node.mesh !== undefined)
       for (const prim of gltf.meshes[node.mesh].primitives) {
-        const pos = read(prim.attributes.POSITION, 3)!;
-        const col = read(prim.attributes.COLOR_0, 3);
-        const pnt = read(prim.attributes._PAINT, 1);
-        const shn = read(prim.attributes._SHINE, 1);
-        for (let v = 0; v < pos.length / 3; v += 3) {
-          const p = [0, 1, 2].map((k) => [pos[(v + k) * 3] + at[0], pos[(v + k) * 3 + 1] + at[1], pos[(v + k) * 3 + 2] + at[2]] as V3) as [V3, V3, V3];
-          let color: V3 = col ? [col[v * 3], col[v * 3 + 1], col[v * 3 + 2]] : [0.7, 0.7, 0.7];
-          if (paint && pnt && pnt[v] > 0.5) color = paint;
-          tris.push({ p, color, shine: shn ? shn[v] : 0 });
+        const pos = read(prim.attributes.POSITION)!;
+        const col = read(prim.attributes.COLOR_0);
+        const shn = read(prim.attributes._SHINE);
+        const count = pos.values.length / 3;
+        const index = read(prim.indices)?.values ?? Array.from({ length: count }, (_, i) => i);
+        for (let i = 0; i < index.length; i += 3) {
+          const v = index.slice(i, i + 3);
+          const p = v.map((j) => [pos.values[j * 3] + at[0], pos.values[j * 3 + 1] + at[1], pos.values[j * 3 + 2] + at[2]] as V3) as [V3, V3, V3];
+          const c = v[0] * (col?.size ?? 0);
+          const color: V3 = col ? [col.values[c], col.values[c + 1], col.values[c + 2]] : [0.7, 0.7, 0.7];
+          tris.push({ p, color, shine: shn ? shn.values[v[0]] : 0 });
         }
       }
     for (const c of node.children ?? []) walk(c, at);
   };
-  const root = gltf.nodes.findIndex((n: { name?: string }) => n.name === nodeName);
-  if (root < 0) throw new Error(`${file}: no node ${nodeName}`);
-  walk(root, [0, 0, 0]);
+  for (const root of gltf.scenes[gltf.scene ?? 0].nodes) walk(root, [0, 0, 0]);
+  // On the ground: the player's cars are drawn as they sit at rest, a little above their origin.
+  const low = Math.min(...tris.flatMap((t) => t.p.map((p) => p[1])));
+  for (const t of tris) for (const p of t.p) p[1] -= low;
   return tris;
 }
 
@@ -295,13 +255,8 @@ export function render(tris: Tri[]): { width: number; height: number; data: Uint
 
 if (process.argv[1]?.endsWith('car-thumbs.ts')) {
   mkdirSync('public/models/cars', { recursive: true });
-  const pack = process.argv[2];
-  for (const [id, m] of Object.entries(MODELS)) {
-    if (m.fbx && !(pack && existsSync(join(pack, m.fbx)))) {
-      console.log(`${id}: kept (give the vehicle pack folder to redraw it)`);
-      continue;
-    }
-    const png = writePng(render(m.fbx ? readFbx(join(pack!, m.fbx)) : readTriangles(m.file!, m.node!, m.paint, m.place)));
+  for (const [id, file] of Object.entries(MODELS)) {
+    const png = writePng(render(readTriangles(file)));
     writeFileSync(`public/models/cars/${id}.png`, png);
     console.log(`public/models/cars/${id}.png: ${(png.length / 1024).toFixed(1)} KB`);
   }

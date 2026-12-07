@@ -62,6 +62,6 @@ describe('vercel.json', () => {
     expect(headersFor('/')['cache-control']).toBe('no-cache');
     expect(headersFor('/index.html')['cache-control']).toBe('no-cache');
     // The map, models and pictures keep their names between releases: never cached for good.
-    for (const path of ['/data/bgc.json', '/models/props.glb', '/models/cars/sedan.png', '/menu.jpg', '/favicon.svg']) expect(headersFor(path)['cache-control']).toBe('public, max-age=0, must-revalidate');
+    for (const path of ['/data/bgc.json', '/models/props.glb', '/models/cars/hot-hatch.png', '/menu.jpg', '/favicon.svg']) expect(headersFor(path)['cache-control']).toBe('public, max-age=0, must-revalidate');
   });
 });
