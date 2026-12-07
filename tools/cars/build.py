@@ -6,14 +6,16 @@ binary FBX, see public/models/CREDITS.md) into the game's car format.
 The folder holds the three packs as they unzip: `Gc14_Coupe/`, `S64Compact_v1_C/` and
 `A_R7/`. The packs aren't in the repo. Needs Python 3 with numpy and Pillow.
 
-- Scale: the packs' cars are about 3.3 m long, so everything is scaled by 1.3 to sit with
-  the traffic (a 4.3 to 4.4 m car).
+- Scale: the packs' cars are small (about 3.3 m long) and slim, so they're scaled by SCALE,
+  most across and least along, to sit with the traffic and the cops (4.4 to 4.6 m long,
+  1.9 to 2 m across the body). The wheels keep their shape: they're scaled by the height's
+  share, to fill the arches.
 - Axes: +Y up, +Z forward, +X to the car's left, meters, the origin on the ground under the
   middle of the body (same as the Sedan and the cops).
 - Wheels: the packs' wheel files carry no placement, so each wheel goes in the middle of
   its arch, found from the body itself: the left side's paint is drawn as a side view, and
   a circle is fitted to each raised run of its bottom edge (the arch openings). The wheels
-  are tucked in 1.5 cm inside the body's side there, and all four sit at one height.
+  are tucked in GAP inside the body's side there, and all four sit at one height.
 - Ride height: the car is drawn as it sits at rest in the game. The springs give under the
   car's weight (src/car/spec.ts `restLift`), so the body sits SAG lower on its wheels than
   where they meet the ground; the whole car is lifted by SAG here, which puts the ground at
@@ -38,8 +40,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'cops'))
 from glbio import auto_smooth, hex_lin, write_glb  # noqa: E402
 import fbx  # noqa: E402
 
-SCALE = 1.3
-GAP = 0.015
+# Across, up, along (x, y, z).
+SCALE = np.array([1.43, 1.38, 1.34])
+WHEEL_SCALE = SCALE[1]
+GAP = 0.02
 # How far the springs give at rest: gravity / (4 wheels x suspensionStiffness 30), as restLift in src/car/spec.ts.
 SAG = 9.81 / (4 * 30)
 
@@ -170,13 +174,11 @@ def build(name, packs, outdir):
     # On the ground, centered along the body.
     shift = np.array([0, radius - hub, -(tris[..., 2].max() + tris[..., 2].min()) / 2])
     tris = (tris + shift) * SCALE + np.array([0, SAG, 0])
-    spots = {
-        'wheelFL': (fhw - half_width - GAP, fz),
-        'wheelFR': (-(fhw - half_width - GAP), fz),
-        'wheelRL': (rhw - half_width - GAP, rz),
-        'wheelRR': (-(rhw - half_width - GAP), rz),
-    }
-    spots = {k: (x * SCALE, radius * SCALE + SAG, (z + shift[2]) * SCALE) for k, (x, z) in spots.items()}
+    sx, sy, sz = SCALE
+    front = fhw * sx - half_width * WHEEL_SCALE - GAP
+    rear = rhw * sx - half_width * WHEEL_SCALE - GAP
+    spots = {'wheelFL': (front, fz), 'wheelFR': (-front, fz), 'wheelRL': (rear, rz), 'wheelRR': (-rear, rz)}
+    spots = {k: (x, radius * WHEEL_SCALE + SAG, (z + shift[2]) * sz) for k, (x, z) in spots.items()}
 
     parts, children = {}, []
     for part in ('body', 'headlights', 'taillights'):
@@ -190,7 +192,7 @@ def build(name, packs, outdir):
     tree = [('body', None, children)]
     for wname, (x, y, z) in spots.items():
         wt, col, sh = wheels[1 if x > 0 else -1]
-        wt = wt * SCALE
+        wt = wt * WHEEL_SCALE
         parts[wname] = (wt, col, sh, auto_smooth(wt, 40))
         tree.append((wname, (x, y, z), []))
     path = os.path.join(outdir, f'{name}.glb')
@@ -207,8 +209,8 @@ def build(name, packs, outdir):
     total = sum(len(v[0]) for v in parts.values())
     print(f'{name}: {total} tris, {size / 1024:.0f} KB')
     print(f'  size: length {np.ptp(allb[:, 2]):.3f}, width {np.ptp(allb[:, 0]):.3f}, height {allb[:, 1].max() - SAG:.3f} (all heights below are in the car\'s frame, the ground at {SAG:.4f})')
-    print(f'  body half width at the arches {fhw * SCALE:.3f} / {rhw * SCALE:.3f}, bottom of the paint {tris[is_paint][..., 1].min():.3f}')
-    print(f'  wheels: radius {radius * SCALE:.4f}, front ({spots["wheelFL"][0]:.4f}, {spots["wheelFL"][2]:.4f}), rear ({spots["wheelRL"][0]:.4f}, {spots["wheelRL"][2]:.4f})')
+    print(f'  body half width at the arches {fhw * sx:.3f} / {rhw * sx:.3f}, bottom of the paint {tris[is_paint][..., 1].min():.3f}')
+    print(f'  wheels: radius {radius * WHEEL_SCALE:.4f}, front ({spots["wheelFL"][0]:.4f}, {spots["wheelFL"][2]:.4f}), rear ({spots["wheelRL"][0]:.4f}, {spots["wheelRL"][2]:.4f})')
     print(f'  glass: x {glass[:, 0].max():.3f}, y {glass[:, 1].min():.3f} to {glass[:, 1].max():.3f}, z {glass[:, 2].min():.3f} to {glass[:, 2].max():.3f}; roof {allb[:, 1].max():.3f}')
     print(f'  reverse lamp: x {rx_:.3f}, y {ry_:.3f}, z {rz_ - 0.008 if rz_ is not None else float("nan"):.3f}')
     return path

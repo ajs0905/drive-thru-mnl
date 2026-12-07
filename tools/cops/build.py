@@ -23,7 +23,7 @@ from glbio import auto_smooth, hex_lin, write_glb  # noqa: E402
 from wheels import caliper, make_wheel  # noqa: E402
 
 # Written at this share of the designed size (the cars looked too big next to the traffic).
-SCALE = 0.9
+SCALE = 0.95
 
 # Fleet colors (sRGB hex)
 WHITE = '#f2f3f1'

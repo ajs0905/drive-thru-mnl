@@ -43,7 +43,7 @@ export const COP_NAMES: Record<CopId, string> = {
 };
 
 /** The models' share of their designed size (tools/cops/build.py SCALE). */
-export const COP_SCALE = 0.9;
+export const COP_SCALE = 0.95;
 
 /** From this far from the camera (m), a cop is drawn with its lighter `-far` model. */
 export const COP_LOD = { far: 60 };

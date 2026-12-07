@@ -13,7 +13,7 @@ The CARS tab's pictures in `cars/` are drawn from the cars' own models by `tools
 
 Not in this folder, but from a model pack too: the traffic cone and the concrete barrier of the roadblocks (`src/geometry/kenneyShapes.ts`) are from [City Kit Roads](https://kenney.nl/assets/city-kit-roads) by Kenney (www.kenney.nl), CC0 1.0. Baked into vertex-colored arrays by `tools/kenney-to-ts.ts`.
 
-The player's cars in `cars/` were converted from IceMaan's FBX with `tools/cars/build.py`: scaled up 1.3 times to a real car's size, the wheels placed in each body's own arches, materials baked into vertex colors (each car in its own paint), lamps split out so they can glow. The other body kits and rims in the packs aren't used yet.
+The player's cars in `cars/` were converted from IceMaan's FBX with `tools/cars/build.py`: scaled up (most across, least along) to sit with the traffic and the cops, the wheels placed in each body's own arches, materials baked into vertex colors (each car in its own paint), lamps split out so they can glow. The other body kits and rims in the packs aren't used yet.
 
 `sedan.glb` (the test car the handling was first tuned on; no longer in the CARS tab) was converted from the pack's FBX with `tools/car-to-glb.ts`: scaled to a real sedan's size, materials baked into vertex colors, lamps split out so they can glow. `parked-cars.glb` with `tools/parked-cars-to-glb.ts`: same scale and colors, each car merged into one mesh (wheels and lamps included), with a mask of the painted parts so each parked car can get its own paint.
 

@@ -27,7 +27,7 @@ python3 tools/cops/build.py public/models/cops              # all five, full and
 python3 tools/cops/build.py public/models/cops light-suv    # just one car
 ```
 
-The cars are designed at the sizes in `build.py` and written at `SCALE` (0.9) of them, so
+The cars are designed at the sizes in `build.py` and written at `SCALE` (0.95) of them, so
 they sit with the traffic and the player's cars. The game's specs for these cars
 (`src/car/cops.ts`) use their wheel spots, tire sizes and body size, at the designed sizes
 times the same `COP_SCALE`. If a rebuild moves any of them, update the specs: `tests/copModels.test.ts`

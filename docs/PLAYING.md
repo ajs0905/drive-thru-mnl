@@ -57,7 +57,7 @@ Patrol cars cruise the streets around you and a few more wait parked on side str
 
 ## Cars
 
-The Hot Hatch is yours from the start: light, nimble and easy to drive. Save up for the others in the CARS tab:
+The Hot Hatch is yours from the start: light, nimble and easy to drive, though not fast. Save up for the others in the CARS tab:
 
 - **Compact Coupe** (₱20,000): quicker, with its power in the back wheels; floor it in a turn and the tail swings out.
 - **Supercar** (₱50,000): the fastest car in the city, low and planted, about as quick as the fastest cops.
@@ -94,6 +94,6 @@ Added to the address, for development and bug reports:
 | `?view=map` | Free camera map view, the one map QA's links open |
 | `?cam=x,y,z,tx,ty,tz` | Put the camera at a spot looking at another (three.js coordinates); include it with bug screenshots |
 | `?render=always` | Draw every frame, even when nothing changes |
-| `?drive=patrol-sedan` | Drive a Kamote Mode cop car instead of the Sedan: `patrol-sedan`, `tuner`, `light-suv`, `suv` or `interceptor` |
+| `?drive=supercar` | Drive another car than the one picked, for testing (owned or not, nothing is bought): `hot-hatch`, `compact-coupe` or `supercar`, or a Kamote Mode cop car: `patrol-sedan`, `tuner`, `light-suv`, `suv` or `interceptor` |
 | `?chase` | Start a Kamote Mode chase a moment after driving starts (as KAMOTE in the modes menu does): a patrol car comes after you from behind |
 | `?cops` | Park the five cop cars in a row behind the start, light bars on; drive about 60 m away to see them switch to their lighter far models |

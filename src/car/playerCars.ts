@@ -9,13 +9,15 @@
  * (tools/cars/build.py SAG) and `wheelY` is the wheel radius (springs unloaded).
  *
  * The handling starts from the Sedan's (car/spec.ts, the test car the drive physics was
- * tuned on). Engine force stays about as close to what the rear tires can take as the
- * Sedan's (drive force per rear wheel over frictionSlip x a quarter of the weight, about
- * 1.05 to 1.15, see car/cops.ts); brakes, reverse and the handbrake scale with mass.
+ * tuned on). Engine force is set against what the rear tires can take (drive force per rear
+ * wheel over frictionSlip x a quarter of the weight, see car/cops.ts): under 1 pulls away
+ * gently, about 1.1 is the Sedan's and the Supercar's hard launch. Brakes, reverse and the
+ * handbrake scale with mass.
  *
- * - Hot Hatch (the free starter): about the Sedan's pace, lighter and quicker to turn.
- * - Compact Coupe: faster, with a looser rear that swings out on the throttle.
- * - Supercar: the fastest, low and planted, about an Interceptor's top speed.
+ * - Hot Hatch (the free starter, unupgraded): slower than the Sedan (119 km/h) and gentle
+ *   off the line, but light and quick to turn.
+ * - Compact Coupe: quicker (144 km/h), with a looser rear that swings out on the throttle.
+ * - Supercar: the fastest, low and planted, about an Interceptor's top speed (187 km/h).
  */
 import { SEDAN, type CarSpec, type Tuning, type WheelSpec } from './spec';
 
@@ -64,40 +66,40 @@ function player(
 export const PLAYER_CARS: Record<PlayerCarId, CarSpec> = {
   'hot-hatch': player(
     'hot-hatch',
-    { halfWidth: 0.83, halfLength: 2.07, bottom: 0.44, top: 1.01 },
+    { halfWidth: 0.91, halfLength: 2.13, bottom: 0.46, top: 1.07 },
     {
       mass: 1100,
-      cabin: { halfExtents: [0.72, 0.29, 1.5], y: 1.3, z: -0.45 },
-      centerOfMassY: 0.47,
-      wheelRadius: 0.312,
-      wheels: wheels([0.7035, 1.2322], [0.7068, -1.3676]),
-      reverseLamp: [0.431, 0.831, -2.02],
+      cabin: { halfExtents: [0.79, 0.31, 1.55], y: 1.38, z: -0.47 },
+      centerOfMassY: 0.5,
+      wheelRadius: 0.3312,
+      wheels: wheels([0.7806, 1.2701], [0.7842, -1.4097]),
+      reverseLamp: [0.482, 0.879, -2.082],
     },
-    { engineForce: 7700, topSpeed: 38, frictionSlip: 1.35, steerRate: 2.4, upshift: [8, 15, 22, 30] },
+    { engineForce: 6400, topSpeed: 33, frictionSlip: 1.35, steerRate: 2.4, upshift: [7, 13, 19, 26] },
   ),
   'compact-coupe': player(
     'compact-coupe',
-    { halfWidth: 0.83, halfLength: 2.07, bottom: 0.44, top: 0.96 },
+    { halfWidth: 0.91, halfLength: 2.14, bottom: 0.46, top: 1.02 },
     {
       mass: 1250,
-      cabin: { halfExtents: [0.7, 0.27, 1.4], y: 1.23, z: -0.47 },
-      centerOfMassY: 0.47,
-      wheelRadius: 0.312,
-      wheels: wheels([0.7075, 1.3565], [0.7175, -1.3541]),
-      reverseLamp: [0.328, 0.771, -2.015],
+      cabin: { halfExtents: [0.77, 0.28, 1.45], y: 1.3, z: -0.49 },
+      centerOfMassY: 0.5,
+      wheelRadius: 0.3312,
+      wheels: wheels([0.7847, 1.3982], [0.7956, -1.3958]),
+      reverseLamp: [0.369, 0.815, -2.076],
     },
-    { engineForce: 9200, topSpeed: 44, frictionSlip: 1.35, sustainGrip: 0.3, driftYaw: 2.0, driftPush: 6, upshift: [9, 17, 25, 34] },
+    { engineForce: 8100, topSpeed: 40, frictionSlip: 1.35, sustainGrip: 0.3, driftYaw: 2.0, driftPush: 6, upshift: [8, 15, 23, 31] },
   ),
   supercar: player(
     'supercar',
-    { halfWidth: 0.85, halfLength: 2.14, bottom: 0.45, top: 0.9 },
+    { halfWidth: 0.93, halfLength: 2.21, bottom: 0.47, top: 0.95 },
     {
       mass: 1450,
-      cabin: { halfExtents: [0.72, 0.22, 1.43], y: 1.12, z: -0.17 },
-      centerOfMassY: 0.44,
-      wheelRadius: 0.325,
-      wheels: wheels([0.7256, 1.2418], [0.7103, -1.3849]),
-      reverseLamp: [0.241, 0.807, -2.12],
+      cabin: { halfExtents: [0.79, 0.23, 1.47], y: 1.19, z: -0.18 },
+      centerOfMassY: 0.47,
+      wheelRadius: 0.345,
+      wheels: wheels([0.8052, 1.28], [0.7884, -1.4275]),
+      reverseLamp: [0.274, 0.854, -2.183],
     },
     { engineForce: 12500, topSpeed: 52, frictionSlip: 1.6, sideFriction: 1.15, steerRate: 2.5, downforce: 3, upshift: [10, 19, 28, 37, 45] },
   ),
@@ -108,7 +110,12 @@ export const PLAYER_CAR_IDS = Object.keys(PLAYER_CARS) as PlayerCarId[];
 /** The starter, and what an unknown id drives. */
 export const STARTER: PlayerCarId = 'hot-hatch';
 
+/** The player's car with this id, if there is one (for `?drive=`, testing a car without buying it). */
+export function playerCarById(id: string | null | undefined): CarSpec | undefined {
+  return id && Object.hasOwn(PLAYER_CARS, id) ? PLAYER_CARS[id as PlayerCarId] : undefined;
+}
+
 /** The spec of the player's car with this id (the save's `car`), the starter for anything else. */
 export function playerSpec(id: string | null | undefined): CarSpec {
-  return id && Object.hasOwn(PLAYER_CARS, id) ? PLAYER_CARS[id as PlayerCarId] : PLAYER_CARS[STARTER];
+  return playerCarById(id) ?? PLAYER_CARS[STARTER];
 }

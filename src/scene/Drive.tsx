@@ -21,7 +21,7 @@
  * columns and gate posts in a third one (`posts`: the cops' feelers feel them, the camera
  * doesn't), their light posts, signs and gate arms knockable like the street furniture
  * (deckProps.ts), and the cars in their stalls pooled like the street's. For testing its
- * cars, `car` swaps the player's car (`?drive=` a cop) and `lineup` parks the five cops
+ * cars, `car` swaps the player's car (`?drive=` a cop or any player's car) and `lineup` parks the five cops
  * behind the start (`?cops`, CopLineup.tsx).
  *
  * The player's car is the one picked in the CARS tab (`playerCar`, car/playerCars.ts).
@@ -36,7 +36,7 @@ import { resetSpotFinder } from '../car/resetSpot';
 import { headingOfDirection, spawnOnRoad, yawForHeading, type Spawn } from '../car/spawn';
 import type { ResetPose } from '../car/vehicle';
 import { copById } from '../car/cops';
-import { playerSpec } from '../car/playerCars';
+import { playerCarById, playerSpec } from '../car/playerCars';
 import { restLift, type CarSpec } from '../car/spec';
 import { buildCollision } from '../geometry/collision';
 import { decksOf } from '../geometry/parkingDecks';
@@ -119,7 +119,7 @@ export default function Drive({
   trafficNear?: number;
   /** How far (m) the traffic lights' lamps are drawn lit (as far as the poles themselves). */
   signalsNear?: number;
-  /** The id of a cop car to drive instead of the player's car (car/cops.ts, for testing); anything else means the player's car. */
+  /** For testing: the id of a cop car (car/cops.ts) or a player's car (car/playerCars.ts, owned or not) to drive instead of the picked one; anything else means the picked one. */
   car?: string | null;
   /** The player's car (the save's `car`, car/playerCars.ts); the starter if not given. */
   playerCar?: string;
@@ -128,7 +128,7 @@ export default function Drive({
   /** Settings' Reduce flashing (light bars glow steady). */
   reduceFlashing?: boolean;
 }) {
-  const spec = useMemo(() => copById(car) ?? playerSpec(playerCar), [car, playerCar]);
+  const spec = useMemo(() => copById(car) ?? playerCarById(car) ?? playerSpec(playerCar), [car, playerCar]);
   // The car the drive started with: the start, the ground and the pools are placed for it.
   const [firstSpec] = useState(spec);
   const get = useThree((s) => s.get);

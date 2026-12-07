@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../game/cars';
-import { PLAYER_CAR_IDS, PLAYER_CARS, playerSpec, STARTER } from './playerCars';
+import { PLAYER_CAR_IDS, PLAYER_CARS, playerCarById, playerSpec, STARTER } from './playerCars';
 import { GRAVITY, SEDAN } from './spec';
 
 describe("the player's cars", () => {
@@ -9,16 +9,26 @@ describe("the player's cars", () => {
     for (const id of PLAYER_CAR_IDS) expect(playerSpec(id)).toBe(PLAYER_CARS[id]);
   });
 
-  it('gets faster as they get dearer, the starter at about the Sedan pace', () => {
-    const byPrice = [...CARS].sort((a, b) => a.price - b.price).map((c) => PLAYER_CARS[c.id as keyof typeof PLAYER_CARS]);
-    for (let i = 1; i < byPrice.length; i++) expect(byPrice[i].tuning.topSpeed).toBeGreaterThan(byPrice[i - 1].tuning.topSpeed);
-    expect(PLAYER_CARS[STARTER].tuning.topSpeed).toBeCloseTo(SEDAN.tuning.topSpeed, 0);
+  it('finds a car to test by id (`?drive=`), and nothing for anything else', () => {
+    for (const id of PLAYER_CAR_IDS) expect(playerCarById(id)).toBe(PLAYER_CARS[id]);
+    for (const id of [null, '', 'sedan', 'tuner', '__proto__']) expect(playerCarById(id)).toBeUndefined();
   });
 
-  it("keeps the engine about as close to the rear tires' grip as the Sedan's, so launches don't just spin the wheels", () => {
-    const ratio = (s: typeof SEDAN) => s.tuning.engineForce / 2 / ((s.tuning.frictionSlip * s.mass * GRAVITY) / 4);
+  const ratio = (s: typeof SEDAN) => s.tuning.engineForce / 2 / ((s.tuning.frictionSlip * s.mass * GRAVITY) / 4);
+
+  it('gets faster and pulls harder as they get dearer, the starter below the Sedan', () => {
+    const byPrice = [...CARS].sort((a, b) => a.price - b.price).map((c) => PLAYER_CARS[c.id as keyof typeof PLAYER_CARS]);
+    for (let i = 1; i < byPrice.length; i++) {
+      expect(byPrice[i].tuning.topSpeed).toBeGreaterThan(byPrice[i - 1].tuning.topSpeed);
+      expect(ratio(byPrice[i])).toBeGreaterThan(ratio(byPrice[i - 1]));
+    }
+    expect(PLAYER_CARS[STARTER].tuning.topSpeed).toBeLessThan(SEDAN.tuning.topSpeed);
+    expect(ratio(PLAYER_CARS[STARTER])).toBeLessThan(ratio(SEDAN));
+  });
+
+  it("keeps the engine within what the rear tires can take, so launches don't just spin the wheels", () => {
     for (const id of PLAYER_CAR_IDS) {
-      expect(ratio(PLAYER_CARS[id]), id).toBeGreaterThan(1.0);
+      expect(ratio(PLAYER_CARS[id]), id).toBeGreaterThan(0.8);
       expect(ratio(PLAYER_CARS[id]), id).toBeLessThan(1.15);
     }
   });
