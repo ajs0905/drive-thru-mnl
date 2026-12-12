@@ -24,7 +24,7 @@ export interface Tuning {
   reverseSpeed: number;
   /** Brake impulse per wheel per step, full pedal. */
   brake: number;
-  /** Rear brake with the handbrake (strong: it cuts the engine and stops the car, a bit later than the brake pedal), and the light drag when coasting. */
+  /** Rear brake with the handbrake (strong: it cuts the engine; going straight, controls.ts `STOPPING.handbrakeDrag` slows the car more, so it stops about as soon as on the brake pedal), and the light drag when coasting. */
   handbrake: number;
   coastBrake: number;
   /** Steering lock (radians) at a standstill and at top speed; in between it falls off with speed. */

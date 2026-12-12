@@ -8,8 +8,8 @@ Related: [README](../README.md), [ARCHITECTURE.md](ARCHITECTURE.md) (how each pa
 
 | Action | Keyboard | Phone (held sideways) |
 | --- | --- | --- |
-| Drive | W A S D or the arrow keys | Steering arrows bottom left, brake and gas bottom right |
-| Handbrake and drift | Space (tap it mid-turn, stay on the gas to hold the slide) | Handbrake button beside the pedals |
+| Drive | W A S D or the arrow keys (hold the brake to stop, keep holding to reverse) | Steering arrows bottom left, brake and gas bottom right |
+| Handbrake and drift | Space (tap it mid-turn, stay on the gas to hold the slide; held going straight it stops the car about as fast as the brake) | Handbrake button beside the pedals |
 | Look back | Hold C | Hold the BACK button above the gas |
 | Reset the car | R (also after two seconds stuck upside down) | Reset button top right |
 | Map | M | Tap the minimap |
@@ -39,7 +39,7 @@ Seven runs between curbside loading bays and landmarks, picked from MODES / CARS
 
 ## Kamote Mode (in progress)
 
-Patrol cars cruise the streets around you and a few more wait parked on side streets, lights off. They show on the minimap and the full map as gray arrows, so you can see where they are; the ones with their lights on flash. Break the rules where one can see you (a red light, counterflow, over 80 km/h, rolling a stop sign, wrecking street furniture, hitting a cop car) and the chase is on. You can also start one from MODES / CARS, KAMOTE.
+Patrol cars cruise the streets around you and a few more wait parked on side streets, lights off. The ones near you show on the minimap and the full map as gray arrows; the ones with their lights on flash, wherever they are. Break the rules where one can see you (a red light, counterflow, over 80 km/h, rolling a stop sign, wrecking street furniture, driving into traffic or a parked car, hitting a cop car) and the chase is on. You can also start one from MODES / CARS, KAMOTE.
 
 - **Alert levels:** the violations the cops see, and time in their sight, slowly raise the alert level, 1 to 4 (the four bars by the minimap); the same violation again soon after adds nothing more. Each level brings more cops and faster cars: Patrol Sedans, then Tuners, then Tuners with Light SUVs coming at you head on from the road ahead, then Interceptors with SUVs. The old cars keep chasing until the new ones reach you. Cops spread out round you (behind, beside the doors, ahead) instead of queueing behind, and ones left far behind drop out, with backup coming a few seconds later.
 - **Tactics:** at every level the cops try to box you in, with cops behind, at your doors and ahead of you; one that gets ahead in your way blocks you: at speed it rolls on just slower than you (a rolling roadblock, holding you up while the others close in), under 50 km/h it stops dead, and it may back into you as you come up behind it. To get ahead, cops follow your road round its bends and pull out to pass you, like a player would; they brake for corners in time and slide the tight ones on the handbrake, spin round on it to turn back, and cut across plazas and lots. Up close they PIT your rear corner to spin you, shunt your back bumper, side swipe you toward walls and traffic (from level 2 sometimes both doors at once, a squeeze), ram your side (the SUVs hardest, which can roll you over), come out of side streets aiming for your front (from level 2 one may wait on a side street ahead, lights off, and charge out as you arrive), and from level 2 push into you when you're stopped to keep you there. Higher levels send more cops ahead and hit harder and more often, but only a couple go for you at once and you get a moment after each hit. Ones going for the spot ahead head for where you'll be, often down a parallel street.

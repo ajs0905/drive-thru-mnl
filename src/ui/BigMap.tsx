@@ -17,7 +17,7 @@ import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
 import { CarArrow, Close } from './icons';
 import { COOLDOWN } from '../kamote/chase';
-import { copArrowColors, drawCopArrow, drawHideout, drawMapLabels, drawRoute, drawSearchRing, drawStop, hideoutSpots, MAP_ARROW, MAP_COLORS, QUIET_COP, ROUTE_COLORS, toCanvas, toMap, type MapViewport } from './mapCanvas';
+import { copArrowColors, drawCopArrow, drawHideout, drawMapLabels, drawRoute, drawSearchRing, drawStop, hideoutSpots, MAP_ARROW, MAP_COLORS, QUIET_COP, QUIET_COP_NEAR, ROUTE_COLORS, toCanvas, toMap, type MapViewport } from './mapCanvas';
 import { MapTiles } from './mapTiles';
 
 export function BigMap({
@@ -129,18 +129,19 @@ function startBigMap(el: HTMLCanvasElement, me: HTMLElement | null, data: MapVie
     else if (game.run?.phase === 'intro' || game.run?.phase === 'countdown') drawStop(ctx, game.run.pickup, view, 8 * dpr, ROUTE_COLORS.pickup, 12 * dpr);
     // Kamote Mode: the search ring and the hiding spots; chasing cops, flashing (drawn again a few times a second
     // while the map is open); and the cops with their lights off in gray (patrols and parked
-    // cops, the ones waiting further off too), so the player can see where the cops are.
+    // cops) within `QUIET_COP_NEAR` m of the player, so they can see where the cops nearby are.
     const chase = game.chasing ? game.chase : null;
     if (chase?.cooling && chase.lastSeen) drawSearchRing(ctx, chase.lastSeen.p, COOLDOWN.ring, view, 2.5 * dpr);
     for (const s of hideoutSpots(game)) drawHideout(ctx, s, view, 16 * dpr);
     const arrow = MAP_ARROW.bigmap * dpr;
     let flashing = false;
-    for (const u of game.units.list) if (u.role === 'idle' && !session.cops.has(u.id)) drawCopArrow(ctx, u.spot.p, u.spot.heading, view, arrow, QUIET_COP);
+    const near = (p: readonly [number, number]) => Math.hypot(p[0] - car.x, p[1] - car.y) < QUIET_COP_NEAR;
+    for (const u of game.units.list) if (u.role === 'idle' && !session.cops.has(u.id) && near(u.spot.p)) drawCopArrow(ctx, u.spot.p, u.spot.heading, view, arrow, QUIET_COP);
     for (const cop of session.cops.values()) {
       if (cop.lights) {
         drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, arrow, copArrowColors(performance.now() / 1000, reduceFlashing), arrow / 2);
         flashing = true;
-      } else drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, arrow, QUIET_COP);
+      } else if (near([cop.x, cop.y])) drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, arrow, QUIET_COP);
     }
     if (flashing && !reduceFlashing) setTimeout(redraw, 60);
     if (me) {

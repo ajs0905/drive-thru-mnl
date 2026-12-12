@@ -33,9 +33,9 @@ export class DriveSession {
    * speed (m/s); and for the cargo runs, its smoothed forward acceleration (m/s^2), drifting,
    * and its crash counter, the last crash's speed change (m/s) and whether one is going on;
    * and for Kamote Mode, the street furniture knocked over or broken so far (DamageCount.tsx)
-   * and the crashes into a cop so far (CopCar.tsx).
+   * the crashes into a cop so far (CopCar.tsx), and into traffic and parked cars so far (Car.tsx).
    */
-  readonly car = { x: 0, y: 0, height: 0, heading: 0, speed: 0, placed: false, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false, damage: 0, copHits: 0 };
+  readonly car = { x: 0, y: 0, height: 0, heading: 0, speed: 0, placed: false, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false, damage: 0, copHits: 0, carHits: 0 };
   /**
    * Written by each cop car on the road every frame (CopCar.tsx), by its unit's id
    * (kamote/units.ts): where it is (map position, heading, forward speed), whether it

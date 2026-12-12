@@ -260,7 +260,7 @@ export function CopCar({
     }
     // Disabled: it lies where it is, handbrake on.
     if (unit.role === 'disabled') {
-      if (!poseLost(t, r)) stepVehicle(s.vc, b, specFor(s.specs, spec, 0, s.weight), s.drive, PARKED, dt);
+      if (!poseLost(t, r)) stepVehicle(s.vc, b, specFor(s.specs, spec, 0, s.weight), s.drive, PARKED, dt, false);
       return;
     }
     if (poseLost(t, r) || s.flipped > (inChase ? FLIPPED_CHASING : FLIPPED_FOR)) {
@@ -363,7 +363,7 @@ export function CopCar({
       }
       input = session.hold ? PARKED : s.input;
     }
-    stepVehicle(s.vc, b, specFor(s.specs, spec, s.boost, s.weight), s.drive, input, dt);
+    stepVehicle(s.vc, b, specFor(s.specs, spec, s.boost, s.weight), s.drive, input, dt, false);
     // Crashes: HP lost by what it hit; a hard one can roll it (a heavy car less).
     if (s.drive.impacts !== s.crashId) [s.crashId, s.byPlayer] = [s.drive.impacts, false];
     if (s.drive.crashing && s.collider) {

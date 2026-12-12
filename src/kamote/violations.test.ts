@@ -178,6 +178,17 @@ describe('property damage and ramming', () => {
     expect(kinds(at(watch, 0.5, { copHits: 3 }))).toEqual(['ramming']);
   });
 
+  it('counts hitting traffic or a parked car as reckless driving, a run of hits as one, and not hits from before the watch began', () => {
+    const watch = new ViolationWatch(w);
+    expect(at(watch, 0.5, { carHits: 2 })).toEqual([]);
+    expect(kinds(at(watch, 0.5, { carHits: 3 }))).toEqual(['reckless']);
+    expect(at(watch, 1, { carHits: 5 })).toEqual([]); // the same pile-up
+    expect(at(watch, KAMOTE.carHitWindow + 0.5, { carHits: 5 })).toEqual([]);
+    expect(kinds(at(watch, 0.5, { carHits: 6 }))).toEqual(['reckless']);
+    // Cop hits stay ramming.
+    expect(kinds(at(watch, 0.5, { carHits: 6, copHits: 1 }))).toEqual(['ramming']);
+  });
+
   it("tallies pieces knocked over from the drive's lists, again once one is back on its spot", () => {
     const tally = new DamageTally([[3], []]);
     expect(tally.update(0, [3])).toBe(0);

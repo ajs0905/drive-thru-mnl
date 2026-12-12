@@ -14,7 +14,7 @@ import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
 import { CarArrow } from './icons';
 import { COOLDOWN } from '../kamote/chase';
-import { copArrowColors, drawCopArrow, drawHideout, drawRoute, drawSearchRing, drawStop, hideoutSpots, nearestSpot, MAP_ARROW, MAP_COLORS, QUIET_COP, ROUTE_COLORS, toCanvas, type MapViewport } from './mapCanvas';
+import { copArrowColors, drawCopArrow, drawHideout, drawRoute, drawSearchRing, drawStop, hideoutSpots, nearestSpot, MAP_ARROW, MAP_COLORS, QUIET_COP, QUIET_COP_NEAR, ROUTE_COLORS, toCanvas, type MapViewport } from './mapCanvas';
 import { MapTiles } from './mapTiles';
 import { RunHud } from './RunHud';
 import { StreetSign } from './streetSign';
@@ -121,7 +121,7 @@ export function Hud({
  * One minimap frame: the map turned so the car points up, the GPS route and its stop, and
  * Kamote Mode's cops: the search ring where they lost the player, the hiding bays (while
  * they show: the nearest one pointed to when it's off the map), chasing cops flashing, the ones with their lights off in gray (patrols and
- * parked cops too, so the player can see where the cops are). False if some tiles weren't drawn yet.
+ * parked cops too, within `QUIET_COP_NEAR` m, so the player can see where the cops nearby are). False if some tiles weren't drawn yet.
  */
 function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x: number; y: number; heading: number }, game: GameSession, cops: DriveSession['cops'], time: number, reduceFlashing: boolean, debug: boolean): boolean {
   if (!canvas) return false;
@@ -179,7 +179,7 @@ function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x
   const size = w * MAP_ARROW.minimap;
   for (const cop of cops.values()) {
     if (cop.lights) drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, size, copArrowColors(time, reduceFlashing), size / 2);
-    else drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, size, QUIET_COP);
+    else if (Math.hypot(cop.x - car.x, cop.y - car.y) < QUIET_COP_NEAR) drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, size, QUIET_COP);
   }
   return complete;
 }

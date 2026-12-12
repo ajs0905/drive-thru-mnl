@@ -34,6 +34,7 @@ function step(game: GameSession, session: DriveSession, car: CarState, paused: b
   car.crashing = c.crashing;
   car.damage = c.damage;
   car.copHits = c.copHits;
+  car.carHits = c.carHits;
   car.disabled = session.takeDisabled();
   sightings(session, car);
   // A long gap (a slow frame) isn't time to count against the run.

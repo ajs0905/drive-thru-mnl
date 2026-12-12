@@ -31,6 +31,8 @@ import { sirenGlow } from '../car/sirens';
 import { restLift, wheelHardPoint, type CarSpec } from '../car/spec';
 import { cabinCollider, chassisCollider, newDriveState, poseLost, resetOnGround, RESET, setupWheels, stepVehicle, type DriveState, type ResetPose, type VehicleController } from '../car/vehicle';
 import { crashRollStep, newCrashRoll } from '../kamote/takedowns';
+import { KAMOTE } from '../kamote/violations';
+import { CAR_BODY } from '../car/parked';
 import { setCarIndoor } from './carShine';
 import { blinkAfterReset, blobShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
 import { mergeKeys, type DriveSession } from './driveSession';
@@ -95,7 +97,7 @@ export function Car({
   const own = useRef<RapierRigidBody>(null);
   const body = bodyRef ?? own;
   const { world, rapier } = useRapier();
-  const sim = useRef({ vc: null as VehicleController | null, drive: newDriveState(), keys: { ...NO_KEYS }, held: { ...NO_KEYS }, reset: false, stuck: 0, time: 0, lastReset: -Infinity, roll: newCrashRoll(), good: { x: spawn.position[0], y: spawn.position[1], z: spawn.position[2], heading: 0 } });
+  const sim = useRef({ vc: null as VehicleController | null, drive: newDriveState(), keys: { ...NO_KEYS }, held: { ...NO_KEYS }, reset: false, stuck: 0, time: 0, lastReset: -Infinity, roll: newCrashRoll(), carImpacts: 0, before: [0, 0] as [number, number], good: { x: spawn.position[0], y: spawn.position[1], z: spawn.position[2], heading: 0 } });
   const view = useRef({
     dir: [0, 1] as [number, number],
     placed: false,
@@ -213,6 +215,11 @@ export function Car({
     // In a Kamote Mode chase, a hard crash can roll the car (kamote/takedowns.ts).
     const roll = crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing);
     if (session?.bigHits) rollPush(b, roll);
+    // Kamote Mode's reckless driving: a crash the player drove into a traffic or parked car.
+    if (session && s.drive.impacts > s.carImpacts && droveIntoCar(w, b, s.before)) session.car.carHits++;
+    s.carImpacts = s.drive.impacts;
+    const v = b.linvel();
+    [s.before[0], s.before[1]] = [v.x, v.z];
   });
 
   useFrame((state, frameDt) => {
@@ -367,4 +374,29 @@ function writeCar(session: DriveSession, pos: Vector3, fwd: Vector3, speed: numb
   c.impact = drive.impact;
   c.crashing = drive.crashing;
   c.placed = true;
+}
+
+/**
+ * Did the car just crash into a traffic or parked car (a body marked `CAR_BODY`) by driving
+ * into it: touching it, having come at it (its velocity going into the last step, `before`,
+ * three.js x and z, pointing its way) faster than `KAMOTE.carHitKmh`? Being hit doesn't count.
+ */
+function droveIntoCar(world: ReturnType<typeof useRapier>['world'], body: RapierRigidBody, before: [number, number]): boolean {
+  if (Math.hypot(before[0], before[1]) * 3.6 < KAMOTE.carHitKmh) return false;
+  const p = body.translation();
+  let hit = false;
+  for (let i = 0; i < body.numColliders() && !hit; i++) {
+    const own = body.collider(i);
+    world.contactPairsWith(own, (other) => {
+      const parent = other.parent();
+      if (hit || !parent || parent.userData !== CAR_BODY) return;
+      let touching = false;
+      world.contactPair(own, other, (m) => {
+        if (m.numSolverContacts() > 0) touching = true;
+      });
+      const o = parent.translation();
+      if (touching && before[0] * (o.x - p.x) + before[1] * (o.z - p.z) > 0) hit = true;
+    });
+  }
+  return hit;
 }

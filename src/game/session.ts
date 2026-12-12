@@ -78,13 +78,15 @@ export interface CopSighting {
 
 /**
  * What the car reports each frame: the run's signals plus where it points and how high it
- * is, street furniture knocked over and hits on cops so far, and the cop cars on the road.
+ * is, street furniture knocked over and hits on cops and other cars so far, and the cop cars on the road.
  */
 export interface CarState extends CarSignals {
   heading: number;
   height: number;
   damage?: number;
   copHits?: number;
+  /** Hits on traffic and parked cars so far, the player's doing (kamote/violations.ts reckless driving). */
+  carHits?: number;
   cops?: CopSighting[];
   /** Cop cars the drive found disabled since the last frame (unit ids): flipped over, or slammed into something (kamote/takedowns.ts). */
   disabled?: number[];
@@ -602,7 +604,7 @@ export class GameSession {
       this.watch ??= new ViolationWatch({ graph: this.graph, roads: this.map.roads, signals: this.signals, stopEdges: stopSignEdges(this.graph, this.map.dressing ?? []) });
       // While alerted, speeding goes by the posted limits.
       this.watch.alerted = this.layLow !== null;
-      for (const v of this.watch.step({ p: car.p, heading: car.heading, height: car.height, speed: car.speed, damage: car.damage ?? 0, copHits: car.copHits ?? 0 }, dt)) changed = this.onViolation(v, reports) || changed;
+      for (const v of this.watch.step({ p: car.p, heading: car.heading, height: car.height, speed: car.speed, damage: car.damage ?? 0, copHits: car.copHits ?? 0, carHits: car.carHits ?? 0 }, dt)) changed = this.onViolation(v, reports) || changed;
     }
     // Cop cars disabled in the chase: out of it, counted for the payout, UNIT DISABLED.
     for (const id of car.disabled ?? []) {

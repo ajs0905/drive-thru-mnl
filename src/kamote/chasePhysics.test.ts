@@ -49,7 +49,7 @@ describe('a chase in Rapier', () => {
       const c = pose(cop.body, cop.vc.currentVehicleSpeed());
       const p = pose(player.body, player.vc.currentVehicleSpeed());
       pursue(driver, c, p, true, cop.spec.tuning.topSpeed, DT, input);
-      stepVehicle(cop.vc, cop.body, cop.spec, cop.state, input, DT);
+      stepVehicle(cop.vc, cop.body, cop.spec, cop.state, input, DT, false);
       stepVehicle(player.vc, player.body, player.spec, player.state, hold, DT);
       world.step();
       if (i > 60) closest = Math.min(closest, Math.hypot(c.p[0] - p.p[0], c.p[1] - p.p[1]));

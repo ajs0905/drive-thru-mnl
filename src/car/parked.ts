@@ -119,6 +119,9 @@ export function poolFor(
  * three.js space) like the model, a box collider from just above the ground to about the
  * roofline. It wakes when something hits it.
  */
+/** The `userData` on the bodies of cars that aren't cops (parked and traffic cars), so a crash into one can be told from one into a prop or a wall. */
+export const CAR_BODY = 'car';
+
 export function createParkedBody(
   rapier: typeof RAPIER,
   world: RAPIER.World,
@@ -144,6 +147,7 @@ export function createParkedBody(
       .setRestitution(0.1),
     body,
   );
+  body.userData = CAR_BODY;
   body.sleep();
   return body;
 }

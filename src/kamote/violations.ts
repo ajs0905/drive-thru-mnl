@@ -18,6 +18,9 @@
  *   cones and barriers (a counter the drive keeps). A spree within `damageWindow` s is one.
  * - **Ramming a patrol unit**: hits on cop cars (a counter, once there are cops), each
  *   hit more than `ramWindow` s after the last one counts again.
+ * - **Reckless driving**: the player's car hitting a traffic or parked car (a counter the
+ *   drive keeps: only hits the player drives into, not being hit), a run of hits within
+ *   `carHitWindow` s of each other being one.
  *
  * Each one re-arms: a long stretch of speeding or counterflow is one violation, and the
  * next needs the car back within the rules for `KAMOTE.rearmFor` s first.
@@ -27,7 +30,7 @@ import type { Dressing, Point, Road } from '../map/types';
 import { internalEdge } from '../traffic/junctions';
 import type { Lamp } from '../traffic/signals';
 
-export type ViolationKind = 'red-light' | 'counterflow' | 'speeding' | 'stop-sign' | 'property' | 'ramming';
+export type ViolationKind = 'red-light' | 'counterflow' | 'speeding' | 'stop-sign' | 'property' | 'ramming' | 'reckless';
 
 /** What each violation is called on screen, and what it's worth toward the alert level (tuned in K6). */
 export const VIOLATIONS: Record<ViolationKind, { label: string; points: number }> = {
@@ -37,6 +40,7 @@ export const VIOLATIONS: Record<ViolationKind, { label: string; points: number }
   'stop-sign': { label: 'DISREGARDING A STOP SIGN', points: 2 },
   property: { label: 'RECKLESS PROPERTY DAMAGE', points: 1 },
   ramming: { label: 'RAMMING A PATROL UNIT', points: 4 },
+  reckless: { label: 'RECKLESS DRIVING', points: 2 },
 };
 
 export const KAMOTE = {
@@ -67,6 +71,9 @@ export const KAMOTE = {
   /** Damage within this many seconds of the last counts as the same spree; hits on cops this far apart count again. */
   damageWindow: 3,
   ramWindow: 1.5,
+  /** Hits on traffic and parked cars within this many seconds of the last count as one; only hits driven in faster than `carHitKmh` count (the drive checks). */
+  carHitWindow: 3,
+  carHitKmh: 10,
   /** A jump farther than this in one step (m) is a reset or a teleport: nothing crossed on the way. */
   jump: 30,
 };
@@ -138,6 +145,8 @@ export interface KamoteCar {
   damage: number;
   /** Hits on cop cars so far. */
   copHits: number;
+  /** Hits on traffic and parked cars so far (the player's doing). */
+  carHits?: number;
 }
 
 export interface Violation {
@@ -173,6 +182,8 @@ export class ViolationWatch {
   private damageAt = -Infinity;
   private hits: number | null = null;
   private hitAt = -Infinity;
+  private carHits: number | null = null;
+  private carHitAt = -Infinity;
 
   constructor(world: KamoteWorld) {
     this.world = world;
@@ -272,6 +283,12 @@ export class ViolationWatch {
       this.hitAt = this.time;
     }
     this.hits = car.copHits;
+    const carHits = car.carHits ?? 0;
+    if (this.carHits !== null && carHits > this.carHits) {
+      if (this.time - this.carHitAt > KAMOTE.carHitWindow) add('reckless');
+      this.carHitAt = this.time;
+    }
+    this.carHits = carHits;
 
     return found;
   }

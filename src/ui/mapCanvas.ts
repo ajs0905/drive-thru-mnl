@@ -267,8 +267,9 @@ export function copArrowColors(time: number, reduceFlashing: boolean): { fill: s
   return { fill: g.red >= 0.5 ? '#ff3b30' : g.blue >= 0.5 ? '#2f6bff' : '#ffffff', edge: '#111111' };
 }
 
-/** A cop car with its lights off (waiting, or leaving a chase) on a map: gray. */
+/** A cop car with its lights off (patrolling, waiting, or leaving a chase) on a map: gray, and only within `QUIET_COP_NEAR` m of the player (the cops nearby, not every one about). */
 export const QUIET_COP = { fill: '#9aa3ad', edge: '#111111' };
+export const QUIET_COP_NEAR = 250;
 
 /**
  * The arrows' sizes on the maps, the player's and the cops' alike: a share of the

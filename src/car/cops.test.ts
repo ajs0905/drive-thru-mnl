@@ -109,7 +109,7 @@ type Cop = ReturnType<typeof makeCop>;
 function drive(car: Cop, partial: Partial<DriveInput>, seconds: number) {
   const input: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, ...partial };
   for (let i = 0; i < Math.round(seconds / DT); i++) {
-    stepVehicle(car.vc, car.body, car.spec, car.state, input, DT);
+    stepVehicle(car.vc, car.body, car.spec, car.state, input, DT, false);
     car.world.step();
     car.time += DT;
     const r = car.body.rotation();

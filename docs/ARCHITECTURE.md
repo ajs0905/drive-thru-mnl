@@ -292,7 +292,7 @@ flowchart LR
 
 - **Tile manager:** keeps tiles within a radius of the car loaded (radius set by the quality tier), builds meshes in a worker, disposes GPU buffers for tiles that fall out of range, and reuses objects instead of reallocating them.
 - **Game loop:** physics at a fixed step (for example 60 Hz), rendering interpolated, so handling doesn't depend on frame rate.
-- **Physics:** Rapier ray-cast vehicle with arcade assists, fixed 60 Hz step, rendering interpolated ([ADR 0008](decisions/0008-car-physics.md)). Colliders from the map: flat ground, plus two static meshes for walls and for structures (decks, ramps, posts), built once per drive.
+- **Physics:** Rapier ray-cast vehicle with arcade assists, fixed 60 Hz step, rendering interpolated ([ADR 0008](decisions/0008-car-physics.md)). The wheel brakes' grip fades as the car slows, so the player's car finishes a stop at a steady rate, a coasting car rolls to a stop, the brake holds it a moment before reversing, and the handbrake held going straight slows it as hard as the brake (`car/controls.ts` `STOPPING`; the cops drive without it). Colliders from the map: flat ground, plus two static meshes for walls and for structures (decks, ramps, posts), built once per drive.
 
 ## 7. Rendering strategy
 

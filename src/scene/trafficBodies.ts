@@ -15,7 +15,7 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
-import { PARKED_MODELS } from '../car/parked';
+import { CAR_BODY, PARKED_MODELS } from '../car/parked';
 import { yawForHeading } from '../car/spawn';
 import { closestOnBox, IMPACT, impactOf, leverPoint, type Vec2 } from '../traffic/impact';
 import type { Agent, Obstacle, TrafficSim } from '../traffic/sim';
@@ -194,6 +194,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
     }
     if (!body) {
       body = world.createRigidBody(rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(a.x, roadY(sim, a), -a.y).setRotation(carRotation(a.heading, a.pitch, q)).setLinearDamping(0.1).setAngularDamping(KNOCKED.angularDamping));
+      body.userData = CAR_BODY;
       const hy = 0.75;
       world.createCollider(rapier.ColliderDesc.cuboid(a.width / 2, hy, a.len / 2).setTranslation(0, hy + 0.01, 0).setMass(massOf(a)).setFriction(KNOCKED.friction).setFrictionCombineRule(rapier.CoefficientCombineRule.Min).setRestitution(0.1), body);
       bodies.map.set(a.id, body);
