@@ -638,6 +638,8 @@ export class Units {
     const lineup = LINEUP[Math.min(LINEUP.length, Math.max(1, level)) - 1];
     // A level up: the new kind's first car comes soon.
     if (level > this.level) this.backupIn = Math.min(this.backupIn, UNITS.backupOnLevel);
+    // Up to level 3 or 4: the next roadblock try comes soon (the wait at the level below may have been long).
+    if (level > this.level && level >= ROADBLOCKS.from) this.blockIn = Math.min(this.blockIn, ROADBLOCKS.first);
     this.level = level;
     // The lineup: chasers only (ambushers, roadblock cars and side street cops come on top, by their own counts only).
     const most = Math.min(lineup.chasers, cap);
@@ -726,28 +728,18 @@ export class Units {
       }
     }
 
-    // Roadblocks (from level 3), by chance, down the road ahead and out of sight.
-    if (level >= ROADBLOCKS.from) {
+    // Roadblocks (from level 3), by chance, down the road ahead and out of sight. The wait
+    // only counts down while none is up, so the next comes a while after the last one ends.
+    if (level >= ROADBLOCKS.from && !this.list.some((u) => u.role === 'block')) {
       this.blockIn -= dt;
       if (this.blockIn <= 0) {
         const every = ROADBLOCKS.every[Math.min(ROADBLOCKS.every.length, level) - 1] || 40;
         this.blockIn = every * (0.7 + 0.6 * this.random());
-        const manned = this.list.some((u) => u.role === 'block');
         const chance = ROADBLOCKS.chance[Math.min(ROADBLOCKS.chance.length, level) - 1] ?? 0;
-        if (seen && !manned && this.random() < chance) {
-          for (const m of ROADBLOCKS.ahead) {
-            const site = roadblockSite(this.graph, player, m);
-            if (!site || !this.unseen(player.p, site.p)) continue;
-            const { cars, pieces } = roadblockLayout(site, this.random, level, lineup.chaser);
-            // Not on a parked car or another cop; on top of the lineup (one roadblock at a time, no other limit).
-            if (!cars.every((c) => this.clearAt(c.spot.p))) continue;
-            const units = cars.map((c) => this.add(c.kind, 'block', c.spot).id);
-            const b: ChaseRoadblock = { id: this.nextBlock++, p: site.p, heading: site.heading, z: site.z, w: site.w, pieces, units, time: 0 };
-            this.roadblocks.push(b);
-            this.roadblockVersion++;
-            events.push({ type: 'roadblock', id: b.id });
-            break;
-          }
+        if (this.random() < chance) {
+          // Tried again soon when there's no spot for one (not seen, or nowhere out of sight ahead).
+          if (!seen) this.blockIn = ROADBLOCKS.retry;
+          else if (!this.placeRoadblock(level, lineup.chaser, player, events)) this.blockIn = ROADBLOCKS.retry;
         }
       }
     }
@@ -859,6 +851,23 @@ export class Units {
     const side = () => this.findSpot(player.p, AMBUSH.side[0], AMBUSH.side[1], false, player.heading, undefined, (x) => along(x.p) > AMBUSH.side[0] * 0.5 && this.unseen(player.p, x.p));
     // The road ahead first; a side street only when there's no spot on it.
     return road() ?? side();
+  }
+
+  /** A roadblock down the road ahead, at the first distance with a spot out of sight and clear of parked cars and other cops (on top of the lineup: one at a time, no other limit). False when there's none. */
+  private placeRoadblock(level: number, chaser: CopId, player: PlayerSpot, events: UnitEvent[]): boolean {
+    for (const m of ROADBLOCKS.ahead) {
+      const site = roadblockSite(this.graph, player, m);
+      if (!site || !this.unseen(player.p, site.p)) continue;
+      const { cars, pieces } = roadblockLayout(site, this.random, level, chaser);
+      if (!cars.every((c) => this.clearAt(c.spot.p))) continue;
+      const units = cars.map((c) => this.add(c.kind, 'block', c.spot).id);
+      const b: ChaseRoadblock = { id: this.nextBlock++, p: site.p, heading: site.heading, z: site.z, w: site.w, pieces, units, time: 0 };
+      this.roadblocks.push(b);
+      this.roadblockVersion++;
+      events.push({ type: 'roadblock', id: b.id });
+      return true;
+    }
+    return false;
   }
 
   /** Where a cop waits to charge out: on a side street coming into a junction ahead of the player, out of their sight. */

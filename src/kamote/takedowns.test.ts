@@ -17,6 +17,13 @@ describe('hard crashes', () => {
     expect(TAKEDOWN.otherRoll).toBeLessThan(1);
   });
 
+  it('roll a cruising cop over from a fair side hit by the player', () => {
+    // Roughly: a car about 1.8 m wide with its weight about 0.55 m up needs about 2.7 rad/s of roll to tip over its wheels;
+    // a 12 m/s side hit (about 43 km/h) by the player clears it at the cop's cruising weight (rolled / max(1, weight)).
+    expect(crashRoll(12, TAKEDOWN.byPlayer) / Math.max(1, WEIGHT.cruise)).toBeGreaterThan(3);
+    expect(crashRoll(5, TAKEDOWN.byPlayer)).toBe(0);
+  });
+
   it('roll the car the way it was pushed, once per crash as it builds up, and not for a straight-on one', () => {
     const t = newCrashRoll();
     // Pushed left (+) by a growing crash: the top tips left (-).

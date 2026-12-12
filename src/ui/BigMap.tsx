@@ -128,20 +128,19 @@ function startBigMap(el: HTMLCanvasElement, me: HTMLElement | null, data: MapVie
     if (gps) drawStop(ctx, gps.target, view, 8 * dpr, gps.kind === 'pickup' ? ROUTE_COLORS.pickup : ROUTE_COLORS.dropoff, 12 * dpr);
     else if (game.run?.phase === 'intro' || game.run?.phase === 'countdown') drawStop(ctx, game.run.pickup, view, 8 * dpr, ROUTE_COLORS.pickup, 12 * dpr);
     // Kamote Mode: the search ring and the hiding spots; chasing cops, flashing (drawn again a few times a second
-    // while the map is open); and while alerted or in a chase, the cops with their lights
-    // off in gray, the ones waiting further off too.
+    // while the map is open); and the cops with their lights off in gray (patrols and parked
+    // cops, the ones waiting further off too), so the player can see where the cops are.
     const chase = game.chasing ? game.chase : null;
     if (chase?.cooling && chase.lastSeen) drawSearchRing(ctx, chase.lastSeen.p, COOLDOWN.ring, view, 2.5 * dpr);
     for (const s of hideoutSpots(game)) drawHideout(ctx, s, view, 16 * dpr);
     const arrow = MAP_ARROW.bigmap * dpr;
-    const quiet = chase !== null || game.layLow !== null;
     let flashing = false;
-    if (quiet) for (const u of game.units.list) if (u.role === 'idle' && !session.cops.has(u.id)) drawCopArrow(ctx, u.spot.p, u.spot.heading, view, arrow, QUIET_COP);
+    for (const u of game.units.list) if (u.role === 'idle' && !session.cops.has(u.id)) drawCopArrow(ctx, u.spot.p, u.spot.heading, view, arrow, QUIET_COP);
     for (const cop of session.cops.values()) {
       if (cop.lights) {
         drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, arrow, copArrowColors(performance.now() / 1000, reduceFlashing), arrow / 2);
         flashing = true;
-      } else if (quiet) drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, arrow, QUIET_COP);
+      } else drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, arrow, QUIET_COP);
     }
     if (flashing && !reduceFlashing) setTimeout(redraw, 60);
     if (me) {

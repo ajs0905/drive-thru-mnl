@@ -26,7 +26,7 @@ import type { CopId } from '../car/cops';
 export const TAKEDOWN = {
   crash: { from: 12, roll: 0.25, most: 3 },
   /** A cop hit by the player's car rolls more easily (`byPlayer`); one crashing into anything else, only `otherRoll` of the usual. */
-  byPlayer: { from: 7, roll: 0.32, most: 4 },
+  byPlayer: { from: 5, roll: 0.45, most: 5 },
   otherRoll: 0.35,
   /**
    * Tilted past 75 degrees (the car's up vector's height under `tiltUp`, cos 75) for

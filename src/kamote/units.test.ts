@@ -389,6 +389,38 @@ describe('roadblocks and disabled units', () => {
     expect(events.some((e) => e.type === 'lost' && e.id === first.id)).toBe(true);
   });
 
+  it('waits for the next roadblock only once the last one is gone, and much sooner at level 4', () => {
+    const units = new Units(graph, seeded(5));
+    units.startChase(player);
+    /** Seconds until a roadblock is set up at `level` (Infinity if none in `most` s). */
+    const until = (level: number, most: number) => {
+      for (let t = 0; t < most; t += 1) if (run(units, { level }, 1).some((e) => e.type === 'roadblock')) return t + 1;
+      return Infinity;
+    };
+    const gone = (level: number) => {
+      for (let t = 0; t < ROADBLOCKS.for + 5 && units.list.some((u) => u.role === 'block'); t += 1) run(units, { level }, 1);
+      expect(units.list.some((u) => u.role === 'block')).toBe(false);
+    };
+    // Level 3: the first a few seconds in.
+    expect(until(3, ROADBLOCKS.first + ROADBLOCKS.every[2] * 4)).toBeLessThan(Infinity);
+    // While it's up, no second one; then, gone, the wait starts (a long one at level 3).
+    gone(3);
+    // Up to level 4: the next comes within `first` s (plus a few tries for a spot), not after level 3's wait.
+    expect(until(4, ROADBLOCKS.every[2])).toBeLessThanOrEqual(ROADBLOCKS.first + ROADBLOCKS.retry * 3 + 1);
+    // At level 4, the next one within `every` (and a few tries) of the last one going.
+    gone(4);
+    expect(until(4, ROADBLOCKS.every[2] * 2)).toBeLessThanOrEqual(ROADBLOCKS.every[3] * 1.3 + ROADBLOCKS.retry * 3 + 1);
+  });
+
+  it('tries for a roadblock again soon after one that came while the player was out of sight', () => {
+    const units = new Units(graph, seeded(5));
+    units.startChase(player);
+    expect(run(units, { level: 4, seen: false }, ROADBLOCKS.every[3] * 3).some((e) => e.type === 'roadblock')).toBe(false);
+    let t = 0;
+    while (t < ROADBLOCKS.every[3] && !run(units, { level: 4 }, 1).some((e) => e.type === 'roadblock')) t += 1;
+    expect(t + 1).toBeLessThanOrEqual(ROADBLOCKS.retry + 1);
+  });
+
   it('sets up no roadblock below level 3', () => {
     const units = new Units(graph, seeded(5));
     units.startChase(player);

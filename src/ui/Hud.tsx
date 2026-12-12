@@ -120,8 +120,8 @@ export function Hud({
 /**
  * One minimap frame: the map turned so the car points up, the GPS route and its stop, and
  * Kamote Mode's cops: the search ring where they lost the player, the hiding bays (while
- * they show: the nearest one pointed to when it's off the map), chasing cops flashing, the ones with their lights off in gray (only while alerted or in a chase: in free roam
- * the cops waiting about aren't given away). False if some tiles weren't drawn yet.
+ * they show: the nearest one pointed to when it's off the map), chasing cops flashing, the ones with their lights off in gray (patrols and
+ * parked cops too, so the player can see where the cops are). False if some tiles weren't drawn yet.
  */
 function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x: number; y: number; heading: number }, game: GameSession, cops: DriveSession['cops'], time: number, reduceFlashing: boolean, debug: boolean): boolean {
   if (!canvas) return false;
@@ -177,10 +177,9 @@ function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x
     ctx.restore();
   }
   const size = w * MAP_ARROW.minimap;
-  const quiet = chase !== null || game.layLow !== null || debug;
   for (const cop of cops.values()) {
     if (cop.lights) drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, size, copArrowColors(time, reduceFlashing), size / 2);
-    else if (quiet) drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, size, QUIET_COP);
+    else drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, size, QUIET_COP);
   }
   return complete;
 }

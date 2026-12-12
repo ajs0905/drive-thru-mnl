@@ -20,8 +20,10 @@ import { anchorPose, type RoadGraph } from '../routing/graph';
 import { spawnAhead, type Spot } from './pursuit';
 
 /**
- * From alert level `from`: seconds between tries at each level (and before the first), the
- * chance a try comes at each level (fewer at 3, many more at 4), how far ahead along the road (m: the first one that's a fit, still
+ * From alert level `from`: seconds between tries at each level, counted only while no
+ * roadblock is up (and at most `first` s after the level goes up to 3 or 4), the chance a
+ * try comes at each level (often at 3, every time at 4), `retry` s to the next try when a
+ * try that came found no spot out of sight, how far ahead along the road (m: the first one that's a fit, still
  * well ahead of the player as the crow flies),
  * how long the cars wait there at most (s), how far past them the player must be for them
  * to give chase (m), and when a roadblock's pieces go (the player this far from it, with
@@ -30,9 +32,10 @@ import { spawnAhead, type Spot } from './pursuit';
  */
 export const ROADBLOCKS = {
   from: 3,
-  every: [0, 0, 60, 20],
-  first: 15,
-  chance: [0, 0, 0.5, 0.9],
+  every: [0, 0, 35, 12],
+  first: 8,
+  chance: [0, 0, 0.6, 1],
+  retry: 3,
   ahead: [170, 200, 230, 260, 290, 320],
   for: 45,
   passed: 8,
