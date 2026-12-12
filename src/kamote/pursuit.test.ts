@@ -10,7 +10,7 @@ import type { MapData, Point } from '../map/types';
 import { anchorPose, buildRoadGraph, snap } from '../routing/graph';
 import type { Route } from '../routing/route';
 import { CHASE } from './chase';
-import { boosted, CATCH_UP, catchUp, cutoffTarget, endMove, huntTarget, newCatchUp, newDriver, pursue, PURSUIT, PURSUIT_MOVES, setRoute, catchUpDistance, slotOffset, slotPoint, SLOT, spawnAhead, spawnBehind, tacticFor, ROLLING, roadSlot, trackRoute, wantsRoute, type Feelers, type Moving } from './pursuit';
+import { boosted, CATCH_UP, catchUp, cornerSpeed, cutoffTarget, endMove, huntTarget, newCatchUp, roadGuess, SEARCH, searchRing, travelling, newDriver, pursue, PURSUIT, PURSUIT_MOVES, setRoute, catchUpDistance, slotOffset, slotPoint, SLOT, spawnAhead, spawnBehind, tacticFor, ROLLING, roadSlot, trackRoute, wantsRoute, CLEAR, type Feelers, type Moving } from './pursuit';
 import { followGap, MoveBudget, pitRest, pitSpin, ramRest, TACTICS } from './tactics';
 
 const DT = 1 / 60;
@@ -87,6 +87,38 @@ describe('the cop driving', () => {
     }
     expect(off).toBeLessThan(6);
     expect(cop.p[1]).toBeGreaterThan(80); // round the corner and up the second leg
+  });
+
+  it('brakes for a corner in time like a player, and takes gentle bends fast', () => {
+    const corner = route([[0, 0], [200, 0], [200, 200]]);
+    // Far off: flat out. Near: slowed to about what the corner allows; on it, no slower than the slowest.
+    expect(cornerSpeed(corner, 0, 30, 45)).toBe(45);
+    const at = (s: number) => cornerSpeed(corner, s, 20, 45);
+    expect(at(195)).toBeLessThan(11);
+    expect(at(195)).toBeGreaterThanOrEqual(PURSUIT.slowest);
+    // Braking for it gets harder the nearer it is: the speed allowed falls as it closes in.
+    expect(at(150)).toBeGreaterThan(at(170));
+    expect(at(170)).toBeGreaterThan(at(190));
+    // From high speed it starts braking further back.
+    expect(cornerSpeed(corner, 80, 45, 45)).toBeLessThan(45);
+    // A wide sweeping bend (a 150 m radius, quarter turn): barely slower.
+    const arc: Point[] = Array.from({ length: 31 }, (_, i) => [150 * Math.sin((i / 30) * (Math.PI / 2)), 150 - 150 * Math.cos((i / 30) * (Math.PI / 2))]);
+    expect(cornerSpeed(route(arc), 0, 30, 45)).toBeGreaterThan(30);
+  });
+
+  it('takes a city corner at speed without running wide into the wall', () => {
+    const r = route([[0, 0], [150, 0], [150, 150]]);
+    const cop: Moving = { p: [0, 0], heading: 0, speed: 25 };
+    const d = newDriver();
+    setRoute(d, r);
+    let off = 0;
+    for (let t = 0; t < 20; t += DT) {
+      move(cop, pursue(d, cop, { p: [150, 150], heading: Math.PI / 2, speed: 0 }, false, 45, DT, input()), DT);
+      const [x, y] = cop.p;
+      off = Math.max(off, Math.min(Math.hypot(x - Math.min(150, Math.max(0, x)), y), Math.hypot(x - 150, y - Math.min(150, Math.max(0, y)))));
+    }
+    expect(off).toBeLessThan(5);
+    expect(cop.p[1]).toBeGreaterThan(60);
   });
 
   it('turns around for a player behind it instead of stopping there', () => {
@@ -204,6 +236,30 @@ describe('the cop driving', () => {
     expect(later[1]).toBeCloseTo(80);
     // Only so far: the player could have turned off anywhere.
     expect(huntTarget(last, 60).p[1]).toBeCloseTo(50 + 10 * PURSUIT.guessFor);
+  });
+
+  it("follows a fast getaway down the player's road, not just round where they were last seen", () => {
+    const graph = buildRoadGraph(JSON.parse(bgc) as MapData);
+    let checked = 0;
+    for (const [i, e] of graph.edges.entries()) {
+      if (!e.main || e.length < 300 || Math.max(...e.z) > 0.5 || checked >= 10) continue;
+      const pose = anchorPose(graph, { edge: i, s: 20 });
+      const last = { p: pose.p, heading: pose.heading, speed: 45, z: 0 };
+      const guess = roadGuess(graph, last, 5);
+      // Down the road, about as far as the player got at that speed, and still on a road.
+      const d = Math.hypot(guess.p[0] - last.p[0], guess.p[1] - last.p[1]);
+      expect(d).toBeGreaterThan(45 * 5 * 0.6);
+      expect(d).toBeLessThan(45 * 5 + 1);
+      expect(snap(graph, guess.p)?.d ?? Infinity).toBeLessThan(e.w);
+      // Only up to the guess's limit, then the search ring grows the longer they stay unseen.
+      const far = Math.hypot(roadGuess(graph, last, 60).p[0] - last.p[0], roadGuess(graph, last, 60).p[1] - last.p[1]);
+      expect(far).toBeLessThan(45 * PURSUIT.guessFor + 1);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(3);
+    expect(searchRing(150, PURSUIT.guessFor)).toBe(150);
+    expect(searchRing(150, PURSUIT.guessFor + 10)).toBe(150 + 10 * SEARCH.grow);
+    expect(searchRing(150, 600)).toBe(SEARCH.most);
   });
 
   it('cuts across open ground only when the road way is much longer, or when the player is right there', () => {
@@ -502,6 +558,35 @@ describe('moves by alert level', () => {
     expect(d.move).toBe('reverse');
     expect(out.brake).toBe(1);
     expect(out.throttle).toBe(0);
+  });
+
+  it('backs into a fast player in time: starts further off the faster they close in', () => {
+    // At 20 m/s, 25 m back is just over a second away: already backing.
+    const ahead: Moving = { p: [25, 0.3], heading: 0, speed: 0 };
+    const d = newDriver();
+    go(d, ahead, 'ahead', tacticFor(1, false), { ...player, speed: 20 });
+    expect(d.move).toBe('reverse');
+    // Slow, the same gap is too far yet.
+    const slow = newDriver();
+    go(slow, ahead, 'ahead', tacticFor(1, false), { ...player, speed: 6 });
+    expect(slow.move).not.toBe('reverse');
+  });
+
+  it("reads a player backing up by the way they're going, so the spots ahead are where they're backing to", () => {
+    const backing: Moving = { p: [0, 0], heading: 0, speed: -8 };
+    const seen = travelling(backing);
+    expect(seen.speed).toBe(8);
+    expect(Math.cos(seen.heading)).toBeCloseTo(-1);
+    expect(travelling({ p: [0, 0], heading: 0, speed: -1 })).toEqual({ p: [0, 0], heading: 0, speed: -1 }); // creeping back: as it is
+    expect(travelling({ p: [0, 0], heading: 0, speed: 8 }).heading).toBe(0);
+    // The spot ahead is behind the car (where it's backing to), not off its nose.
+    expect(slotPoint('ahead', seen)[0]).toBeLessThan(0);
+    // A cop off the car's nose (it's backing away from it) follows instead of stopping there in a block.
+    const d = newDriver();
+    const nose: Moving = { p: [15, 0], heading: Math.PI, speed: 0 };
+    pursue(d, nose, seen, true, TOP, DT, input(), CLEAR, 'ahead');
+    expect(d.mode).not.toBe('stop');
+    expect(d.stopping).toBe(false);
   });
 
   it('gives up a move that runs out of time', () => {

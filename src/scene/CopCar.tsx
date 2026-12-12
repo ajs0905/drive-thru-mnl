@@ -10,8 +10,9 @@
  * - **Chase** and **ambush**: lights on. It plans a route about once a second (on the
  *   cops' roads, which go against one-ways) to the player while it sees them; to the
  *   radio's last call while another cop does (kamote/chase.ts `RADIO`: where they were and
- *   on the way they were going since); else to where they were last seen and on, then
- *   round there on nearby roads (searching); and it drives for its slot round the player
+ *   on the way they were going since); else to where they were last seen and on down
+ *   their road the way they were going (kamote/pursuit.ts `roadGuess`), then round there
+ *   on nearby roads, further out the longer they stay unseen (searching); and it drives for its slot round the player
  *   (kamote/units.ts) when close and in its own sight. Fallen far behind or out of sight,
  *   it may get a catch-up boost, by chance (kamote/pursuit.ts `catchUp`).
  * - **Leave**: lights off, driving away to its goal.
@@ -34,7 +35,7 @@
  * A cop for a spot ahead, while far off, heads for where the player will be. Crashes cost
  * the cop HP by what it hit (the player's car most, into its side more; another cop, traffic
  * or a wall less; less while it's making a move); it smokes as it loses them (copSmoke.ts).
- * Out of HP, or tilted over for a while, a cop in the chase is disabled: the game hears of
+ * Out of HP, or lying on its side or roof a moment (or stuck leaning), a cop in the chase is disabled: the game hears of
  * it (the drive session's `copDisabled`) and takes it out of the chase; it smokes thickly
  * where it lies. Its weight follows what it's doing (light just driving, heavy making a
  * move or blocking ahead, by car at a roadblock): the body is made at the lightest and the
@@ -70,9 +71,9 @@ import { wheelHardPoint, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, poseLost, resetOnGround, setupWheels, stepVehicle, type ResetPose, type VehicleController } from '../car/vehicle';
 import type { GameSession } from '../game/session';
 import { CHASE, COOLDOWN } from '../kamote/chase';
-import { aheadSlot, boosted, catchUp, catchUpDistance, cutoffTarget, OVERTAKE, roadSlot, type RoadSpot, endMove, FEELER_ANGLE, feelerReach, huntTarget, newCatchUp, newDriver, pursue, PURSUIT, PURSUIT_MOVES, setRoute, spawnBehind, tacticFor, wantsRoute, type Feelers, type Moving, type Spot } from '../kamote/pursuit';
+import { aheadSlot, boosted, catchUp, catchUpDistance, cutoffTarget, OVERTAKE, roadSlot, type RoadSpot, endMove, FEELER_ANGLE, feelerReach, huntTarget, newCatchUp, newDriver, pursue, PURSUIT, PURSUIT_MOVES, roadGuess, SEARCH, searchRing, travelling, setRoute, spawnBehind, tacticFor, wantsRoute, type Feelers, type Moving, type Spot } from '../kamote/pursuit';
 import { pitSpin, ramRoll, ramShove, swipeShove } from '../kamote/tactics';
-import { COP_HP, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, smokeStage, tilted, weighted, weightFor, WEIGHT, type HitBy } from '../kamote/takedowns';
+import { COP_HP, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, smokeStage, tiltStep, weighted, weightFor, WEIGHT, type HitBy } from '../kamote/takedowns';
 import { PATROL, type Unit } from '../kamote/units';
 import { blobShadow, placeShadow, prepareCarModel, setBrakeLights, updateHalos, updateSirens } from './carModel';
 import { setCarIndoor } from './carShine';
@@ -91,8 +92,7 @@ const EYE = 2.3;
 const BODY = 1.5;
 /** Where a chasing cop is put back when it's flipped or lost (m back along the road). */
 const RESPAWN_BACK = 70;
-/** Searching round where the player was last seen: a new spot (`SEARCH_NEAR` to the search ring's size, m) on reaching one (`SEARCH_REACHED` m) or after `SEARCH_FOR` s. */
-const SEARCH_NEAR = 30;
+/** Searching round where the player has likely got to (kamote/pursuit.ts SEARCH): a new spot on reaching one (`SEARCH_REACHED` m) or after `SEARCH_FOR` s. */
 const SEARCH_REACHED = 15;
 const SEARCH_FOR = 12;
 /** A leaving cop's share of its top speed. */
@@ -195,7 +195,7 @@ export function CopCar({
     seen: false,
     /** How far under a parking deck it is (0 to 1, eased): lit by the parking's lights there. */
     indoor: 0,
-    /** Its chassis collider (for touching the player's car), its hard-crash roll, how long it's been tilted over, and whether the game was told it's disabled (and its smoke burst out). */
+    /** Its chassis collider (for touching the player's car), its hard-crash roll, how far it is toward being disabled lying over (takedowns.ts `tiltStep`), and whether the game was told it's disabled (and its smoke burst out). */
     collider: null as RapierCollider | null,
     roll: newCrashRoll(),
     tiltedFor: 0,
@@ -272,7 +272,8 @@ export function CopCar({
     const heading = headingOfDirection(2 * (r.x * r.z + r.w * r.y), 1 - 2 * (r.x * r.x + r.y * r.y));
     const cop = { p: [t.x, -t.z] as [number, number], heading, speed: s.vc.currentVehicleSpeed() };
     const car = session.car;
-    const player = { p: [car.x, car.y] as [number, number], heading: car.heading, speed: car.speed };
+    // The way the player is going (backing up: turned round), kamote/pursuit.ts `travelling`.
+    const player = travelling({ p: [car.x, car.y] as [number, number], heading: car.heading, speed: car.speed });
     let input: DriveInput = PARKED;
     s.boost = 0;
     if (unit.role !== 'idle' && unit.role !== 'block' && unit.role !== 'lurk') {
@@ -311,11 +312,12 @@ export function CopCar({
           s.search = null;
           target = huntTarget(chase.radio, chase.time - chase.radioAt);
         } else {
-          const hunt = huntTarget(chase.lastSeen, chase.unseen);
+          // Down the player's road the way they were going, then searching round the furthest guess (the ring growing).
+          const hunt = roadGuess(game.graph, chase.lastSeen, chase.unseen);
           s.searchFor -= dt;
           const reached = (p: [number, number], m: number) => Math.hypot(p[0] - cop.p[0], p[1] - cop.p[1]) < m;
           if (chase.unseen > PURSUIT.guessFor && (s.search ? reached(s.search.p, SEARCH_REACHED) || s.searchFor <= 0 : reached(hunt.p, 25) || chase.unseen > PURSUIT.guessFor + 6)) {
-            s.search = game.searchSpot(chase.lastSeen.p, SEARCH_NEAR, COOLDOWN.ring, chase.lastSeen.heading);
+            s.search = game.searchSpot(hunt.p, SEARCH.near, searchRing(COOLDOWN.ring, chase.unseen), hunt.heading);
             s.searchFor = SEARCH_FOR;
           }
           target = s.search ? { ...s.search, speed: 0 } : hunt;
@@ -373,8 +375,8 @@ export function CopCar({
       // Hit by the player, it rolls easily; crashing into anything else, much less.
       const roll = s.byPlayer ? crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing, TAKEDOWN.byPlayer) : crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing) * TAKEDOWN.otherRoll;
       rollPush(b, roll / Math.max(1, s.weight));
-      // Out of HP, or tilted over for a while: disabled.
-      s.tiltedFor = tilted(upY) ? s.tiltedFor + dt : 0;
+      // Out of HP, or lying on its side or roof (or stuck leaning, still) a moment: disabled.
+      s.tiltedFor = tiltStep(s.tiltedFor, upY, cop.speed, dt);
       if (!s.disabled && disabledBy(s.hp, s.tiltedFor)) {
         s.disabled = true;
         endMoveOf(s, game, unit.id, false, alert);

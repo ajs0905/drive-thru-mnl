@@ -37,7 +37,7 @@ import { streetNameLookup } from '../geometry/mapView';
 import { stopSignEdges, ViolationWatch, VIOLATIONS, type Violation, type ViolationKind } from '../kamote/violations';
 import { addDisabled, addViolation, CHASE, fineFor, newChase, payoutFor, stepChase, type ChaseEvent, type ChaseState, type PlayerSpot } from '../kamote/chase';
 import { newLayLow, stepLayLow, unseenViolation, LAY_LOW, type LayLow } from '../kamote/layLow';
-import { PURSUIT, type Spot } from '../kamote/pursuit';
+import { PURSUIT, roadGuess, travelling, type Spot } from '../kamote/pursuit';
 import { searchSpot, Units, type UnitReport } from '../kamote/units';
 import { Hideouts } from '../kamote/hideouts';
 import { SightLines } from '../kamote/sightLines';
@@ -381,6 +381,13 @@ export class GameSession {
     return route && keepRight(route, PATROL_LANE);
   }
 
+  /** Where the cops look for a player they've lost (backup comes in round it): on down the road from where they were last seen (kamote/pursuit.ts `roadGuess`). */
+  private searchCenter(): Point | null {
+    const c = this.chase;
+    if (!c?.lastSeen || !this.map) return null;
+    return c.seen ? c.lastSeen.p : roadGuess(this.graph, c.lastSeen, c.unseen).p;
+  }
+
   /** A spot on the roads round where the player was last seen, for a searching cop. */
   searchSpot(center: Point, near: number, far: number, heading?: number): Spot | null {
     return searchSpot(this.graph, center, near, far, Math.random, heading);
@@ -399,9 +406,10 @@ export class GameSession {
   }
 
   /** Where the player is, as the chase and the cops take it. */
+  /** The player for the cops: where they are and the way they're going (backing up, turned round: kamote/pursuit.ts `travelling`). */
   private get player(): PlayerSpot {
     const c = this.lastCar;
-    return c ? { p: [c.p[0], c.p[1]], heading: c.heading, speed: c.speed, z: c.height } : { p: [0, 0], heading: 0, speed: 0, z: 0 };
+    return c ? travelling({ p: [c.p[0], c.p[1]], heading: c.heading, speed: c.speed, z: c.height }) : { p: [0, 0], heading: 0, speed: 0, z: 0 };
   }
 
   /** A chase begins: with the unit that saw it (or a new one behind the player), and the violations that started it. */
@@ -624,7 +632,7 @@ export class GameSession {
     }
     if (this.map) {
       const running = this.run !== null;
-      for (const e of this.units.step({ player: this.player, mode: running ? 'run' : this.layLow ? 'alerted' : 'free', level: this.chasing ? this.chase!.level : null, cap: this.copCap, reports, seen: this.chase?.seen ?? false, lastSeen: this.chase?.lastSeen?.p ?? null }, dt)) {
+      for (const e of this.units.step({ player: this.player, mode: running ? 'run' : this.layLow ? 'alerted' : 'free', level: this.chasing ? this.chase!.level : null, cap: this.copCap, reports, seen: this.chase?.seen ?? false, lastSeen: this.searchCenter() }, dt)) {
         if (e.type === 'ambush') this.ambushUntil = this.clock + KAMOTE_HUD.ambush;
       }
       if (this.units.roadblockVersion !== this.roadblockVersion) {

@@ -15,6 +15,7 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
+import { PARKED_MODELS } from '../car/parked';
 import { yawForHeading } from '../car/spawn';
 import { closestOnBox, IMPACT, impactOf, leverPoint, type Vec2 } from '../traffic/impact';
 import type { Agent, Obstacle, TrafficSim } from '../traffic/sim';
@@ -22,8 +23,11 @@ import { ROAD_Y } from './cityGeometry';
 
 /** Cars this close (m) to the player are physics bodies. */
 export const PHYSICS_RADIUS = 70;
-/** A traffic car's mass (kg). The player's car hits with its own (its spec's, car/playerCars.ts). */
+/** A traffic car's mass (kg): its model's (car/parked.ts, light small cars, heavier SUVs and vans). The player's car and the cops hit with their own. */
 const MASS = 1200;
+function massOf(a: Agent): number {
+  return PARKED_MODELS[a.model]?.mass ?? MASS;
+}
 /**
  * Knocked cars: sideways grip and rolling drag of the tires (m/s²; the box's own friction
  * is low, and the lower of the two in a contact counts, so these decide it), yaw damping, and when a car may rejoin: at least `after` s
@@ -144,7 +148,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
       for (const [id, loose] of bodies.loose) {
         const other = bodies.map.get(id);
         if (!other || Math.hypot(other.translation().x - a.x, -other.translation().z - a.y) > 8 || !touching(world, other.collider(0), target)) continue;
-        knock(sim, bodies, rapier, a, body, other.translation(), [loose.vx, loose.vz], MASS, other, other.linvel().y);
+        knock(sim, bodies, rapier, a, body, other.translation(), [loose.vx, loose.vz], other.mass(), other, other.linvel().y);
         break;
       }
     }
@@ -191,7 +195,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
     if (!body) {
       body = world.createRigidBody(rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(a.x, roadY(sim, a), -a.y).setRotation(carRotation(a.heading, a.pitch, q)).setLinearDamping(0.1).setAngularDamping(KNOCKED.angularDamping));
       const hy = 0.75;
-      world.createCollider(rapier.ColliderDesc.cuboid(a.width / 2, hy, a.len / 2).setTranslation(0, hy + 0.01, 0).setMass(MASS).setFriction(KNOCKED.friction).setFrictionCombineRule(rapier.CoefficientCombineRule.Min).setRestitution(0.1), body);
+      world.createCollider(rapier.ColliderDesc.cuboid(a.width / 2, hy, a.len / 2).setTranslation(0, hy + 0.01, 0).setMass(massOf(a)).setFriction(KNOCKED.friction).setFrictionCombineRule(rapier.CoefficientCombineRule.Min).setRestitution(0.1), body);
       bodies.map.set(a.id, body);
     }
     if (a.knocked) {
@@ -242,7 +246,7 @@ function knock(sim: TrafficSim, bodies: TrafficBodies, rapier: typeof RAPIER, a:
   const half: Vec2 = [a.len / 2, a.width / 2];
   // The solver's contact point, unless it's well off the car (then the box point nearest the hitter).
   const point = Math.hypot(hitPoint[0] - t.x, hitPoint[1] - t.z) < a.len ? closestOnBox(center, forward, half, hitPoint) : closestOnBox(center, forward, half, [hitter.x, hitter.z]);
-  const hit = impactOf({ center, forward, half, point, hitterVel, targetVel, hitterMass, targetMass: MASS });
+  const hit = impactOf({ center, forward, half, point, hitterVel, targetVel, hitterMass, targetMass: massOf(a) });
   sim.knock(a.id);
   body.setBodyType(rapier.RigidBodyType.Dynamic, true);
   // Upright: it can spin and slide, not roll over.

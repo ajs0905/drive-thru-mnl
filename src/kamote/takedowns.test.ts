@@ -3,7 +3,7 @@
  * disabled, and the cops' weights.
  */
 import { describe, expect, it } from 'vitest';
-import { COP_HP, crashDamage, crashDamageStep, crashRoll, crashRollStep, DAMAGE, damageShare, disabledBy, newCrashRoll, newCrashTally, smokeStage, TAKEDOWN, tilted, weighted, weightFor, WEIGHT } from './takedowns';
+import { COP_HP, crashDamage, crashDamageStep, crashRoll, crashRollStep, DAMAGE, damageShare, disabledBy, newCrashRoll, newCrashTally, smokeStage, TAKEDOWN, tilted, tiltStep, weighted, weightFor, WEIGHT } from './takedowns';
 
 describe('hard crashes', () => {
   it('add no roll under the threshold, more for harder ones, up to a most', () => {
@@ -68,8 +68,23 @@ describe('cop HP', () => {
     expect(smokeStage(10, 100)).toBe(2);
     expect(disabledBy(1, 0)).toBe(false);
     expect(disabledBy(0, 0)).toBe(true);
-    expect(disabledBy(50, TAKEDOWN.disable.tiltFor - 0.1)).toBe(false);
-    expect(disabledBy(50, TAKEDOWN.disable.tiltFor)).toBe(true);
+    // On its side or roof: disabled in well under a second (a car rolling back onto its wheels gets through).
+    const lying = (upY: number, speed: number, secs: number) => {
+      let share = 0;
+      for (let t = 0; t < secs; t += 0.05) share = tiltStep(share, upY, speed, 0.05);
+      return disabledBy(50, share);
+    };
+    expect(lying(-1, 0, 0.4)).toBe(false);
+    expect(lying(-1, 0, 0.7)).toBe(true);
+    expect(lying(0, 3, 0.7)).toBe(true); // on its side, still sliding
+    // Stuck leaning (against a wall) and not moving: a little longer; leaning but driving on, never.
+    expect(lying(0.4, 0.2, 1.0)).toBe(false);
+    expect(lying(0.4, 0.2, 1.4)).toBe(true);
+    expect(lying(0.4, 5, 10)).toBe(false);
+    expect(lying(0.9, 0, 10)).toBe(false);
+    // Upright again: back to nothing.
+    expect(tiltStep(0.9, 1, 0, 0.05)).toBe(0);
+    expect(TAKEDOWN.disable.tiltFor).toBeLessThan(1);
     expect(tilted(1)).toBe(false);
     expect(tilted(Math.cos((80 * Math.PI) / 180))).toBe(true);
     expect(tilted(Math.cos((70 * Math.PI) / 180))).toBe(false);

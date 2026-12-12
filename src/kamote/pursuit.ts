@@ -72,9 +72,9 @@ export const PURSUIT = {
   offRoad: 12,
   directOffRoad: 120,
   routeEnd: 12,
-  /** The cops' roads go against one-ways, at this many times the time; out of sight it heads where it last saw the player, then on the way the player was going for up to `guessFor` s of the player's speed then. */
+  /** The cops' roads go against one-ways, at this many times the time; out of sight it heads where it last saw the player, then on along the player's road the way they were going for up to `guessFor` s of the player's speed then (`roadGuess`). */
   againstOneWay: 1.3,
-  guessFor: 6,
+  guessFor: 8,
   /** In sight, this close (m, center to center) and the player under `holdSpeed` (m/s): stop and wait. */
   hold: 7.5,
   holdSpeed: 2,
@@ -99,13 +99,23 @@ export const PURSUIT = {
   /** Following a route: where it is along it is looked for this far back and ahead (m) of the last answer. */
   trackBack: 10,
   trackAhead: 45,
-  /** Following a route: slowest speed (m/s) for the sharpest bend ahead (`bend` rad of turn or more). */
-  slowest: 11,
-  bend: 2.4,
+  /**
+   * Following a route: the speed for the bends ahead, like a player brakes for a corner
+   * (`cornerSpeed`): each bend taken at what `cornerGrip` m/s^2 sideways allows for how
+   * sharp it is (its turn over `cornerOver` m), never under `slowest` m/s, braking for it in
+   * time at `cornerBrake` m/s^2 (looked at every `cornerEvery` m, as far as it needs to stop
+   * from its speed, at least `cornerLook` m).
+   */
+  slowest: 8,
+  cornerGrip: 8,
+  cornerOver: 10,
+  cornerBrake: 6.5,
+  cornerEvery: 4,
+  cornerLook: 40,
   /** Following a route: a turn of `slide` rad or more within `slideNear` m, going faster than `slideFrom` m/s and turning into it: the handbrake, sliding it round like a player would. */
   slide: 1,
   slideNear: 18,
-  slideFrom: 11,
+  slideFrom: 9,
   /** Share of the car's top speed it drives at. */
   topShare: 1,
   /** Turning round: what it heads for this far off its nose (rad) or more; it brakes to under `turnSpeed` (m/s), reverses until it's within `turnDone` rad, for at most `turnFor` s. */
@@ -117,11 +127,11 @@ export const PURSUIT = {
   turnFor: 2.5,
   /** Seconds it drives forward after a turn round before it may reverse again. */
   turnRest: 1.5,
-  /** Feelers: how far ahead they reach (m: base plus seconds of speed, clamped), how hard it steers away (full lock at 1), and the room it keeps (m). */
-  feel: 5,
-  feelPerSpeed: 0.9,
-  feelMax: 34,
-  avoid: 1.4,
+  /** Feelers: how far ahead they reach (m: base plus seconds of speed, clamped), how hard it steers away (full lock at 1), and the room it keeps (m). Reaching well ahead, it starts round traffic and off walls early, gently. */
+  feel: 6,
+  feelPerSpeed: 1.1,
+  feelMax: 42,
+  avoid: 1.5,
   room: 2.5,
   /** Something ahead with one side clear: it goes round on that side, harder (`pass` times the steer), braking as if what's ahead were moving at `passSpeed` m/s (traffic usually is) with `passBrake` m/s^2 of braking. */
   pass: 1.4,
@@ -189,7 +199,8 @@ export const PURSUIT_MOVES = {
   same: 0.8,
   pit: { along: [-9, -1.5] as [number, number], side: [0, 4.2] as [number, number], speed: 8, for: 1, push: 2.5, corner: 0.75 },
   ram: { along: [-1.5, 2.5] as [number, number], side: [1.4, 5.5] as [number, number], speed: 6, for: 1, push: 3, miss: 3 },
-  reverse: { near: 14, speed: 3, for: 1.3 },
+  /** Backing into a player coming up behind it while it blocks ahead: from `near` m, or `ahead` s of the player's closing speed, whichever is further (up to `far` m), for up to `for` s. */
+  reverse: { near: 14, ahead: 1.6, far: 40, speed: 3, for: 2.2 },
   /** A rear shunt: from right behind (`along`, within `side` m of the player's line), into the back bumper. */
   shunt: { along: [-12, -3.5] as [number, number], side: 1.6, speed: 8, for: 1.2, push: 4 },
   swipe: { for: 0.6, push: 1.5 },
@@ -280,7 +291,7 @@ function startMove(d: Driver, cop: Moving, player: Moving, tactic: Tactic, dist:
   if (tactic.level >= TACTICS.pin.from && Math.abs(player.speed) < M.pin.speed && dist < M.pin.near) move = 'pin';
   else if (pinOnly) return;
   // Blocking ahead, the player coming up behind it: back into them.
-  else if (d.stopping && along > 0 && along < M.reverse.near && player.speed > M.reverse.speed && same > 0.3) move = 'reverse';
+  else if (d.stopping && along > 0 && along < Math.min(M.reverse.far, Math.max(M.reverse.near, (player.speed - Math.max(0, cop.speed)) * M.reverse.ahead)) && player.speed > M.reverse.speed && same > 0.3 && Math.abs(side) < 3) move = 'reverse';
   else if (same < M.intercept.across && player.speed > M.intercept.speed && within(along, M.intercept.along) && (cop.speed > M.intercept.speed || tactic.charge)) move = 'intercept';
   else if (tactic.squeeze && same > M.same && within(along, M.ram.along) && within(Math.abs(side), M.ram.side)) move = 'swipe';
   else if (same > M.same && player.speed > M.shunt.speed && cop.speed > M.shunt.speed && within(along, M.shunt.along) && Math.abs(side) < M.shunt.side && !d.shunted) move = 'shunt';
@@ -332,6 +343,61 @@ export function feelerReach(speed: number): number {
 export function huntTarget(last: Moving, unseenFor: number): Moving {
   const go = Math.max(0, last.speed) * Math.min(unseenFor, PURSUIT.guessFor);
   return { p: [last.p[0] + Math.cos(last.heading) * go, last.p[1] + Math.sin(last.heading) * go], heading: last.heading, speed: last.speed };
+}
+
+/**
+ * Where the player has likely got to, out of sight: on along the road they were on (through
+ * junctions the straightest way, as `spawnAhead`), as far as they'd have gone in up to
+ * `PURSUIT.guessFor` s at the speed they had, facing the way they were going. A fast
+ * getaway down a long road is followed down it, not looked for round where it was last
+ * seen. Off the roads: the straight line on (`huntTarget`).
+ */
+export function roadGuess(graph: RoadGraph, last: Moving & { z?: number }, unseenFor: number): Moving {
+  const go = Math.max(0, last.speed) * Math.min(unseenFor, PURSUIT.guessFor);
+  const at = go > 1 ? spawnAhead(graph, { p: last.p, heading: last.heading, z: last.z ?? 0 }, go) : null;
+  if (!at) return huntTarget(last, unseenFor);
+  return { p: at.p, heading: wrap(at.heading + Math.PI), speed: last.speed };
+}
+
+/**
+ * The search, once the guess runs out: round the furthest guess (`roadGuess`), on the
+ * spots `SEARCH.near` m out to a ring that grows the longer the player stays unseen
+ * (`ring` m, plus `grow` m a second past the guess, up to `most`).
+ */
+export const SEARCH = { near: 30, grow: 12, most: 450 };
+export function searchRing(ring: number, unseenFor: number): number {
+  return Math.min(SEARCH.most, ring + SEARCH.grow * Math.max(0, unseenFor - PURSUIT.guessFor));
+}
+
+/**
+ * The most a cop following `route` from `s` should be going now (m/s, up to `top`) to make
+ * every bend ahead: each taken at what the grip allows for how sharp it is, braked for in
+ * time (see `PURSUIT.cornerGrip`).
+ */
+export function cornerSpeed(route: Route, s: number, speed: number, top: number): number {
+  const P = PURSUIT;
+  const look = Math.max(P.cornerLook, (speed * speed) / (2 * P.cornerBrake) + 15);
+  let want = top;
+  for (let x = 0; x <= look && s + x < route.length; x += P.cornerEvery) {
+    const a = pointOnRoute(route, s + x).heading;
+    const b = pointOnRoute(route, Math.min(route.length, s + x + P.cornerOver)).heading;
+    const sharp = Math.abs(wrap(b - a)) / P.cornerOver;
+    if (sharp < 1e-3) continue;
+    const bend = Math.max(P.slowest, Math.sqrt(P.cornerGrip / sharp));
+    want = Math.min(want, Math.sqrt(bend * bend + 2 * P.cornerBrake * Math.max(0, x - P.cornerEvery)));
+  }
+  return want;
+}
+
+/**
+ * The player as the cops see them: the way they're going. Backing up faster than
+ * `REVERSING` m/s, their heading is turned round and their speed made forward, so the spots
+ * ahead are where they're backing to (blocking them there) and the spots behind are off
+ * their nose, instead of the cops lining up in front of a car reversing away from them.
+ */
+export const REVERSING = 1.5;
+export function travelling<T extends Moving>(player: T): T {
+  return player.speed < -REVERSING ? { ...player, heading: wrap(player.heading + Math.PI), speed: -player.speed } : player;
 }
 
 /** True once every `PURSUIT.replan` s: time to plan a new route to the player. */
@@ -470,10 +536,7 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
     const look = Math.min(P.lookMax, P.look + P.lookPerSpeed * Math.max(0, cop.speed));
     aim = pointOnRoute(route, Math.min(route.length, d.s + look)).p;
     const h0 = pointOnRoute(route, d.s).heading;
-    let turn = 0;
-    const span = Math.max(35, cop.speed * 2.5);
-    for (let x = 10; x <= span; x += 5) turn = Math.max(turn, Math.abs(wrap(pointOnRoute(route, Math.min(route.length, d.s + x)).heading - h0)));
-    want = Math.max(P.slowest, top * (1 - turn / P.bend));
+    want = cornerSpeed(route, d.s, cop.speed, top);
     // A sharp turn close ahead, at speed: slide it round on the handbrake.
     let near = 0;
     for (let x = 5; x <= P.slideNear; x += 5) near = Math.max(near, Math.abs(wrap(pointOnRoute(route, Math.min(route.length, d.s + x)).heading - h0)));

@@ -21,16 +21,18 @@ export interface ParkedModel {
   weight: number;
   /** False for cars that keep their own paint (taxis). */
   repaint: boolean;
+  /** Its mass as traffic (kg): the small cars light to medium, the SUV, pickup and van medium to heavy, so a knock shoves a hatchback further than a van. */
+  mass: number;
 }
 
 /** Index in this list is what the map data stores (`ParkedCar.v`); only ever append. */
 export const PARKED_MODELS: ParkedModel[] = [
-  { name: 'sedan', size: [4.45, 1.9, 1.71], weight: 30, repaint: true },
-  { name: 'hatchback', size: [4.34, 1.9, 1.71], weight: 22, repaint: true },
-  { name: 'suv', size: [4.28, 1.9, 1.95], weight: 20, repaint: true },
-  { name: 'pickup', size: [4.28, 1.9, 1.88], weight: 10, repaint: true },
-  { name: 'van', size: [5.02, 1.9, 2.3], weight: 10, repaint: true },
-  { name: 'taxi', size: [4.45, 1.9, 1.97], weight: 8, repaint: false },
+  { name: 'sedan', size: [4.45, 1.9, 1.71], weight: 30, repaint: true, mass: 1000 },
+  { name: 'hatchback', size: [4.34, 1.9, 1.71], weight: 22, repaint: true, mass: 900 },
+  { name: 'suv', size: [4.28, 1.9, 1.95], weight: 20, repaint: true, mass: 1550 },
+  { name: 'pickup', size: [4.28, 1.9, 1.88], weight: 10, repaint: true, mass: 1650 },
+  { name: 'van', size: [5.02, 1.9, 2.3], weight: 10, repaint: true, mass: 1800 },
+  { name: 'taxi', size: [4.45, 1.9, 1.97], weight: 8, repaint: false, mass: 1050 },
 ];
 
 /**

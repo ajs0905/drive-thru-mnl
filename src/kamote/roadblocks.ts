@@ -5,13 +5,15 @@
  * little off its exact place: the level's cop car, or SUVs (light at level 3, light or
  * heavy at 4), a row of cones in front, and barricades and drums closing whatever the cars
  * leave open across the road (`FILL`), so the whole road is blocked; it's always on the
- * player's own carriageway. The cones, barricades and drums are the roadblocks' loose
+ * player's own carriageway. On a divided road the median and the other carriageway beside it
+ * are closed too (`acrossRoads`: barricades and drums), since nothing solid stands between
+ * them and a car would just swerve round. The cones, barricades and drums are the roadblocks' loose
  * pieces (geometry/roadblocks.ts), knocked about the same way. kamote/units.ts sets them up and keeps their cars (role `block`); once the player
  * is past (or after `ROADBLOCKS.for` s) the cars join the chase.
  *
  * Pure: the road graph, no three.js or React.
  */
-import type { CopId } from '../car/cops';
+import { COPS, type CopId } from '../car/cops';
 import type { Point } from '../map/types';
 import type { LooseKind, RoadblockProp } from '../geometry/roadblocks';
 import { anchorPose, type RoadGraph } from '../routing/graph';
@@ -19,7 +21,7 @@ import { spawnAhead, type Spot } from './pursuit';
 
 /**
  * From alert level `from`: seconds between tries at each level (and before the first), the
- * chance a try comes, how far ahead along the road (m: the first one that's a fit, still
+ * chance a try comes at each level (fewer at 3, many more at 4), how far ahead along the road (m: the first one that's a fit, still
  * well ahead of the player as the crow flies),
  * how long the cars wait there at most (s), how far past them the player must be for them
  * to give chase (m), and when a roadblock's pieces go (the player this far from it, with
@@ -28,9 +30,9 @@ import { spawnAhead, type Spot } from './pursuit';
  */
 export const ROADBLOCKS = {
   from: 3,
-  every: [0, 0, 40, 28],
+  every: [0, 0, 60, 20],
   first: 15,
-  chance: 0.7,
+  chance: [0, 0, 0.5, 0.9],
   ahead: [170, 200, 230, 260, 290, 320],
   for: 45,
   passed: 8,
@@ -59,8 +61,64 @@ export interface ChaseRoadblock {
   time: number;
 }
 
-/** Where a roadblock goes `ahead` m down the road in front of the player, on their own carriageway: its middle there, facing the player, and its width; null if it's no place for one. */
-export function roadblockSite(graph: RoadGraph, player: { p: Point; heading: number; z: number }, ahead: number): { p: Point; heading: number; z: number; w: number } | null {
+/** Where a roadblock goes: its middle (on the player's carriageway), the way it faces, its height, the carriageway's width, and how far it reaches across (m left of the middle, right to left: the carriageway, or more on a divided road). */
+export interface RoadblockSite {
+  p: Point;
+  heading: number;
+  z: number;
+  w: number;
+  span?: [number, number];
+}
+
+/**
+ * Roads alongside a roadblock: other carriageways on the ground running beside the site
+ * (within `near` m across, square to it within `along` m, parallel), joined on while the
+ * open ground to the next one is at most `gap` m (a median a car could cross), up to `most`
+ * m across in all.
+ */
+export const ALONGSIDE = { near: 45, along: 6, parallel: 0.95, gap: 7, most: 60 };
+
+function nearestOn(points: Point[], p: Point): { d: number; q: Point; heading: number } {
+  let best = { d: Infinity, q: p, heading: 0 };
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [a, b] = [points[i], points[i + 1]];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    const q: Point = [a[0] + dx * t, a[1] + dy * t];
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (d < best.d) best = { d, q, heading: Math.atan2(dy, dx) };
+  }
+  return best;
+}
+
+/** How far a roadblock at this spot must reach across (m left of its middle, right to left) to close the whole road: its own carriageway and any beside it a car could swerve onto (`ALONGSIDE`). */
+export function acrossRoads(graph: RoadGraph, site: { p: Point; heading: number; w: number }): [number, number] {
+  const A = ALONGSIDE;
+  const [fx, fy] = [Math.cos(site.heading), Math.sin(site.heading)];
+  const beside: [number, number][] = [];
+  for (const e of graph.edges) {
+    if (Math.max(...e.z) > 0.5 || e.cls === 'service') continue;
+    const n = nearestOn(e.points, site.p);
+    // Not its own road (either way along it), not too far, square across from the site, parallel.
+    if (n.d < 1 || n.d > A.near) continue;
+    const [dx, dy] = [n.q[0] - site.p[0], n.q[1] - site.p[1]];
+    if (Math.abs(dx * fx + dy * fy) > A.along || Math.abs(Math.cos(n.heading - site.heading)) < A.parallel) continue;
+    const left = -dx * fy + dy * fx;
+    beside.push([left - e.w / 2, left + e.w / 2]);
+  }
+  let [lo, hi] = [-site.w / 2, site.w / 2];
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [a, b] of beside) {
+      if (b > hi && a - hi <= A.gap && b - lo <= A.most) [hi, grew] = [b, true];
+      if (a < lo && lo - b <= A.gap && hi - a <= A.most) [lo, grew] = [a, true];
+    }
+  }
+  return [lo, hi];
+}
+
+/** Where a roadblock goes `ahead` m down the road in front of the player, on their own carriageway (see RoadblockSite); null if it's no place for one. */
+export function roadblockSite(graph: RoadGraph, player: { p: Point; heading: number; z: number }, ahead: number): RoadblockSite | null {
   const spot = spawnAhead(graph, player, ahead, false);
   if (!spot) return null;
   // Still ahead of the player where the road has taken it (not round a bend back behind them).
@@ -75,27 +133,39 @@ export function roadblockSite(graph: RoadGraph, player: { p: Point; heading: num
   const pose = anchorPose(graph, { edge: spot.edge, s: Math.min(hi, Math.max(lo, spot.s)) });
   // Facing the player: the way back along the road from here.
   const back = Math.cos(pose.heading - spot.heading) > 0 ? pose.heading : pose.heading + Math.PI;
-  return { p: pose.p, heading: Math.atan2(Math.sin(back), Math.cos(back)), z: pose.z, w: e.w };
+  const heading = Math.atan2(Math.sin(back), Math.cos(back));
+  return { p: pose.p, heading, z: pose.z, w: e.w, span: acrossRoads(graph, { p: pose.p, heading, w: e.w }) };
 }
 
 /**
  * What the cars leave open across the road, closed with barricades (and drums in the
  * narrow bits), in a row through the middle of the roadblock, so it blocks the whole
- * road: how much of the road each car covers depends on how it's turned (`FILL.car`: a
- * cop car's half length and half width, m).
+ * road: how much of the road each car covers depends on how it's turned and on its size
+ * (`carHalf`), counted a little short (`room`) so no gap is left between a car and a
+ * barricade.
  */
-export const FILL = { car: [2.5, 1.05] as [number, number], edge: 0.3, room: 0.25, barricade: 2.5, drum: 0.8 };
+export const FILL = { edge: 0.3, room: 0.1, barricade: 2.5, drum: 0.8 };
 
-function fillGaps(site: { heading: number; w: number }, cars: { spot: Spot }[], at: (along: number, across: number) => Point): (RoadblockProp & { kind: LooseKind })[] {
-  const [L, W] = FILL.car;
+/** A cop car's half length and half width (m): its body, a little past its collider. */
+export function carHalf(kind: CopId): [number, number] {
+  const [x, , z] = COPS[kind].halfExtents;
+  return [z + 0.08, x + 0.08];
+}
+
+/** How far across the road (m each side of its middle) a car covers, turned `turn` off square to it. */
+export function carCover(kind: CopId, turn: number): number {
+  const [L, W] = carHalf(kind);
+  return Math.abs(L * Math.sin(turn)) + Math.abs(W * Math.cos(turn)) - FILL.room;
+}
+
+function fillGaps(site: RoadblockSite, cars: { spot: Spot; kind: CopId }[], at: (along: number, across: number) => Point): (RoadblockProp & { kind: LooseKind })[] {
   const [fx, fy] = [Math.cos(site.heading), Math.sin(site.heading)];
   const center = at(0, 0);
   // Each car's stretch across the road (m left of the middle).
   const covered = cars
     .map((c) => {
       const across = -(c.spot.p[0] - center[0]) * fy + (c.spot.p[1] - center[1]) * fx;
-      const turn = c.spot.heading - site.heading;
-      const half = Math.abs(L * Math.sin(turn)) + Math.abs(W * Math.cos(turn)) + FILL.room;
+      const half = carCover(c.kind, c.spot.heading - site.heading);
       return [across - half, across + half] as [number, number];
     })
     .sort((a, b) => a[0] - b[0]);
@@ -111,12 +181,13 @@ function fillGaps(site: { heading: number; w: number }, cars: { spot: Spot }[], 
       x += FILL.drum;
     }
   };
-  let x = -site.w / 2 + FILL.edge;
+  const [lo, hi] = site.span ?? [-site.w / 2, site.w / 2];
+  let x = lo + FILL.edge;
   for (const [a, b] of covered) {
     if (a > x) fill(x, a);
     x = Math.max(x, b);
   }
-  fill(x, site.w / 2 - FILL.edge);
+  fill(x, hi - FILL.edge);
   return out;
 }
 
@@ -134,7 +205,7 @@ function carsFor(level: number, chaser: CopId): CopId[] {
  * `ROADBLOCKS`), by alert level (`level`, its cop car `chaser`): a layout picked by chance
  * (`shape` to choose one), each car a little off its exact place.
  */
-export function roadblockLayout(site: { p: Point; heading: number; z: number; w: number }, random: () => number, level = 3, chaser: CopId = 'tuner', shape?: RoadblockShape): { shape: RoadblockShape; cars: { spot: Spot; kind: CopId }[]; pieces: (RoadblockProp & { kind: LooseKind })[] } {
+export function roadblockLayout(site: RoadblockSite, random: () => number, level = 3, chaser: CopId = 'tuner', shape?: RoadblockShape): { shape: RoadblockShape; cars: { spot: Spot; kind: CopId }[]; pieces: (RoadblockProp & { kind: LooseKind })[] } {
   const R = ROADBLOCKS;
   const [fx, fy] = [Math.cos(site.heading), Math.sin(site.heading)];
   const [lx, ly] = [-fy, fx];

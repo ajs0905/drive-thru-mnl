@@ -11,8 +11,10 @@
  * - **Cop HP** (`COP_HP`, by car): crashes cost a cop HP, `damage.per` for each m/s of speed
  *   change over `damage.from`, by what it hit: the player's car (most, and more again into
  *   its side), another cop, traffic and the like, or a wall. A cop making a move (heavy,
- *   braced for it) takes less. At no HP, or lying tilted past 75 degrees for
- *   `disable.tiltFor` s, it's **disabled**: out of the chase, smoking. It smokes before
+ *   braced for it) takes less. At no HP, or lying tilted past 75 degrees (on its side or
+ *   its roof) for `disable.tiltFor` s, or stuck leaning past 55 degrees (against a wall, on
+ *   another car) and not moving for `disable.leanFor` s, it's **disabled**: out of the
+ *   chase, smoking. It smokes before
  *   that too, lightly under `smoke.light` of its HP, heavily under `smoke.heavy`.
  * - **Weight** (`WEIGHT`, a share of the car's own mass, eased in over a moment): a cop just
  *   driving is lighter (the player's hits throw it about); making a move or blocking the
@@ -26,8 +28,12 @@ export const TAKEDOWN = {
   /** A cop hit by the player's car rolls more easily (`byPlayer`); one crashing into anything else, only `otherRoll` of the usual. */
   byPlayer: { from: 7, roll: 0.32, most: 4 },
   otherRoll: 0.35,
-  /** Tilted past 75 degrees: the car's up vector's height under `tiltUp` (cos 75). */
-  disable: { tiltUp: 0.26, tiltFor: 2.5 },
+  /**
+   * Tilted past 75 degrees (the car's up vector's height under `tiltUp`, cos 75) for
+   * `tiltFor` s, just long enough for a car rolling over onto its wheels again to make it;
+   * or leaning past 55 degrees (`leanUp`) and under `leanStill` m/s for `leanFor` s.
+   */
+  disable: { tiltUp: 0.26, tiltFor: 0.6, leanUp: 0.57, leanStill: 1, leanFor: 1.2 },
 };
 
 /** Each cop car's HP. */
@@ -87,9 +93,21 @@ export function smokeStage(hp: number, full: number): 0 | 1 | 2 {
   return share < SMOKE.heavy ? 2 : share < SMOKE.light ? 1 : 0;
 }
 
-/** Is a cop disabled: out of HP, or after `tiltedFor` s tilted over? */
-export function disabledBy(hp: number, tiltedFor: number): boolean {
-  return hp <= 0 || tiltedFor >= TAKEDOWN.disable.tiltFor;
+/**
+ * How far a cop is toward being disabled by lying over (0 to 1, and past): tilted over it
+ * fills in `disable.tiltFor` s, stuck leaning and still in `leanFor` s; upright again (or
+ * moving, leaning) it's back to 0.
+ */
+export function tiltStep(share: number, upY: number, speed: number, dt: number): number {
+  const D = TAKEDOWN.disable;
+  if (tilted(upY)) return share + dt / D.tiltFor;
+  if (upY < D.leanUp && Math.abs(speed) < D.leanStill) return share + dt / D.leanFor;
+  return 0;
+}
+
+/** Is a cop disabled: out of HP, or lying over long enough (`tiltStep`'s share at 1)? */
+export function disabledBy(hp: number, tiltShare: number): boolean {
+  return hp <= 0 || tiltShare >= 1;
 }
 
 /** One crash's running totals: which crash (its crash counter), how much it has done so far, and the most it's worth (the share). */

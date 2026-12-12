@@ -8,7 +8,7 @@
  *   round the player, keeping right, from one spot to the next; and a few **idle units**
  *   wait parked on side streets by junctions, `UNITS.idleNear` to `UNITS.idleFar` m
  *   round the player, clear of the parked cars. Ones left far behind are put somewhere
- *   new, out of sight (past a cop's sight, `CHASE.sight`). Near the player (`wake` m)
+ *   new, out of the player's sight (round a corner, or past `UNITS.popIn`). Near the player (`wake` m)
  *   idle units are real cars; patrols always are. A violation one of them sees starts a
  *   chase (the game session's call), with that unit first. During a cargo run they're
  *   all away. After a run with violations, a few wait near the drop-off (`placeNear`).
@@ -130,6 +130,15 @@ export const LINEUP: { chaser: CopId; chasers: number; ambusher: CopId | null; a
 ];
 
 export const UNITS = {
+  /**
+   * New cars (idle units, patrols, backup, ambushers, roadblocks, side-street cops) only
+   * come in where the player can't see them appear: round a corner (a building in the way)
+   * or past `popIn` m, further than cars are drawn on High. Behind the player isn't safe
+   * either (looking back, reversing, the camera swinging round).
+   */
+  popIn: 480,
+  /** After backup found nowhere out of sight to come in, it tries again this soon (s). */
+  backupRetry: 1.5,
   /** Idle units parked round the player, by the quality's cop cap (4, 6, 8 and up), and where (m from the player). */
   idleCount: [2, 3, 3],
   idleNear: 250,
@@ -376,9 +385,9 @@ export class Units {
     return !this.parked.near(p, UNITS.clearOfParked) && !this.list.some((u) => dist(this.where(u), p) < UNITS.clearOfCops || dist(u.spot.p, p) < UNITS.clearOfCops);
   }
 
-  /** Hard for the player to see come in: round a corner (a building in the way), or far enough off to be hard to make out. */
+  /** Where the player can't see a car come in (`UNITS.popIn`): round a corner (a building in the way), or past what's drawn. With no lines of sight (tests), far enough off to be hard to make out. */
   private unseen(player: Point, p: Point): boolean {
-    return dist(player, p) > CHASE.sight || this.hidden(player, p);
+    return dist(player, p) > (this.sight ? UNITS.popIn : CHASE.sight) || this.hidden(player, p);
   }
 
   /** Out of the player's sight: a building in the way; or with no lines of sight, far enough. */
@@ -599,11 +608,11 @@ export class Units {
       for (const u of [...this.list]) if (u.role === 'idle' && !u.live && dist(u.spot.p, player.p) > UNITS.idleDrop) this.remove(u);
       const tier = w.cap >= 8 ? 2 : w.cap >= 6 ? 1 : 0;
       if (w.level === null && this.list.filter((u) => u.role === 'idle').length < UNITS.idleCount[tier]) {
-        const spot = this.findSpot(player.p, UNITS.idleNear, UNITS.idleFar, true, player.heading);
+        const spot = this.findSpot(player.p, UNITS.idleNear, UNITS.idleFar, true, player.heading, undefined, (x) => this.unseen(player.p, x.p));
         if (spot) this.add('patrol-sedan', 'idle', spot);
       }
       if (w.level === null && this.list.filter((u) => u.role === 'patrol').length < PATROL.count[tier]) {
-        const spot = this.findSpot(player.p, PATROL.near, PATROL.far, false);
+        const spot = this.findSpot(player.p, PATROL.near, PATROL.far, false, undefined, undefined, (x) => this.unseen(player.p, x.p));
         if (spot) this.add('patrol-sedan', 'patrol', spot);
       }
     }
@@ -689,6 +698,8 @@ export class Units {
       if (room) {
         const joined = this.reinforce(lineup.chaser, player, at, seen ? null : lastSeen);
         if (joined) events.push({ type: 'joined', id: joined.id });
+        // Nowhere out of sight just now: try again soon.
+        else if (due < 0) this.backupIn = Math.min(this.backupIn, UNITS.backupRetry);
       }
     }
 
@@ -722,7 +733,8 @@ export class Units {
         const every = ROADBLOCKS.every[Math.min(ROADBLOCKS.every.length, level) - 1] || 40;
         this.blockIn = every * (0.7 + 0.6 * this.random());
         const manned = this.list.some((u) => u.role === 'block');
-        if (seen && !manned && this.random() < ROADBLOCKS.chance) {
+        const chance = ROADBLOCKS.chance[Math.min(ROADBLOCKS.chance.length, level) - 1] ?? 0;
+        if (seen && !manned && this.random() < chance) {
           for (const m of ROADBLOCKS.ahead) {
             const site = roadblockSite(this.graph, player, m);
             if (!site || !this.unseen(player.p, site.p)) continue;
@@ -797,9 +809,10 @@ export class Units {
     // Seen: close, where the player can't see it come in (behind, ahead, or a side street).
     // Lost: round where they were last seen (to join the search), never right by the
     // player, who'd be found by a car out of nowhere.
+    const hidden = (x: Spot) => this.unseen(player.p, x.p);
     const spot = lastSeen
-      ? this.findSpot(lastSeen, UNITS.searchNear, UNITS.searchFar, false, undefined, { p: player.p, m: UNITS.sideNear })
-      : (this.backupSpot(player) ?? this.findSpot(player.p, UNITS.sideNear, UNITS.sideFar, false, player.heading));
+      ? this.findSpot(lastSeen, UNITS.searchNear, UNITS.searchFar, false, undefined, { p: player.p, m: UNITS.sideNear }, hidden)
+      : (this.backupSpot(player) ?? this.findSpot(player.p, UNITS.sideNear, UNITS.sideFar, false, player.heading, undefined, hidden));
     return spot ? this.add(kind, 'chase', spot) : null;
   }
 
@@ -812,10 +825,10 @@ export class Units {
     const free = (s: Spot) => this.clearAt(s.p);
     for (const way of order) {
       if (way === 'behind') {
-        // Behind the player isn't on the screen: far enough is out of sight.
+        // Behind the player, out of sight too (they may be looking back, or reversing).
         for (const m of B.behind) {
           const s = spawnBehind(this.graph, player, m);
-          if (s && free(s)) return s;
+          if (s && free(s) && this.unseen(player.p, s.p)) return s;
         }
       } else if (way === 'ahead') {
         for (const m of B.ahead) {

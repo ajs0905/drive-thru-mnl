@@ -120,6 +120,24 @@ describe('a chase', () => {
     for (const u of active) if (u !== first) expect(alongOf(u.spot.p) < 0 || !sight.clear(player.p, u.spot.p)).toBe(true);
   });
 
+  it('never brings a new car in where the player could see it appear: round a corner or past what is drawn', () => {
+    for (const level of [1, 2, 3, 4]) {
+      const units = new Units(graph, seeded(level + 7), [], sight);
+      const first = units.startChase(player);
+      const known = new Set(units.list.map((u) => u.id));
+      for (let t = 0; t < 90; t += 5) {
+        run(units, { level }, 5);
+        for (const u of units.list) {
+          if (known.has(u.id)) continue;
+          known.add(u.id);
+          if (u === first) continue;
+          expect(!sight.clear(player.p, u.spot.p) || dist(player.p, u.spot.p) > UNITS.popIn, `${u.role} at level ${level}`).toBe(true);
+        }
+      }
+      expect(known.size).toBeGreaterThan(2);
+    }
+  });
+
   it('never has more real cars than the cap (two over while the old kind leaves), the extras aside', () => {
     const units = new Units(graph, seeded());
     units.startChase(player);

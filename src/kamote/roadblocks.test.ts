@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import bgcRaw from '../../public/data/bgc.json?raw';
 import type { MapData, Point } from '../map/types';
 import { anchorPose, buildRoadGraph } from '../routing/graph';
-import { FILL, ROADBLOCK_SHAPES, roadblockLayout, roadblockSite, ROADBLOCKS } from './roadblocks';
+import { acrossRoads, carCover, FILL, ROADBLOCK_SHAPES, roadblockLayout, roadblockSite, ROADBLOCKS, type RoadblockSite } from './roadblocks';
 
 const map = JSON.parse(bgcRaw) as MapData;
 const graph = buildRoadGraph(map);
@@ -72,30 +72,58 @@ describe('chase roadblocks', () => {
     expect(wide.cars.length).toBe(3);
   });
 
-  it('close the whole road: what the cars leave open gets barricades and drums', () => {
-    for (const shape of ROADBLOCK_SHAPES) {
-      for (const w of [9, 12, 16, 22]) {
-        const site = { p: [0, 0] as Point, heading: 0, z: 0, w };
-        const { cars, pieces } = roadblockLayout(site, seeded(w), 4, 'interceptor', shape);
-        const spans = [
-          ...cars.map((c) => {
-            const half = Math.abs(FILL.car[0] * Math.sin(c.spot.heading)) + Math.abs(FILL.car[1] * Math.cos(c.spot.heading)) + FILL.room;
-            return [c.spot.p[1] - half, c.spot.p[1] + half];
-          }),
-          ...pieces.filter((p) => p.kind !== 'cone').map((p) => [p.p[1] - (p.kind === 'drum' ? FILL.drum : FILL.barricade) / 2, p.p[1] + (p.kind === 'drum' ? FILL.drum : FILL.barricade) / 2]),
-        ];
-        // No open stretch a car could get through.
-        spans.sort((a, b) => a[0] - b[0]);
-        let x = -w / 2 + FILL.edge;
-        let widest = 0;
-        for (const [a, b] of spans) {
-          widest = Math.max(widest, a - x);
-          x = Math.max(x, b);
-        }
-        widest = Math.max(widest, w / 2 - FILL.edge - x);
-        expect(widest).toBeLessThan(1.9);
-      }
+  /** The widest open stretch across a roadblock (site at the origin facing +x, so across is +y). */
+  function widestGap(site: RoadblockSite, level: number, chaser: 'tuner' | 'interceptor', shape: (typeof ROADBLOCK_SHAPES)[number], seed: number): number {
+    const { cars, pieces } = roadblockLayout(site, seeded(seed), level, chaser, shape);
+    const spans = [
+      ...cars.map((c) => {
+        const half = carCover(c.kind, c.spot.heading - site.heading);
+        return [c.spot.p[1] - half, c.spot.p[1] + half];
+      }),
+      ...pieces.filter((p) => p.kind !== 'cone').map((p) => [p.p[1] - (p.kind === 'drum' ? FILL.drum : FILL.barricade) / 2, p.p[1] + (p.kind === 'drum' ? FILL.drum : FILL.barricade) / 2]),
+    ];
+    spans.sort((a, b) => a[0] - b[0]);
+    const [lo, hi] = site.span ?? [-site.w / 2, site.w / 2];
+    let x = lo + FILL.edge;
+    let widest = 0;
+    for (const [a, b] of spans) {
+      widest = Math.max(widest, a - x);
+      x = Math.max(x, b);
     }
+    return Math.max(widest, hi - FILL.edge - x);
+  }
+
+  it('close the whole road: what the cars leave open gets barricades and drums, with no gap a car fits through', () => {
+    for (const shape of ROADBLOCK_SHAPES)
+      for (const w of [9, 12, 16, 22])
+        for (const [level, chaser] of [[3, 'tuner'], [4, 'interceptor']] as const) expect(widestGap({ p: [0, 0], heading: 0, z: 0, w }, level, chaser, shape, w)).toBeLessThan(1.2);
+  });
+
+  it('on a divided road, close the median and the other carriageway beside it too', () => {
+    // The carriageway 10 m wide, a 3 m median, the other one 9 m wide on its left.
+    for (const shape of ROADBLOCK_SHAPES) {
+      const site: RoadblockSite = { p: [0, 0], heading: 0, z: 0, w: 10, span: [-5, 17] };
+      expect(widestGap(site, 4, 'interceptor', shape, 3)).toBeLessThan(1.2);
+      const { pieces } = roadblockLayout(site, seeded(3), 4, 'interceptor', shape);
+      expect(pieces.some((p) => p.kind !== 'cone' && p.p[1] > 9)).toBe(true);
+    }
+    // On the real map: most roadblock spots on a divided road reach across both carriageways.
+    let divided = 0;
+    let sites = 0;
+    for (const player of players)
+      for (const m of ROADBLOCKS.ahead) {
+        const site = roadblockSite(graph, player, m);
+        if (!site) continue;
+        sites++;
+        const [lo, hi] = site.span!;
+        expect(lo).toBeLessThanOrEqual(-site.w / 2);
+        expect(hi).toBeGreaterThanOrEqual(site.w / 2);
+        expect(hi - lo).toBeLessThanOrEqual(60);
+        if (hi - lo > site.w + 6) divided++;
+        expect(acrossRoads(graph, site)).toEqual(site.span);
+        break;
+      }
+    expect(divided).toBeGreaterThan(sites / 4);
   });
 
   it('come in several layouts, every car within the road, none on top of another', () => {
