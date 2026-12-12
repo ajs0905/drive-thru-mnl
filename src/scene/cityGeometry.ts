@@ -18,6 +18,7 @@ import { fixtureProps, treeModelProps, treeProps } from '../geometry/streetProps
 import { treeTint, type TreeModel } from '../geometry/treeShapes';
 import { addBarrier, addBarrierBand, BARRIER_POSTS, BARRIER_THICKNESS, postsAlong } from '../geometry/barrier';
 import { polygonArea, vertexCentroid, withWinding } from '../geometry/polygon';
+import { decksOf } from '../geometry/parkingDecks';
 
 export const EDGE_HEIGHT = 6;
 
@@ -227,7 +228,10 @@ export function buildCity(map: MapData): CityMeshes {
   const fence = new MeshBuilder({ aux: true });
   const structures = new ChunkedBuilder();
 
-  for (const b of map.buildings) {
+  // Kamote Mode's parking decks stand in for their buildings (scene/ParkingDecks.tsx draws them).
+  const decks = new Set(decksOf(map).map((d) => d.site.id));
+  const drawn = map.buildings.filter((b) => !decks.has(b.id));
+  for (const b of drawn) {
     const jitter = 0.92 + idUnit(b.id) * 0.14;
     const wall: RGB = b.scenery ? col(PALETTE.scenery) : shade(col(buildingColor(b)), jitter);
     const base = b.minH ?? 0;
@@ -273,7 +277,7 @@ export function buildCity(map: MapData): CityMeshes {
   }
 
   const out = {
-    props: propCells([...map.buildings.flatMap(roofProps), ...(map.fixtures ?? []).flatMap(fixtureProps)]),
+    props: propCells([...drawn.flatMap(roofProps), ...(map.fixtures ?? []).flatMap(fixtureProps)]),
     /** Tree models (Medium and High). */
     trees: propCells((map.trees ?? []).flatMap(treeModelProps)),
     /** Trunk plus one crown per tree (Low). */

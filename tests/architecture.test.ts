@@ -40,14 +40,14 @@ function violations(files: string[], rule: (spec: string) => boolean) {
 describe('module boundaries', () => {
   const src = sourceFiles('src');
   const pipeline = sourceFiles('pipeline');
-  const pure = src.filter((f) => /^src\/(geo|geometry|map|car|game|routing|sim|traffic)\//.test(f.replaceAll('\\', '/')));
+  const pure = src.filter((f) => /^src\/(geo|geometry|map|car|game|kamote|routing|sim|traffic)\//.test(f.replaceAll('\\', '/')));
 
   it('finds the source files it checks', () => {
     expect(pure.length).toBeGreaterThan(5);
     expect(pipeline.length).toBeGreaterThan(5);
   });
 
-  it('keeps the pure modules (geo, geometry, map, car, game, routing, sim, traffic) free of three.js and React', () => {
+  it('keeps the pure modules (geo, geometry, map, car, game, kamote, routing, sim, traffic) free of three.js and React', () => {
     expect(violations(pure, (s) => RENDERING.test(s))).toEqual([]);
   });
 
@@ -60,7 +60,7 @@ describe('module boundaries', () => {
   });
 
   it('keeps the traffic sim out of the main bundle: the game, the UI and the modules they load only import its types', () => {
-    const main = src.filter((f) => /^src\/(game|ui)\/|^src\/App\.tsx$|^src\/traffic\/(signals|junctions|tiers)\.ts$/.test(f.replaceAll('\\', '/')));
+    const main = src.filter((f) => /^src\/(game|kamote|ui)\/|^src\/App\.tsx$|^src\/traffic\/(signals|junctions|tiers)\.ts$/.test(f.replaceAll('\\', '/')));
     expect(main.length).toBeGreaterThan(5);
     expect(main.flatMap((f) => valueImportsOf(f).filter((s) => s === 'src/traffic/sim').map((s) => `${f} imports ${s}`))).toEqual([]);
   });

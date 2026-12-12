@@ -13,7 +13,8 @@ import { headingUpRotation, type MapViewData } from '../geometry/mapView';
 import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
 import { CarArrow } from './icons';
-import { drawRoute, drawStop, MAP_COLORS, ROUTE_COLORS, type MapViewport } from './mapCanvas';
+import { COOLDOWN } from '../kamote/chase';
+import { copArrowColors, drawCopArrow, drawHideout, drawRoute, drawSearchRing, drawStop, hideoutSpots, nearestSpot, MAP_ARROW, MAP_COLORS, QUIET_COP, QUIET_COP_NEAR, ROUTE_COLORS, toCanvas, type MapViewport } from './mapCanvas';
 import { MapTiles } from './mapTiles';
 import { RunHud } from './RunHud';
 import { StreetSign } from './streetSign';
@@ -30,6 +31,8 @@ export function Hud({
   game,
   touch,
   active = true,
+  reduceFlashing = false,
+  debug = false,
   children,
 }: {
   session: DriveSession;
@@ -43,6 +46,10 @@ export function Hud({
   touch: boolean;
   /** Off while the game is paused or a menu or the big map covers it: the minimap and the street sign stop updating (no animation frames). */
   active?: boolean;
+  /** Settings' Reduce flashing: a chasing cop's arrow on the minimap stays one color. */
+  reduceFlashing?: boolean;
+  /** `?debug`: a chasing cop's route and what it's doing, on the minimap. */
+  debug?: boolean;
   /** Extra HUD parts (the touch controls). */
   children?: ReactNode;
 }) {
@@ -70,16 +77,16 @@ export function Hud({
       }
       if (t - state.lastDraw >= 1 / HUD.minimapFps) {
         state.lastDraw = t;
-        // Only when the car has moved or turned enough to see, or tiles are still missing.
+        // Only when the car has moved or turned enough to see, or tiles are still missing; always with cops about (they move and flash).
         const d = state.drawn;
-        if (!d.complete || d.version !== game.version || Math.hypot(car.x - d.x, car.y - d.y) > 0.25 || Math.abs(car.heading - d.heading) > 0.004) {
-          Object.assign(d, { x: car.x, y: car.y, heading: car.heading, version: game.version, complete: drawMinimap(canvas.current, tiles, car, game) });
+        if (!d.complete || session.cops.size > 0 || d.version !== game.version || Math.hypot(car.x - d.x, car.y - d.y) > 0.25 || Math.abs(car.heading - d.heading) > 0.004) {
+          Object.assign(d, { x: car.x, y: car.y, heading: car.heading, version: game.version, complete: drawMinimap(canvas.current, tiles, car, game, session.cops, t, reduceFlashing, debug) });
         }
       }
     };
     state.frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(state.frame);
-  }, [session, tiles, streetAt, game, active]);
+  }, [session, tiles, streetAt, game, active, reduceFlashing, debug]);
 
   return (
     <div className="hud2">
@@ -110,8 +117,13 @@ export function Hud({
   );
 }
 
-/** One minimap frame: the map turned so the car points up, the GPS route and its stop. False if some tiles weren't drawn yet. */
-function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x: number; y: number; heading: number }, game: GameSession): boolean {
+/**
+ * One minimap frame: the map turned so the car points up, the GPS route and its stop, and
+ * Kamote Mode's cops: the search ring where they lost the player, the hiding bays (while
+ * they show: the nearest one pointed to when it's off the map), chasing cops flashing, the ones with their lights off in gray (patrols and
+ * parked cops too, within `QUIET_COP_NEAR` m, so the player can see where the cops nearby are). False if some tiles weren't drawn yet.
+ */
+function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x: number; y: number; heading: number }, game: GameSession, cops: DriveSession['cops'], time: number, reduceFlashing: boolean, debug: boolean): boolean {
   if (!canvas) return false;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const [w, h] = [Math.round(canvas.clientWidth * dpr), Math.round(canvas.clientHeight * dpr)];
@@ -126,5 +138,48 @@ function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x
     drawRoute(ctx, gps.route.points, gps.route.acc, gps.s, view, 4 * dpr);
     drawStop(ctx, gps.target, view, 6 * dpr, gps.kind === 'pickup' ? ROUTE_COLORS.pickup : ROUTE_COLORS.dropoff, 10 * dpr);
   } else if (game.run?.phase === 'intro' || game.run?.phase === 'countdown') drawStop(ctx, game.run.pickup, view, 6 * dpr, ROUTE_COLORS.pickup, 10 * dpr);
+  const chase = game.chasing ? game.chase : null;
+  if (chase?.cooling && chase.lastSeen) drawSearchRing(ctx, chase.lastSeen.p, COOLDOWN.ring, view, 2 * dpr);
+  // The hiding bays while they show; an arrow at the rim toward the nearest when it's off the map.
+  const spots = hideoutSpots(game);
+  const nearest = nearestSpot(spots, [car.x, car.y]);
+  for (const s of spots) drawHideout(ctx, s, view, 13 * dpr, 10 * dpr, s === nearest);
+  // With ?debug, each cop's route, where it's steering for and what it's doing (its spot round the player and its mode, kamote/pursuit.ts), to tell what went wrong when one does something odd.
+  if (debug && cops.size) {
+    ctx.save();
+    ctx.font = `bold ${10 * dpr}px sans-serif`;
+    ctx.fillStyle = '#fff';
+    let line = 0;
+    for (const [id, cop] of cops) {
+      if (cop.route && cop.route.length > 1) {
+        const acc = [0];
+        for (let i = 1; i < cop.route.length; i++) acc.push(acc[i - 1] + Math.hypot(cop.route[i][0] - cop.route[i - 1][0], cop.route[i][1] - cop.route[i - 1][1]));
+        drawRoute(ctx, cop.route, acc, 0, view, 2 * dpr, '#7fd0ff');
+      }
+      // Where it's steering for: a yellow line from the cop to the point, and a dot.
+      if (cop.aim) {
+        const [ax, ay] = toCanvas(cop.aim, view, w, h);
+        const [cx, cy] = toCanvas([cop.x, cop.y], view, w, h);
+        ctx.strokeStyle = '#ffd400';
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(ax, ay);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(ax, ay, 2.5 * dpr, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd400';
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+      }
+      ctx.fillText(`${id}: ${cop.mode}${cop.seen ? ', sees you' : ''}`, 6 * dpr, h - 6 * dpr - line++ * 12 * dpr);
+    }
+    ctx.restore();
+  }
+  const size = w * MAP_ARROW.minimap;
+  for (const cop of cops.values()) {
+    if (cop.lights) drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, size, copArrowColors(time, reduceFlashing), size / 2);
+    else if (Math.hypot(cop.x - car.x, cop.y - car.y) < QUIET_COP_NEAR) drawCopArrow(ctx, [cop.x, cop.y], cop.heading, view, size, QUIET_COP);
+  }
   return complete;
 }

@@ -6,7 +6,7 @@
  * Rapier's objects as arguments, so the same code runs in the game and in tests.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { driveCommand, nextSteer, type DriveCommand, type DriveInput } from './controls';
+import { driveCommand, handbrakeDrag, nextHeld, nextSteer, settleSpeed, type DriveCommand, type DriveInput } from './controls';
 import { antiSpin, countersteer, driftPush, driftTurn, nextDrifting, nextRearGrip, slipAngle, toLocal, type Vec } from './drift';
 import { driveShare, NEW_GEARBOX, stepGearbox, type Gearbox } from './gearbox';
 import { restLift, wheelHardPoint, type CarSpec } from './spec';
@@ -30,6 +30,25 @@ export function chassisCollider(rapier: Rapier, spec: CarSpec): RAPIER.ColliderD
     .setMassProperties(spec.mass, { x: 0, y: spec.centerOfMassY - spec.colliderY, z: 0 }, { x: ix, y: iy, z: iz }, { x: 0, y: 0, z: 0, w: 1 })
     .setFriction(0.3)
     .setRestitution(0.1);
+}
+
+/** The cabin's collider, if the spec has one: a box with no mass of its own, so the handling is the chassis's. */
+export function cabinCollider(rapier: Rapier, spec: CarSpec): RAPIER.ColliderDesc | null {
+  const c = spec.cabin;
+  if (!c) return null;
+  const [x, y, z] = c.halfExtents;
+  return rapier.ColliderDesc.cuboid(x, y, z).setTranslation(0, c.y, c.z).setDensity(0).setFriction(0.3).setRestitution(0.1);
+}
+
+/**
+ * What the wheels stand on: anything fixed (the ground, roads, decks) and small loose things
+ * (cones, signs), never another car (traffic, parked cars, cops): wheels that found a car's
+ * roof drove the car up onto it.
+ */
+export const WHEEL_GROUND_MASS = 300;
+function wheelGround(c: RAPIER.Collider): boolean {
+  const b = c.parent();
+  return !b || b.isFixed() || b.mass() < WHEEL_GROUND_MASS;
 }
 
 /** Adds the four wheels with the spec's suspension and grip; forward is +z, up is +y. */
@@ -81,13 +100,17 @@ export interface DriveState {
   lastVel: Vec | null;
   /** Brake lights on. */
   braking: boolean;
+  /** How long the brake has held the car stopped or backing (controls.ts `nextHeld`: reverse comes in after a moment). */
+  held: number;
   /**
    * Crashes so far (a counter, so the renderer notices one between frames), the last
-   * one's total speed change (m/s; a crash spreads over a few steps), and whether one is
-   * still going on.
+   * one's total speed change (m/s; a crash spreads over a few steps), how much of that
+   * was sideways (m/s in the car's frame, + left: what can roll it, kamote/takedowns.ts),
+   * and whether one is still going on.
    */
   impacts: number;
   impact: number;
+  impactSide: number;
   crashing: boolean;
 }
 
@@ -100,8 +123,10 @@ export const newDriveState = (): DriveState => ({
   accel: { forward: 0, left: 0 },
   lastVel: null,
   braking: false,
+  held: 0,
   impacts: 0,
   impact: 0,
+  impactSide: 0,
   crashing: false,
 });
 
@@ -111,8 +136,12 @@ const IMPACT_ACCEL = 30;
 /** Acceleration readings are smoothed over about this long (s), so bumps don't shake the camera. */
 const ACCEL_SMOOTHING = 0.08;
 
-/** One physics step of driving: reads the car, updates `s`, sets the wheels and pushes the body. Call before the world steps. */
-export function stepVehicle(vc: VehicleController, body: RAPIER.RigidBody, spec: CarSpec, s: DriveState, input: DriveInput, dt: number) {
+/**
+ * One physics step of driving: reads the car, updates `s`, sets the wheels and pushes the body. Call before the world steps.
+ * `help`: the low-speed stopping help and the moment's hold before reverse (controls.ts `STOPPING`), for the player's car;
+ * the cops drive without it (parked on the handbrake they can still be shoved about).
+ */
+export function stepVehicle(vc: VehicleController, body: RAPIER.RigidBody, spec: CarSpec, s: DriveState, input: DriveInput, dt: number, help = true) {
   const t = spec.tuning;
   const rot = body.rotation();
   const vel = body.linvel();
@@ -123,13 +152,16 @@ export function stepVehicle(vc: VehicleController, body: RAPIER.RigidBody, spec:
   if (s.lastVel) {
     const dv = Math.hypot(vel.x - s.lastVel.x, vel.z - s.lastVel.z);
     const hit = dv / dt > IMPACT_ACCEL;
-    if (hit && s.crashing) s.impact += dv;
-    else if (hit) {
+    const a = toLocal({ x: (vel.x - s.lastVel.x) / dt, y: (vel.y - s.lastVel.y) / dt, z: (vel.z - s.lastVel.z) / dt }, rot);
+    if (hit && s.crashing) {
+      s.impact += dv;
+      s.impactSide += a.x * dt;
+    } else if (hit) {
       s.impacts++;
       s.impact = dv;
+      s.impactSide = a.x * dt;
     }
     s.crashing = hit;
-    const a = toLocal({ x: (vel.x - s.lastVel.x) / dt, y: (vel.y - s.lastVel.y) / dt, z: (vel.z - s.lastVel.z) / dt }, rot);
     const k = 1 - Math.exp(-dt / ACCEL_SMOOTHING);
     s.accel = { forward: s.accel.forward + (a.z - s.accel.forward) * k, left: s.accel.left + (a.x - s.accel.left) * k };
   }
@@ -142,7 +174,8 @@ export function stepVehicle(vc: VehicleController, body: RAPIER.RigidBody, spec:
   s.steer = nextSteer(s.steer, input.steer, speed, dt, t);
   const steer = Math.max(-t.maxSteer, Math.min(t.maxSteer, s.steer + countersteer(s.slip, t)));
 
-  const cmd = driveCommand(input, speed, steer, t, s.grip);
+  s.held = help ? nextHeld(s.held, input, speed, dt) : Infinity;
+  const cmd = driveCommand(input, speed, steer, t, s.grip, s.held);
   applyCommand(vc, spec, { ...cmd, engine: cmd.engine * driveShare(s.gearbox, t) });
   s.braking = input.handbrake || cmd.brakeFront > t.coastBrake;
 
@@ -154,7 +187,33 @@ export function stepVehicle(vc: VehicleController, body: RAPIER.RigidBody, spec:
   }
   const turn = driftTurn(input.steer, s.drifting, t) + antiSpin(s.slip, body.angvel().y, t);
   if (turn) body.applyTorqueImpulse({ x: 0, y: turn * chassisInertia(spec)[1] * dt, z: 0 }, true);
-  vc.updateVehicle(dt);
+  if (help && onGround(vc)) settle(body, rot, input, dt);
+  vc.updateVehicle(dt, undefined, undefined, wheelGround);
+}
+
+/** Is any wheel on something? */
+function onGround(vc: VehicleController): boolean {
+  for (let i = 0; i < vc.numWheels(); i++) if (vc.wheelIsInContact(i)) return true;
+  return false;
+}
+
+/**
+ * The low-speed help (controls.ts `STOPPING`), straight on the body's velocity: a stop
+ * finishes at a steady rate instead of fading out (the wheel brakes' grip falls off with
+ * speed), a coasting car rolls to a stop, and the handbrake going straight slows it harder.
+ */
+function settle(body: RAPIER.RigidBody, rot: { x: number; y: number; z: number; w: number }, input: DriveInput, dt: number) {
+  const v = body.linvel();
+  // The car's forward (+z) in the world.
+  const f = { x: 2 * (rot.x * rot.z + rot.w * rot.y), y: 2 * (rot.y * rot.z - rot.w * rot.x), z: 1 - 2 * (rot.x * rot.x + rot.y * rot.y) };
+  const along = v.x * f.x + v.y * f.y + v.z * f.z;
+  const d = settleSpeed(along, input, dt) - along;
+  const drag = handbrakeDrag(input, dt);
+  if (!d && !drag) return;
+  const [x, y, z] = [v.x + f.x * d, v.y + f.y * d, v.z + f.z * d];
+  const flat = Math.hypot(x, z);
+  const k = drag && flat > 0 ? Math.max(0, flat - drag) / flat : 1;
+  body.setLinvel({ x: x * k, y, z: z * k }, true);
 }
 
 /** Reset (R, the reset button, or upside down for a while): how often, and where the ground is looked for. */
@@ -174,6 +233,9 @@ export interface ResetPose {
   z: number;
   yaw: number;
 }
+
+/** The drive's reset spot search (scene/Drive.tsx, car/resetSpot.ts) near a point (three.js) for a heading (map); `free` turns down spots something that moves is on (scene/clearSpot.ts). */
+export type FindReset = (x: number, y: number, z: number, heading: number, free?: (pose: ResetPose) => boolean) => ResetPose | null;
 
 /**
  * Puts the car back on its wheels where it is (or at `to`): upright, facing the way it was heading,

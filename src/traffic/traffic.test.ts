@@ -356,6 +356,41 @@ describe('traffic on the real map', () => {
     expect(dodged).toBeGreaterThan(0);
   });
 
+  it('pulls over for a cop with its lights on coming up behind, not for one with them off', () => {
+    let tried = 0;
+    let pulled = 0;
+    for (const seed of ['dodge-a', 'dodge-b', 'dodge-c', 'dodge-d']) {
+      for (const siren of [true, false]) {
+        const sim = new TrafficSim(graph, { count: 6, models: MODELS, paints: PAINTS, room, seed });
+        const p = pointOnRoute(route, 0).p;
+        for (let i = 0; i < 120; i++) sim.step(1 / 60, p);
+        const a = sim.agents.find((x) => x.v > 5 && graph.edges[x.edge].length - x.s > 60 && !graph.edges[x.edge].roundabout);
+        if (!a) continue;
+        if (siren) tried++;
+        const speed = a.v;
+        // A cop 25 m behind in its lane, only a little faster: no threat by speed alone.
+        const [c, sn] = [Math.cos(a.path), Math.sin(a.path)];
+        const cop = { p: [a.x - c * 25, a.y - sn * 25] as Point, speed: speed + 2, heading: a.path, half: 2.4, siren };
+        let [minShift, slowest] = [0, speed];
+        for (let i = 0; i < 60; i++) {
+          cop.p = [cop.p[0] + c * (cop.speed / 60), cop.p[1] + sn * (cop.speed / 60)];
+          sim.step(1 / 60, p, [cop]);
+          minShift = Math.min(minShift, a.shift);
+          slowest = Math.min(slowest, a.v);
+        }
+        if (!siren) {
+          expect(a.evadeUntil).toBe(-Infinity);
+          continue;
+        }
+        expect(a.evadeUntil).toBeGreaterThan(0);
+        expect(slowest).toBeLessThan(speed * 0.9);
+        if (minShift < -0.2) pulled++;
+      }
+    }
+    expect(tried).toBeGreaterThan(0);
+    expect(pulled).toBeGreaterThan(0);
+  });
+
   it('drops a car whose position stops being a number (a knocked body the physics lost)', () => {
     const sim = new TrafficSim(graph, { count: 6, models: MODELS, paints: PAINTS, room, seed: 'lost' });
     const p = pointOnRoute(route, 0).p;

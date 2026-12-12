@@ -62,6 +62,17 @@ export function Handbrake({ size = 24, color = WHITE }: { size?: number; color?:
   );
 }
 
+/** Look back: a rear-view mirror with an arrow pointing back. */
+export function LookBack({ size = 26, color = WHITE }: { size?: number; color?: string }) {
+  return (
+    <svg width={size} height={(size * 20) / 26} viewBox="0 0 26 20" fill="none" stroke={color} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="2" width="22" height="10" rx="4" />
+      <path d="M13 12v6" />
+      <path d="M9.5 7h7M12 4.5L9.5 7 12 9.5" />
+    </svg>
+  );
+}
+
 export function Pause({ size = 18, color = WHITE }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill={color} aria-hidden="true">

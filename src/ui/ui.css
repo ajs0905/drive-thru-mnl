@@ -594,8 +594,8 @@ kbd.wide {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 16%;
-  height: 16%;
+  width: 11%;
+  height: 11%;
   transform: translate(-50%, -50%);
 }
 .pause-hint {
@@ -645,9 +645,9 @@ kbd.wide {
 }
 .bigmap .me {
   position: absolute;
-  width: 30px;
-  height: 30px;
-  margin: -15px 0 0 -15px;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
   pointer-events: none;
 }
 .bigmap .bar-top {
@@ -817,6 +817,12 @@ kbd.wide {
   height: 58px;
   margin-bottom: 4px;
 }
+/* Look back: over the gas, in the pedals' corner. */
+.touch-controls .look {
+  position: absolute;
+  right: 3px;
+  bottom: 114px;
+}
 .touch-controls .brake {
   width: 70px;
   height: 70px;
@@ -980,8 +986,725 @@ kbd.wide {
 .touch .run-flash {
   font-size: 36px;
 }
+/* Kamote Mode's chase: a blue tint at the edges while a cop sees the player (a short pulse when it starts), the banner, the BUSTED bar. */
+.chase-tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(20, 60, 140, 0) 45%, rgba(20, 60, 140, 0.42) 100%), rgba(30, 70, 150, 0.1);
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+.chase-tint.seen {
+  opacity: 1;
+  transition: opacity 0.3s ease;
+  animation: chase-pulse 0.9s ease-out;
+}
+@keyframes chase-pulse {
+  30% {
+    opacity: 1;
+    filter: brightness(1.8);
+  }
+}
+/* The alert level and units by the minimap (above it on a computer, under it on a phone): four bars, the levels passed full, the current one filling with the heat; they flash at a level up. */
+.heat {
+  position: absolute;
+  left: 24px;
+  bottom: 228px;
+  width: 196px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9);
+}
+.heat-text {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0 2px;
+}
+.heat-text b {
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+.heat-text small {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+/* The units count pops when it changes: orange as more cops join, green as they drop out. */
+.heat-text em {
+  display: inline-block;
+  font-style: normal;
+}
+.heat-text em.up {
+  animation: count-up 0.7s ease-out;
+}
+.heat-text em.down {
+  animation: count-down 0.7s ease-out;
+}
+@keyframes count-up {
+  25% {
+    transform: scale(1.7);
+    color: var(--sign-orange);
+  }
+}
+@keyframes count-down {
+  25% {
+    transform: scale(1.5);
+    color: #3ccf6e;
+  }
+}
+.heat-bars {
+  display: flex;
+  gap: 4px;
+}
+.heat-bars > i {
+  flex: 1;
+  height: 7px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.heat-bars > i > i {
+  display: block;
+  height: 100%;
+  background: var(--sign-orange);
+  transition: width 0.25s linear;
+}
+.heat.flash .heat-bars {
+  animation: heat-flash 0.6s linear;
+}
+@keyframes heat-flash {
+  0%,
+  33%,
+  66% {
+    filter: brightness(1.9);
+  }
+  16%,
+  50%,
+  100% {
+    filter: brightness(1);
+  }
+}
+.touch .heat {
+  left: 16px;
+  top: 138px;
+  bottom: auto;
+  width: 118px;
+  gap: 4px;
+}
+.touch .heat-bars {
+  order: -1;
+  gap: 3px;
+}
+.touch .heat-bars > i {
+  height: 5px;
+}
+.touch .heat-text {
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+}
+.touch .heat-text b {
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+.touch .heat-text small {
+  font-size: 10px;
+}
+/* One bar at the bottom: BUSTED (red) while a cop sees the player, EVADE (green) while losing them, COOLDOWN (blue) while they search. On a phone, above the speed sign. */
+.chase-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  width: 420px;
+  max-width: max(220px, calc(100% - 520px));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 4px;
+  border-radius: 8px;
+  background: rgba(10, 14, 20, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+}
+.chase-bar span {
+  width: 92px;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+.chase-bar > i {
+  flex: 1;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+.chase-bar > i > i {
+  display: block;
+  height: 100%;
+  background: #ff3b30;
+}
+.chase-bar.evade > i > i {
+  background: #3ccf6e;
+}
+.chase-bar.cooldown > i > i {
+  background: #3d8bff;
+}
+.touch .chase-bar {
+  bottom: 104px;
+  width: 270px;
+  max-width: max(200px, calc(100% - 340px));
+  padding: 4px 10px 2px;
+  gap: 8px;
+  border-radius: 7px;
+}
+.touch .chase-bar span {
+  width: auto;
+  font-size: 11px;
+}
+.touch .chase-bar > i {
+  height: 8px;
+}
+/* ALERT LEVEL, at a level up: an orange sign under the street sign, the new level's bar pulsing, then staying. */
+.alert-up {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--sign-orange);
+  border-radius: 12px;
+  padding: 4px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  color: #1a1206;
+  white-space: nowrap;
+  animation: drop-in 0.25s ease-out;
+}
+.alert-up .face {
+  border: 3px solid #1a1206;
+  border-radius: 8px;
+  padding: 6px 22px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.alert-up .row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.alert-up .what,
+.alert-up .note {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 3px;
+}
+.alert-up .note {
+  letter-spacing: 1px;
+}
+.alert-up b {
+  font-size: 40px;
+  font-weight: 900;
+  line-height: 1;
+}
+.alert-up .bars {
+  display: flex;
+  gap: 4px;
+}
+.alert-up .bars i {
+  width: 30px;
+  height: 9px;
+  background: rgba(26, 18, 6, 0.25);
+}
+.alert-up .bars i.on,
+.alert-up .bars i.new {
+  background: #1a1206;
+}
+.alert-up .bars i.new {
+  animation: new-bar 0.75s linear;
+}
+@keyframes new-bar {
+  0%,
+  27%,
+  54%,
+  81% {
+    opacity: 1;
+    transform: scaleY(1.7);
+  }
+  13%,
+  40%,
+  67% {
+    opacity: 0.2;
+    transform: scaleY(1);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+.touch .alert-up {
+  top: 44px;
+  border-radius: 8px;
+  padding: 3px;
+}
+.touch .alert-up .face {
+  border-width: 2px;
+  border-radius: 6px;
+  padding: 3px 12px 2px;
+  gap: 1px;
+}
+.touch .alert-up .row {
+  gap: 8px;
+}
+.touch .alert-up .what,
+.touch .alert-up .note {
+  font-size: 10px;
+  letter-spacing: 2px;
+}
+.touch .alert-up .note {
+  letter-spacing: 1px;
+}
+.touch .alert-up b {
+  font-size: 24px;
+}
+.touch .alert-up .bars {
+  gap: 3px;
+}
+.touch .alert-up .bars i {
+  width: 18px;
+  height: 6px;
+}
+/* AMBUSH AHEAD: a red-edged warning above the car (on a phone, under the alert level panel's spot). */
+.ambush {
+  position: absolute;
+  left: 50%;
+  bottom: 212px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px 5px;
+  border-radius: 8px;
+  background: rgba(10, 14, 20, 0.8);
+  border: 2px solid #ff3b30;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  animation: drop-in 0.25s ease-out;
+}
+.ambush svg {
+  width: 18px;
+  height: 18px;
+}
+.touch .ambush {
+  top: 104px;
+  bottom: auto;
+  gap: 6px;
+  padding: 3px 9px 2px;
+  border-radius: 6px;
+  font-size: 10px;
+}
+.touch .ambush svg {
+  width: 12px;
+  height: 12px;
+}
+/* UNIT DISABLED: the AMBUSH AHEAD banner's place and shape, in amber. */
+.ambush.unit-down {
+  border-color: #ffb020;
+  color: #ffd27a;
+}
+/* COPS ALERTED after a run with violations: an orange sign with the LAY LOW bar and the time left, and a hint for its first seconds. */
+.lay-low {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--sign-orange);
+  border-radius: 12px;
+  padding: 5px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  color: #1a1206;
+}
+.lay-low .face {
+  width: 440px;
+  box-sizing: border-box;
+  border: 3px solid #1a1206;
+  border-radius: 8px;
+  padding: 8px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.lay-low .top b {
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 3px;
+}
+/* The drop-off's name: on a phone's smaller sign only (the computer's has the room for the hint). */
+.lay-low .top small {
+  display: none;
+}
+.lay-low .bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+.lay-low .bar > i {
+  flex: 1;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(26, 18, 6, 0.22);
+  overflow: hidden;
+}
+.lay-low .bar > i > i {
+  display: block;
+  height: 100%;
+  background: #1a1206;
+}
+.lay-low-hint {
+  position: absolute;
+  top: 172px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 40px);
+  padding: 6px 12px 4px;
+  border-radius: 8px;
+  background: rgba(10, 14, 20, 0.72);
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  text-align: center;
+}
+.touch .lay-low {
+  top: 44px;
+  border-radius: 9px;
+  padding: 3px;
+}
+.touch .lay-low .face {
+  width: 300px;
+  border-width: 2px;
+  border-radius: 6px;
+  padding: 4px 12px;
+  align-items: stretch;
+  gap: 3px;
+}
+.touch .lay-low .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.touch .lay-low .top b {
+  font-size: 14px;
+  letter-spacing: 2px;
+}
+.touch .lay-low .top small {
+  display: inline;
+  font-size: 11px;
+  font-weight: 800;
+}
+.touch .lay-low .bar {
+  gap: 8px;
+  font-size: 10px;
+}
+.touch .lay-low .bar > i {
+  height: 7px;
+}
+.touch .lay-low-hint {
+  top: 98px;
+  font-size: 11px;
+}
+/* Kamote Mode's violations that count, stacked under the run banner (lower while a chase or COPS ALERTED is up). */
+.violation-toasts {
+  position: absolute;
+  top: 122px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.violation-toasts.low {
+  top: 214px;
+}
+.violation-toast {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 12px 3px;
+  border-radius: 6px;
+  background: rgba(150, 18, 18, 0.88);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  animation: toast-in 0.25s ease-out;
+}
+.violation-toast small {
+  font-size: 12px;
+  opacity: 0.9;
+}
+@keyframes toast-in {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+}
+/* The same for signs already moved by `transform` (centered with translateX). */
+@keyframes drop-in {
+  from {
+    translate: 0 -8px;
+    opacity: 0;
+  }
+}
+.touch .violation-toasts {
+  top: 92px;
+}
+.touch .violation-toasts.low {
+  top: 132px;
+}
+.touch .violation-toast {
+  font-size: 12px;
+}
+.touch .violation-toast small {
+  font-size: 10px;
+}
 .touch .run-flash.count {
   font-size: 64px;
+}
+
+/* Kamote Mode's chase result: a paper ticket, a little askew (red BUSTED citation, or the green getaway payout), BACK TO FREE ROAM hanging under its bottom edge. */
+.ticket-overlay {
+  background: rgba(8, 10, 14, 0.62);
+}
+.ticket-wrap {
+  width: 470px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: rotate(-1.2deg);
+}
+.ticket-wrap.escaped {
+  transform: rotate(0.8deg);
+}
+.ticket {
+  width: 100%;
+  background: #fbf6ea;
+  color: #1c1915;
+  border-radius: 6px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.ticket-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 22px 10px;
+  background: #8f1d16;
+  color: #fff;
+}
+.escaped .ticket-head {
+  padding: 6px;
+  background: var(--sign-green);
+}
+.escaped .ticket-head .title {
+  flex: 1;
+  border: 3px solid #fff;
+  border-radius: 7px;
+  padding: 10px 16px 6px;
+}
+.ticket-head .seal {
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 900;
+}
+.ticket-head .title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ticket-head small {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+.ticket-head b {
+  font-size: 40px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  line-height: 1;
+}
+.ticket-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 22px 18px;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ticket-body hr {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 2px dashed #b9ae9c;
+}
+.ticket-body hr.solid {
+  border-top: 2px solid #1c1915;
+}
+.ticket-body .label {
+  font-family: var(--sign-font);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #5a524a;
+}
+.ticket-body .lines {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ticket-body .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.ticket-body .row.muted {
+  font-weight: 700;
+  color: #5a524a;
+}
+.ticket-body .row.short {
+  display: none;
+}
+.ticket-body .row.total {
+  align-items: baseline;
+  font-weight: 700;
+}
+.ticket-body .row.total span {
+  font-family: var(--sign-font);
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+.ticket-body .row.total b {
+  font-size: 26px;
+  color: #8f1d16;
+}
+.escaped .ticket-body .row.total b {
+  color: var(--sign-green);
+}
+.ticket-btn {
+  all: unset;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 4px 26px 0;
+  border: 3px solid #fff;
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  background: #8f1d16;
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.4);
+  font-family: var(--sign-font);
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.escaped .ticket-btn {
+  background: var(--sign-green);
+}
+.ticket-btn:hover,
+.ticket-btn:focus-visible {
+  filter: brightness(1.15);
+}
+/* Short screens (a phone sideways): a smaller ticket, the chase's time and level on one line. */
+@container app (max-height: 480px) {
+  .ticket-overlay {
+    align-items: flex-start;
+  }
+  .ticket-wrap {
+    width: 340px;
+  }
+  .ticket-head {
+    gap: 10px;
+    padding: 8px 14px 6px;
+  }
+  .escaped .ticket-head {
+    padding: 4px;
+  }
+  .escaped .ticket-head .title {
+    border-width: 2px;
+    border-radius: 5px;
+    padding: 5px 10px 3px;
+  }
+  .ticket-head .seal {
+    width: 32px;
+    height: 32px;
+    border-width: 2px;
+    font-size: 11px;
+  }
+  .ticket-head small {
+    font-size: 9px;
+  }
+  .ticket-head b {
+    font-size: 26px;
+    letter-spacing: 2px;
+  }
+  .ticket-body {
+    gap: 6px;
+    padding: 8px 14px 10px;
+    font-size: 11px;
+  }
+  .ticket-body .label {
+    font-size: 10px;
+  }
+  .ticket-body .lines {
+    gap: 3px;
+  }
+  .ticket-body .row.wide {
+    display: none;
+  }
+  .ticket-body .row.short {
+    display: flex;
+  }
+  .ticket-body .row.total span {
+    font-size: 14px;
+  }
+  .ticket-body .row.total b {
+    font-size: 18px;
+  }
+  .ticket-btn {
+    min-height: 44px;
+    padding: 4px 22px 0;
+    font-size: 13px;
+  }
 }
 
 /* ---------- Menus over the game: one "sheet" layout for all of them ----------
@@ -1085,6 +1808,33 @@ kbd.wide {
 }
 .sheet-head .chip.mode:not(.soon) {
   background: rgba(255, 255, 255, 0.18);
+}
+.sheet-head button.chip.mode {
+  cursor: pointer;
+  background: transparent;
+}
+.sheet-head button.chip.mode.on {
+  background: #ffffff;
+  color: var(--sign-blue);
+}
+.kamote-body {
+  align-content: start;
+  gap: 16px;
+}
+.kamote-body .text {
+  display: grid;
+  gap: 8px;
+  max-width: 560px;
+}
+.kamote-body .go {
+  max-width: 460px;
+  align-items: center;
+}
+.kamote-body .go small,
+.run-detail .go small {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.85;
 }
 .sheet-head .divider {
   width: 2px;
@@ -1277,6 +2027,13 @@ kbd.wide {
 .go {
   display: flex;
   gap: 6px;
+}
+/* Why the run buttons wait (a chase, the cops alerted): a line of its own under them. */
+.run-detail .go {
+  flex-wrap: wrap;
+}
+.run-detail .go small {
+  flex: 1 0 100%;
 }
 .go .chip {
   flex: 1 1 0;

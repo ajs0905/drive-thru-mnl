@@ -9,6 +9,7 @@
  * up without anything visibly teleporting.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
+import type { ParkedCar } from '../map/types';
 import { yawForHeading } from './spawn';
 
 export interface ParkedModel {
@@ -20,16 +21,18 @@ export interface ParkedModel {
   weight: number;
   /** False for cars that keep their own paint (taxis). */
   repaint: boolean;
+  /** Its mass as traffic (kg): the small cars light, the SUV, pickup and van heavier, so a knock shoves a hatchback further than a van; all well under the player's cars, so hits throw them about. */
+  mass: number;
 }
 
 /** Index in this list is what the map data stores (`ParkedCar.v`); only ever append. */
 export const PARKED_MODELS: ParkedModel[] = [
-  { name: 'sedan', size: [4.45, 1.9, 1.71], weight: 30, repaint: true },
-  { name: 'hatchback', size: [4.34, 1.9, 1.71], weight: 22, repaint: true },
-  { name: 'suv', size: [4.28, 1.9, 1.95], weight: 20, repaint: true },
-  { name: 'pickup', size: [4.28, 1.9, 1.88], weight: 10, repaint: true },
-  { name: 'van', size: [5.02, 1.9, 2.3], weight: 10, repaint: true },
-  { name: 'taxi', size: [4.45, 1.9, 1.97], weight: 8, repaint: false },
+  { name: 'sedan', size: [4.45, 1.9, 1.71], weight: 30, repaint: true, mass: 700 },
+  { name: 'hatchback', size: [4.34, 1.9, 1.71], weight: 22, repaint: true, mass: 650 },
+  { name: 'suv', size: [4.28, 1.9, 1.95], weight: 20, repaint: true, mass: 750 },
+  { name: 'pickup', size: [4.28, 1.9, 1.88], weight: 10, repaint: true, mass: 1100 },
+  { name: 'van', size: [5.02, 1.9, 2.3], weight: 10, repaint: true, mass: 1200 },
+  { name: 'taxi', size: [4.45, 1.9, 1.97], weight: 8, repaint: false, mass: 1050 },
 ];
 
 /**
@@ -59,8 +62,8 @@ export const PARKED = {
   /** A moved car goes home after being out of sight this long (s) and nearly still (m/s). */
   hiddenFor: 1,
   stillBelow: 0.5,
-  /** Mass (kg): a bit lighter than the player's car, so a hit shoves it. */
-  mass: 1000,
+  /** Mass (kg): well under the player's cars, so a hit shoves it (and a hard one into its side rolls it, `KNOCK_ROLL`). */
+  mass: 750,
   friction: 0.7,
 } as const;
 
@@ -116,6 +119,35 @@ export function poolFor(
  * three.js space) like the model, a box collider from just above the ground to about the
  * roofline. It wakes when something hits it.
  */
+/** The `userData` on the bodies of cars that aren't cops, parked and traffic cars, so a crash into one can be told from one into a prop or a wall. */
+export const PARKED_BODY = 'parked-car';
+export const TRAFFIC_BODY = 'traffic-car';
+export const isCarBody = (userData: unknown) => userData === PARKED_BODY || userData === TRAFFIC_BODY;
+
+/**
+ * The player's car into a parked or traffic car's side rolls it: `roll` rad/s for each m/s
+ * of the hit over `from`, at most `most`, times how side-on the hit was (none head-on or
+ * from behind). Hard enough, it goes over onto its side or roof. Under `least` rad/s it
+ * isn't a roll at all (a hit from behind a touch off square): none, the car stays upright.
+ */
+export const KNOCK_ROLL = { from: 5, roll: 0.5, most: 6, least: 1 };
+
+/**
+ * The roll from a hit of velocity (dx, dz) (three.js x and z, m/s) on a car whose length
+ * points along (fx, fz): rad/s about that axis (an angular velocity of this times the unit
+ * (fx, 0, fz) tips the car's top the way the hit pushes), from `KNOCK_ROLL` times the hit's
+ * side-on share.
+ */
+export function knockRoll(dx: number, dz: number, fx: number, fz: number): number {
+  const speed = Math.hypot(dx, dz);
+  const len = Math.hypot(fx, fz);
+  if (speed <= KNOCK_ROLL.from || len === 0) return 0;
+  // The car's side direction on the ground (its top tips this way for a positive roll about its length).
+  const side = (dx * (-fz / len) + dz * (fx / len)) / speed;
+  const roll = Math.min(KNOCK_ROLL.most, (speed - KNOCK_ROLL.from) * KNOCK_ROLL.roll) * side;
+  return Math.abs(roll) < KNOCK_ROLL.least ? 0 : roll;
+}
+
 export function createParkedBody(
   rapier: typeof RAPIER,
   world: RAPIER.World,
@@ -141,6 +173,18 @@ export function createParkedBody(
       .setRestitution(0.1),
     body,
   );
+  body.userData = PARKED_BODY;
   body.sleep();
   return body;
+}
+
+/**
+ * Cars parked in a parking deck's stalls (Kamote Mode, geometry/parkingDecks.ts): model and
+ * paint picked by weight from each stall's number (`pick`, 0..1), standing on its deck's
+ * floor (`y`, three.js).
+ */
+export function stallCars(cars: { p: [number, number]; rot: number; y: number; pick: number }[]): ParkedCar[] {
+  const models = PARKED_MODELS.map((m) => m.weight);
+  const paints = PARKED_PAINTS.map((p) => p.weight);
+  return cars.map((c) => ({ p: c.p, rot: c.rot, y: c.y, v: pickWeighted(models, c.pick), c: pickWeighted(paints, (c.pick * 7919) % 1) }));
 }

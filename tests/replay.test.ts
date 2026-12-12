@@ -8,6 +8,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { NO_KEYS } from '../src/car/controls';
 import { GameSession } from '../src/game/session';
 import { newRun, startCountdown, stepRun, type CarSignals, type RunState } from '../src/game/run';
 import type { MapData } from '../src/map/types';
@@ -25,7 +26,7 @@ beforeAll(async () => {
 
 describe('the replay format', () => {
   it('round-trips keys through masks and run-length encoding', () => {
-    const k = { up: true, down: false, left: true, right: false, handbrake: true };
+    const k = { ...NO_KEYS, up: true, left: true, handbrake: true }; // looking back moves only the camera, so it isn't recorded
     expect(keysOf(maskOf(k))).toEqual(k);
     const masks = [0, 0, 0, 1, 1, 5, 0, 31, 31];
     expect(encodeKeys(masks)).toBe('3*0,2*1,1*5,1*0,2*31');

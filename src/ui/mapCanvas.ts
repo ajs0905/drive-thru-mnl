@@ -6,6 +6,7 @@
  * (geometry/mapView.ts buckets roads and buildings into grid cells).
  */
 import { inView, type MapRoadKind, type MapViewData } from '../geometry/mapView';
+import { sirenGlow } from '../car/sirens';
 import type { Point } from '../map/types';
 
 export const MAP_COLORS = {
@@ -256,5 +257,153 @@ export function drawStop(ctx: CanvasRenderingContext2D, p: Point, view: MapViewp
     ctx.stroke();
     ctx.fill();
   }
+  ctx.restore();
+}
+
+/** A chasing cop's arrow on a map: its colors now, flashing red, white and blue with its light bar (car/sirens.ts), or a steady red with a blue edge with Reduce flashing. */
+export function copArrowColors(time: number, reduceFlashing: boolean): { fill: string; edge: string } {
+  if (reduceFlashing) return { fill: '#ff3b30', edge: '#2f6bff' };
+  const g = sirenGlow(time, 'flash');
+  return { fill: g.red >= 0.5 ? '#ff3b30' : g.blue >= 0.5 ? '#2f6bff' : '#ffffff', edge: '#111111' };
+}
+
+/** A cop car with its lights off (patrolling, waiting, or leaving a chase) on a map: gray, and only within `QUIET_COP_NEAR` m of the player (the cops nearby, not every one about). */
+export const QUIET_COP = { fill: '#9aa3ad', edge: '#111111' };
+export const QUIET_COP_NEAR = 250;
+
+/**
+ * The arrows' sizes on the maps, the player's and the cops' alike: a share of the
+ * minimap's width (ui.css `.minimap .me` matches), and CSS px on the big map (`.bigmap .me`).
+ */
+export const MAP_ARROW = { minimap: 0.11, bigmap: 22 };
+
+/** The search ring (kamote/chase.ts `COOLDOWN.ring`): where the cops are looking for a player they lost, dashed orange. */
+export function drawSearchRing(ctx: CanvasRenderingContext2D, center: Point, radius: number, view: MapViewport, line: number) {
+  const { width: w, height: h } = ctx.canvas;
+  const [x, y] = toCanvas(center, view, w, h);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, radius * view.scale, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 125, 34, 0.12)';
+  ctx.fill();
+  ctx.setLineDash([line * 2.5, line * 1.6]);
+  ctx.lineWidth = line;
+  ctx.strokeStyle = '#ff7d22';
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** The hiding bays (Kamote Mode's parking decks, kamote/hideouts.ts) on a map: green, while they show. */
+export const HIDEOUT_COLOR = '#00d957';
+
+/** A lit hiding bay to show on a map: where it is, and its floor ('P3'). */
+export interface HideoutSpot {
+  p: Point;
+  floor: string;
+}
+
+/**
+ * A hiding bay on a map, right where it is: a green diamond with a white rim and its
+ * floor beside it, `size` px across. Off the canvas (less `inset` px) and `rim`, an arrow
+ * at the rim pointing toward it instead (the minimap does that for the nearest one).
+ */
+export function drawHideout(ctx: CanvasRenderingContext2D, spot: HideoutSpot, view: MapViewport, size: number, inset = 0, rim = false) {
+  const { width: w, height: h } = ctx.canvas;
+  const [x, y] = toCanvas(spot.p, view, w, h);
+  const r = size / 2;
+  const on = x >= inset && y >= inset && x <= w - inset && y <= h - inset;
+  if (!on && !rim) return;
+  ctx.save();
+  ctx.fillStyle = HIDEOUT_COLOR;
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = Math.max(1.5, size * 0.12);
+  ctx.lineJoin = 'round';
+  if (on) {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r, y);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = `800 ${Math.round(size * 0.62)}px 'Overpass Variable', 'Helvetica Neue', Arial, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = Math.max(2, size * 0.16);
+    ctx.strokeStyle = 'rgba(5,10,20,0.85)';
+    ctx.strokeText(spot.floor, x + r + 2, y);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(spot.floor, x + r + 2, y);
+  } else {
+    // Clamp onto the rim along the line from the center, and point outward.
+    const [cx, cy] = [w / 2, h / 2];
+    const [dx, dy] = [x - cx, y - cy];
+    const k = Math.min((w / 2 - inset) / Math.abs(dx || 1e-9), (h / 2 - inset) / Math.abs(dy || 1e-9));
+    ctx.translate(cx + dx * k, cy + dy * k);
+    ctx.rotate(Math.atan2(dy, dx));
+    ctx.strokeStyle = 'rgba(5,10,20,0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.9, 0);
+    ctx.lineTo(-r * 0.9, r * 0.8);
+    ctx.lineTo(-r * 0.45, 0);
+    ctx.lineTo(-r * 0.9, -r * 0.8);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** The lit hiding bays, for the maps, while they show (a chase's COOLDOWN, or the cops alerted); none otherwise. */
+export function hideoutSpots(game: { baysShown: boolean; hideouts: { decks: { bays: { p: Point; k: number }[] }[]; lit: (i: number) => boolean } | null }): HideoutSpot[] {
+  const h = game.hideouts;
+  if (!h || !game.baysShown) return [];
+  return h.decks.flatMap((d, i) => (h.lit(i) ? d.bays.map((b) => ({ p: b.p, floor: `P${b.k + 1}` })) : []));
+}
+
+/** The spot nearest `p` (map), if any. */
+export function nearestSpot(spots: HideoutSpot[], p: Point): HideoutSpot | null {
+  let best: HideoutSpot | null = null;
+  let d = Infinity;
+  for (const s of spots) {
+    const e = Math.hypot(s.p[0] - p[0], s.p[1] - p[1]);
+    if (e < d) [best, d] = [s, e];
+  }
+  return best;
+}
+
+/**
+ * A chasing cop on a map: an arrow like the player's, drawn in a `size` px box like the
+ * player's icon (CarArrow, 24 units across) so they're the same size, pointing the cop's
+ * way; off the map it's kept on the rim (`inset` px in), toward where it is.
+ */
+export function drawCopArrow(ctx: CanvasRenderingContext2D, p: Point, heading: number, view: MapViewport, size: number, colors: { fill: string; edge: string }, inset = 0) {
+  const { width: w, height: h } = ctx.canvas;
+  let [x, y] = toCanvas(p, view, w, h);
+  if (x < inset || y < inset || x > w - inset || y > h - inset) {
+    const [cx, cy] = [w / 2, h / 2];
+    const [dx, dy] = [x - cx, y - cy];
+    const k = Math.min((w / 2 - inset) / Math.abs(dx || 1e-9), (h / 2 - inset) / Math.abs(dy || 1e-9));
+    [x, y] = [cx + dx * k, cy + dy * k];
+  }
+  const u = size / 24;
+  ctx.save();
+  ctx.translate(x, y);
+  // The arrow points up the canvas; the map angle on screen is the heading less the view's turn.
+  ctx.rotate(Math.PI / 2 - (heading - view.rotation));
+  ctx.beginPath();
+  ctx.moveTo(0, -10 * u);
+  ctx.lineTo(8 * u, 9 * u);
+  ctx.lineTo(0, 4.5 * u);
+  ctx.lineTo(-8 * u, 9 * u);
+  ctx.closePath();
+  ctx.fillStyle = colors.fill;
+  ctx.strokeStyle = colors.edge;
+  ctx.lineWidth = 1.5 * u;
+  ctx.lineJoin = 'round';
+  ctx.fill();
+  ctx.stroke();
   ctx.restore();
 }

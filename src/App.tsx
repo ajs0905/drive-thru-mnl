@@ -12,6 +12,9 @@ import { Dressing } from './scene/Dressing';
 import { Debris } from './scene/Debris';
 import { DebrisStore } from './scene/breakaway';
 import { propLists } from './geometry/dressing';
+import { clearEntrances, decksOf, levelY } from './geometry/parkingDecks';
+import { stallCars } from './car/parked';
+import { propItem } from './scene/deckProps';
 import { ParkedCars } from './scene/ParkedCars';
 import { ParkedPoses } from './scene/parkedPoses';
 import { Roadblocks } from './scene/Roadblocks';
@@ -39,16 +42,18 @@ import { DriveLoading } from './ui/DriveLoading';
 import { Hud } from './ui/Hud';
 import { Menu, type LoadStatus } from './ui/Menu';
 import { AboutPanel, PauseMenu, SettingsPanel } from './ui/Panels';
-import { loadShowStats, saveShowStats } from './ui/prefs';
+import { loadReduceFlashing, loadShowStats, saveReduceFlashing, saveShowStats } from './ui/prefs';
 import { useSideways } from './ui/sideways';
 import { TouchControls } from './ui/TouchControls';
 import { ModesMenu } from './ui/ModesMenu';
-import { RunIntro, RunResult } from './ui/RunPanels';
+import { ChaseResult, RunIntro, RunResult } from './ui/RunPanels';
 import { Welcome } from './ui/Welcome';
 import './ui/ui.css';
 
 // Drive mode and the physics engine load only when the player starts driving.
 const loadDrive = () => import('./scene/Drive');
+// Kamote Mode's parking decks, drawn once the city is up (their meshes and textures are made on the spot).
+const ParkingDecks = lazy(() => import('./scene/ParkingDecks'));
 const Drive = lazy(loadDrive);
 
 const PARAMS = new URLSearchParams(window.location.search);
@@ -59,6 +64,11 @@ const PARAMS = new URLSearchParams(window.location.search);
 const MAP_VIEW = PARAMS.has('cam') || PARAMS.get('view') === 'map';
 /** Frame rate, draw calls and triangles in a corner: `?debug` (and always in the map view), or turned on in Settings. */
 const DEBUG = MAP_VIEW || PARAMS.has('debug');
+/** For testing the cars: `?drive=tuner` (or another cop id) drives that cop, `?drive=supercar` (or another player's car) drives it without buying it, `?cops` parks all five cops behind the start. */
+const DRIVE_CAR = PARAMS.get('drive');
+const COP_LINEUP = PARAMS.has('cops');
+/** For testing Kamote Mode's chase: `?chase` starts one a moment after driving starts (as KAMOTE in the modes menu does). */
+const AUTO_CHASE = PARAMS.has('chase');
 /** Seconds of driving physics before the first welcome card opens: the car has landed and the camera has settled. */
 const WELCOME_AFTER = 0.9;
 
@@ -209,6 +219,10 @@ export default function App() {
   // The same for street furniture knocked over or broken, and the debris of what broke.
   const [knockPoses] = useState(() => new ParkedPoses());
   const [breakPoses] = useState(() => new ParkedPoses());
+  // And what can be knocked over in the parking decks, and the cars in their stalls.
+  const [deckPropPoses] = useState(() => new ParkedPoses());
+  const [stallPoses] = useState(() => new ParkedPoses());
+  const [roofPoses] = useState(() => new ParkedPoses());
   const [debris] = useState(() => new DebrisStore());
   const [session] = useState(() => new DriveSession());
   const [quality, setQuality] = useState<Quality>(initialQuality);
@@ -217,6 +231,11 @@ export default function App() {
   const pickStats = (on: boolean) => {
     saveShowStats(on);
     setShowStats(on);
+  };
+  const [reduceFlashing, setReduceFlashing] = useState(loadReduceFlashing);
+  const pickReduceFlashing = (on: boolean) => {
+    saveReduceFlashing(on);
+    setReduceFlashing(on);
   };
   const settings = QUALITY[quality];
   // Performance factor: 1 = full resolution for the tier, lower when FPS drops.
@@ -255,7 +274,8 @@ export default function App() {
   useEffect(() => {
     loadMap((done, bytes) => setDownload({ done, bytes }))
       .then(({ map, source }) => {
-        setState({ status: 'ready', map, source });
+        // Kamote Mode: nothing in the way of the parking decks' entrances.
+        setState({ status: 'ready', map: clearEntrances(map), source });
         // The backdrop first: the build keeps the page too busy to paint for a while.
         void backdropReady().then(() => afterPaint(() => setBuildNow(true)));
       })
@@ -287,8 +307,12 @@ export default function App() {
   // The modes and the progress kept between visits (game/session.ts), "How to play" from the
   // pause menu, and the modes and cars menu. The game is read through small snapshots, so
   // the run's clock ticking doesn't re-render the whole app.
-  const [game] = useState(() => new GameSession());
+  // Kamote Mode's violations show as toasts when they count (a cop saw it, a run, the cops alerted); with ?debug, all of them.
+  const [game] = useState(() => Object.assign(new GameSession(), { allToasts: DEBUG }));
   const runPhase = useSyncExternalStore(game.subscribe, () => game.run?.phase ?? null);
+  const chasePhase = useSyncExternalStore(game.subscribe, () => game.chase?.phase ?? null);
+  const playerCar = useSyncExternalStore(game.subscribe, () => game.save.car);
+  const chaseOver = chasePhase === 'busted' || chasePhase === 'escaped';
   // "How to play": 'first' on the very first drive (once the car has landed), 'menu' from the pause menu.
   const [help, setHelp] = useState<'first' | 'menu' | null>(null);
   const [welcomeDue, setWelcomeDue] = useState(false);
@@ -297,13 +321,23 @@ export default function App() {
   const loading = driving && drive.step < STEP.done;
   // The intro holds the car (game.holding) but keeps the physics running, so the teleport to the pickup shows behind it.
   const runCard = runPhase === 'intro' || runPhase === 'done' || runPhase === 'failed';
-  const holdPhysics = loading || drive.waiting || paused || bigMap || panel !== null || help !== null || modes || (runCard && runPhase !== 'intro');
+  const holdPhysics = loading || drive.waiting || paused || bigMap || panel !== null || help !== null || modes || (runCard && runPhase !== 'intro') || chaseOver;
+  // ?chase: a chase a moment after the car is on the road (once).
+  const autoChase = useRef(AUTO_CHASE);
+  useEffect(() => {
+    if (!autoChase.current || !driving || holdPhysics) return;
+    const t = setTimeout(() => {
+      if (session.car.placed && game.startChase()) autoChase.current = false;
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [driving, holdPhysics, game, session]);
 
   const start = useMemo(() => (map ? curbStart(map) : null), [map]);
   useEffect(() => {
     if (map) game.setMap(map);
     game.setTeleport((pose) => session.requestTeleport(pose));
   }, [map, game, session]);
+  useEffect(() => game.setCopCap(settings.cops), [game, settings]);
   const viewData = useMemo(() => (map ? mapViewData(map) : null), [map]);
   const streetAt = useMemo(() => (map ? streetNameLookup(map) : null), [map]);
   const roadblocks = useMemo(() => (map ? roadblocksFor(map, ROAD_Y) : null), [map]);
@@ -312,6 +346,19 @@ export default function App() {
   // What the drive shares with the renderer, made once (a new object on every render would re-render the drive's physics on every pause and map toggle).
   const driveRoadblocks = useMemo(() => (roadblocks ? { loose: roadblocks.loose, poses: blockPoses } : undefined), [roadblocks, blockPoses]);
   const driveProps = useMemo(() => (props ? { knock: props.knock, broke: props.broke, knockPoses, breakPoses, debris } : undefined), [props, knockPoses, breakPoses, debris]);
+  // Kamote Mode's parking decks: the cars in their stalls, and what can be knocked over there.
+  const decks = useMemo(() => (map ? decksOf(map) : []), [map]);
+  // The cars under the decks (lit by the parking's lights), and the ones on the open top decks.
+  const deckCars = useMemo(() => stallCars(decks.flatMap((d) => d.cars.filter((c) => c.y < levelY(d.top) - 0.01))), [decks]);
+  const roofCars = useMemo(() => stallCars(decks.flatMap((d) => d.cars.filter((c) => c.y >= levelY(d.top) - 0.01))), [decks]);
+  const driveStalls = useMemo(
+    () => [
+      { cars: deckCars, poses: stallPoses },
+      { cars: roofCars, poses: roofPoses },
+    ].filter((s) => s.cars.length > 0),
+    [deckCars, roofCars, stallPoses, roofPoses],
+  );
+  const driveDeckProps = useMemo(() => (decks.length ? { items: decks.flatMap((d) => d.props).map(propItem), poses: deckPropPoses } : undefined), [decks, deckPropPoses]);
 
   const startDriving = useCallback(() => {
     // A focused button would be pressed again by the space bar (the handbrake).
@@ -337,6 +384,7 @@ export default function App() {
   const leaveDriving = useCallback(() => {
     session.releaseTouch();
     game.abandon();
+    game.endChase();
     setModes(false);
     setHelp(null);
     setWelcomeDue(false);
@@ -412,7 +460,7 @@ export default function App() {
         return;
       }
       // The modes menu and a run's cards handle their own keys.
-      if (modes || runCard) return;
+      if (modes || runCard || chaseOver) return;
       if (loading) return;
       if (e.code === 'Escape') {
         if (bigMap) setBigMap(false);
@@ -422,7 +470,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [screen, driving, loading, drive.waiting, help, closeHelp, modes, runCard, bigMap, panel, paused, cityReady, startDriving, startPlaying]);
+  }, [screen, driving, loading, drive.waiting, help, closeHelp, modes, runCard, chaseOver, bigMap, panel, paused, cityReady, startDriving, startPlaying]);
 
   // Leaving the tab (another app, the home screen) while driving pauses the game, so it's waiting on the pause menu
   // when you come back instead of catching up on the time away.
@@ -455,9 +503,16 @@ export default function App() {
             <ParkedCars cars={map.parked} near={settings.parkedNear} far={settings.parkedFar} poses={poses} shadows={settings.shadowMap > 0} />
           </Suspense>
         )}
+        {map && decks.length > 0 && built && (
+          <Suspense fallback={null}>
+            <ParkingDecks map={map} game={game} props={deckPropPoses} shadows={settings.shadowMap > 0} />
+            <ParkedCars cars={deckCars} near={settings.parkedNear} far={settings.parkedFar} poses={stallPoses} shadows={settings.shadowMap > 0} indoor />
+            <ParkedCars cars={roofCars} near={settings.parkedNear} far={settings.parkedFar} poses={roofPoses} shadows={settings.shadowMap > 0} />
+          </Suspense>
+        )}
       </>
     ),
-    [map, buildNow, onBuilt, settings, mapView, built, roadblocks, blockPoses, moved, debris, poses],
+    [map, buildNow, onBuilt, settings, mapView, built, roadblocks, blockPoses, moved, debris, poses, decks, deckCars, roofCars, game, deckPropPoses, stallPoses, roofPoses],
   );
 
   // Phones held upright: the drive is drawn turned a quarter (it's played sideways); the main menu stays upright.
@@ -520,6 +575,8 @@ export default function App() {
               <Drive
                 map={map}
                 parked={poses}
+                stalls={driveStalls}
+                deckProps={driveDeckProps}
                 speedBlur={settings.speedBlur}
                 roadblocks={driveRoadblocks}
                 props={driveProps}
@@ -530,6 +587,10 @@ export default function App() {
                 traffic={MAP_VIEW ? 0 : settings.traffic}
                 trafficNear={settings.trafficNear}
                 signalsNear={settings.dressingMid}
+                car={DRIVE_CAR}
+                playerCar={playerCar}
+                lineup={COP_LINEUP}
+                reduceFlashing={reduceFlashing}
               />
             )}
           </Suspense>
@@ -588,8 +649,8 @@ export default function App() {
       )}
 
       {driving && viewData && streetAt && drive.step === STEP.done && !drive.waiting && (
-        <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onModes={() => setModes(true)} game={game} touch={TOUCH} active={!holdPhysics}>
-          {TOUCH && !paused && !bigMap && !panel && !modes && !runCard && <TouchControls session={session} onPause={() => setPaused(true)} />}
+        <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onModes={() => setModes(true)} game={game} touch={TOUCH} active={!holdPhysics} reduceFlashing={reduceFlashing} debug={DEBUG}>
+          {TOUCH && !paused && !bigMap && !panel && !modes && !runCard && !chaseOver && <TouchControls session={session} onPause={() => setPaused(true)} />}
         </Hud>
       )}
 
@@ -600,11 +661,12 @@ export default function App() {
       )}
 
       {/* Mounted once the drive has started, then only shown and hidden (opening it while driving mustn't cost frames). */}
-      {driving && viewData && drive.step === STEP.done && <BigMap view={viewData} session={session} game={game} touch={TOUCH} open={bigMap} district={map?.district} onClose={() => setBigMap(false)} />}
+      {driving && viewData && drive.step === STEP.done && <BigMap view={viewData} session={session} game={game} touch={TOUCH} open={bigMap} district={map?.district} reduceFlashing={reduceFlashing} onClose={() => setBigMap(false)} />}
 
       {driving && modes && viewData && <ModesMenu game={game} view={viewData} touch={TOUCH} onClose={() => setModes(false)} />}
       {driving && runPhase === 'intro' && viewData && <RunIntro game={game} view={viewData} touch={TOUCH} />}
       {driving && (runPhase === 'done' || runPhase === 'failed') && <RunResult game={game} touch={TOUCH} />}
+      {driving && chaseOver && <ChaseResult game={game} touch={TOUCH} />}
 
       {driving && paused && !panel && help === null && !modes && (
         <PauseMenu
@@ -636,7 +698,9 @@ export default function App() {
 
       {driving && help && <Welcome touch={TOUCH} first={help === 'first'} onClose={closeHelp} />}
 
-      {panel === 'settings' && <SettingsPanel quality={quality} onQuality={pickQuality} stats={showStats} onStats={pickStats} onClose={() => setPanel(null)} />}
+      {panel === 'settings' && (
+        <SettingsPanel quality={quality} onQuality={pickQuality} stats={showStats} onStats={pickStats} reduceFlashing={reduceFlashing} onReduceFlashing={pickReduceFlashing} onClose={() => setPanel(null)} />
+      )}
       {panel === 'about' && <AboutPanel map={map} onClose={() => setPanel(null)} />}
 
       {gpuLost && (

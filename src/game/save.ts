@@ -9,7 +9,7 @@
  * browser can be changed); it keeps the game working whatever it finds.
  */
 
-import { CAR_IDS, CARS } from './cars';
+import { CAR_IDS, CARS, STARTER_CAR } from './cars';
 
 export const SAVE_KEY = 'drive-thru-mnl.save';
 
@@ -25,16 +25,20 @@ export interface Save {
   seenWelcome: boolean;
   /** Pesos in the wallet (centavos kept, never negative). */
   pesos: number;
-  /** Cars bought (the Sedan always), and the one driven. */
+  /** Cars bought (the starter always), and the one driven. Saves from before the Hot Hatch had the Sedan: it's gone from the lineup, so they drive the starter. */
   cars: string[];
   car: string;
   /** Per run id. */
   best: Record<string, Best>;
   /** Runs delivered. */
   runs: number;
+  /** Kamote Mode: times busted (the citation numbers), times got away, and the highest alert level got away from (0: none yet). */
+  busted: number;
+  escaped: number;
+  bestGetaway: number;
 }
 
-export const NEW_SAVE: Save = { v: 1, seenWelcome: false, pesos: 0, cars: ['sedan'], car: 'sedan', best: {}, runs: 0 };
+export const NEW_SAVE: Save = { v: 1, seenWelcome: false, pesos: 0, cars: [STARTER_CAR], car: STARTER_CAR, best: {}, runs: 0, busted: 0, escaped: 0, bestGetaway: 0 };
 
 /** The most a wallet holds: a sanity cap, far past anything the runs pay. */
 export const MAX_PESOS = 10_000_000;
@@ -53,7 +57,7 @@ export function parseSave(text: string | null): Save {
     raw = null;
   }
   const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-  const cars = ['sedan', ...(Array.isArray(o.cars) ? o.cars.filter((c): c is string => typeof c === 'string' && CAR_IDS.has(c) && c !== 'sedan') : [])];
+  const cars = [STARTER_CAR, ...(Array.isArray(o.cars) ? o.cars.filter((c): c is string => typeof c === 'string' && CAR_IDS.has(c) && c !== STARTER_CAR) : [])];
   const best: Record<string, Best> = {};
   if (o.best && typeof o.best === 'object' && !Array.isArray(o.best)) {
     for (const [id, b] of Object.entries(o.best as Record<string, unknown>)) {
@@ -67,10 +71,25 @@ export function parseSave(text: string | null): Save {
     seenWelcome: o.seenWelcome === true,
     pesos: finite(o.pesos, 0, MAX_PESOS) ? Math.round(o.pesos * 100) / 100 : 0,
     cars: [...new Set(cars)],
-    car: typeof o.car === 'string' && cars.includes(o.car) ? o.car : 'sedan',
+    car: typeof o.car === 'string' && cars.includes(o.car) ? o.car : STARTER_CAR,
     best,
     runs: finite(o.runs, 0, 1e7) ? Math.floor(o.runs) : 0,
+    busted: finite(o.busted, 0, 1e7) ? Math.floor(o.busted) : 0,
+    escaped: finite(o.escaped, 0, 1e7) ? Math.floor(o.escaped) : 0,
+    bestGetaway: finite(o.bestGetaway, 0, 4) ? Math.floor(o.bestGetaway) : 0,
   };
+}
+
+/** Kamote Mode: a fine paid (the wallet can't go below zero) after a bust. */
+export function payFine(save: Save, fine: number): Save {
+  const pesos = Math.round(Math.max(0, save.pesos - fine) * 100) / 100;
+  return { ...save, pesos, busted: save.busted + 1 };
+}
+
+/** Kamote Mode: a getaway's payout (up to the cap), and the best alert level got away from. */
+export function creditGetaway(save: Save, payout: number, level: number): Save {
+  const pesos = Math.round(Math.min(MAX_PESOS, save.pesos + Math.max(0, payout)) * 100) / 100;
+  return { ...save, pesos, escaped: save.escaped + 1, bestGetaway: Math.max(save.bestGetaway, Math.min(4, level)) };
 }
 
 /** Adds a run's pay (which can't take the wallet below zero or past the cap) and keeps its best. */

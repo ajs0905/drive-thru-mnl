@@ -3,7 +3,10 @@
  * so the feel can be unit tested and tuned without a browser.
  *
  * - One pedal for brake and reverse: holding brake slows the car, and once it's
- *   (nearly) stopped the same key reverses, as in most arcade racers.
+ *   stopped (and held there a moment, `STOPPING.hold`) the same key reverses, as in most
+ *   arcade racers.
+ * - Low speed (`STOPPING`): braking (or the handbrake) finishes a stop cleanly instead of
+ *   fading out, and a coasting car rolls to a stop instead of creeping on.
  * - Steering lock falls off with speed, and the wheels turn toward the input at a
  *   limited rate (faster back to center), so a keyboard tap doesn't jerk the car.
  * - Engine force fades out toward the top speed instead of cutting off.
@@ -19,6 +22,8 @@ export interface DriveKeys {
   left: boolean;
   right: boolean;
   handbrake: boolean;
+  /** The camera looks back past the car while held (no effect on the driving). */
+  lookBack: boolean;
 }
 
 export interface DriveInput {
@@ -43,9 +48,9 @@ export interface DriveCommand {
   rearSideFriction: number;
 }
 
-export const NO_KEYS: DriveKeys = { up: false, down: false, left: false, right: false, handbrake: false };
+export const NO_KEYS: DriveKeys = { up: false, down: false, left: false, right: false, handbrake: false, lookBack: false };
 
-/** Keyboard code -> the control it drives (WASD and the arrow keys, space for the handbrake). */
+/** Keyboard code -> the control it drives (WASD and the arrow keys, space for the handbrake, C to look back). */
 export const KEY_BINDINGS: Record<string, keyof DriveKeys> = {
   KeyW: 'up',
   ArrowUp: 'up',
@@ -56,6 +61,7 @@ export const KEY_BINDINGS: Record<string, keyof DriveKeys> = {
   KeyD: 'right',
   ArrowRight: 'right',
   Space: 'handbrake',
+  KeyC: 'lookBack',
 };
 
 export function inputFromKeys(k: DriveKeys): DriveInput {
@@ -84,10 +90,48 @@ export function nextSteer(current: number, input: number, speed: number, dt: num
 }
 
 /**
- * What the wheels should do this step, for an input, the car's forward speed (m/s), its
- * wheel angle, and its rear grip (0 loose to 1 normal, from drift.ts).
+ * How a car finishes a stop, the same for every car (the physics' wheel brakes fade out as
+ * the car slows, so on their own a stop crawls on for a while).
  */
-export function driveCommand(input: DriveInput, speed: number, steer: number, t: Tuning, rearGrip = 1): DriveCommand {
+export const STOPPING = {
+  /** Under this speed (m/s), braking against the way the car rolls, or the handbrake, takes speed off at `brake` m/s^2 straight down to a standstill. */
+  below: 3,
+  brake: 8,
+  /** Coasting (no pedals, no handbrake) under this speed (m/s), the car rolls to a stop at `coast` m/s^2 instead of creeping on. */
+  coastBelow: 2,
+  coast: 1.2,
+  /** Holding the brake at a standstill, reverse comes in after this long (s), so a stop stays a stop for a moment. */
+  hold: 0.3,
+  /** The handbrake held going straight slows the car this much more (m/s^2) on top of its rear brakes; less the more the player steers, none at full lock (so drifts are as before). */
+  handbrakeDrag: 4,
+};
+
+/** The speed along the car (m/s, + forward) after this step's low-speed help (`STOPPING`): toward 0 at a steady rate, never past it. */
+export function settleSpeed(speed: number, input: DriveInput, dt: number): number {
+  const against = (input.brake > 0 && speed > 0) || (input.throttle > 0 && speed < 0) || input.handbrake;
+  const coasting = input.throttle === 0 && input.brake === 0 && !input.handbrake;
+  const rate = against && Math.abs(speed) < STOPPING.below ? STOPPING.brake : coasting && Math.abs(speed) < STOPPING.coastBelow ? STOPPING.coast : 0;
+  if (!rate) return speed;
+  const step = rate * dt;
+  return Math.abs(speed) <= step ? 0 : speed - Math.sign(speed) * step;
+}
+
+/** How long (s) the brake has been held with the car stopped or backing (0 once let go, or rolling forward): reverse waits for `STOPPING.hold`. */
+export function nextHeld(held: number, input: DriveInput, speed: number, dt: number): number {
+  return input.brake > 0 && speed <= 0.5 ? held + dt : 0;
+}
+
+/** Extra slowing from the handbrake this step (m/s): `STOPPING.handbrakeDrag`, less with steering. */
+export function handbrakeDrag(input: DriveInput, dt: number): number {
+  return input.handbrake ? STOPPING.handbrakeDrag * (1 - clamp(Math.abs(input.steer), 0, 1)) * dt : 0;
+}
+
+/**
+ * What the wheels should do this step, for an input, the car's forward speed (m/s), its
+ * wheel angle, its rear grip (0 loose to 1 normal, from drift.ts), and how long the brake
+ * has held it at a standstill (`nextHeld`; reverse once that's `STOPPING.hold`).
+ */
+export function driveCommand(input: DriveInput, speed: number, steer: number, t: Tuning, rearGrip = 1, held = Infinity): DriveCommand {
   let engine = 0;
   let brake = 0;
   if (input.throttle > 0) {
@@ -95,7 +139,7 @@ export function driveCommand(input: DriveInput, speed: number, steer: number, t:
     else engine = (input.throttle * t.engineForce * clamp(1 - (speed / t.topSpeed) ** 2, 0, 1)) / 2;
   }
   if (input.brake > 0) {
-    if (speed > 0.5) brake = Math.max(brake, input.brake * t.brake);
+    if (speed > 0.5 || held < STOPPING.hold) brake = Math.max(brake, input.brake * t.brake);
     else engine = (-input.brake * t.reverseForce * clamp(1 - (-speed / t.reverseSpeed) ** 2, 0, 1)) / 2;
   }
   if (input.throttle === 0 && input.brake === 0) brake = t.coastBrake;

@@ -1,0 +1,249 @@
+/**
+ * A Kamote Mode chase, as state: whether a cop sees the player, the alert level, the
+ * BUSTED, EVADE and COOLDOWN bars, and how it ends. Pure: the game session steps it each
+ * frame with what the drive reports (does a chasing cop see the player, how close is the
+ * nearest one, where the player is and how fast it goes), and adds the violations a cop
+ * saw.
+ *
+ * - **Heat and alert levels**: violations a cop sees add their points (kamote/violations.ts
+ *   `VIOLATIONS`; the same kind again within `HEAT.repeat` s adds nothing more), and so
+ *   does time in sight (a point every `HEAT.seenEvery` s). `HEAT.toLevel` points take the
+ *   chase up a level, more for each, to 4; a level never goes back down in a chase. The
+ *   HUD's four bars show it: the bars of the levels passed full, and the current level's
+ *   bar filling with the heat toward the next.
+ * - **Busted**: the bar fills while the player is slow (under `bustKmh`) with a chasing
+ *   cop close (`bustNear`, center to center): full after `bustTime` s stopped with one
+ *   cop there, slower while still rolling, sooner with more cops (`perCop`, up to
+ *   `mostCops`). Otherwise it drains: slowly while
+ *   still slow-ish (a car pinned against a cop jitters, and a jitter shouldn't wipe it),
+ *   faster once the player gets going again (over `freeKmh`). A reset doesn't clear it.
+ *   The fine goes by the alert level (`FINES`).
+ * - **Radio**: while a cop sees the player, every `RADIO.every` s it calls in where they
+ *   are and which way they're going (`radio`). Cops that don't see the player go by the
+ *   last call, not by where the player is this instant, so the rest close in a moment
+ *   behind, the way people on radios would.
+ * - **Getting away** takes two steps. Out of every cop's sight, the EVADE bar fills
+ *   (`EVADE.time` s at the level, slower with a chasing cop near). Full, the cops have
+ *   lost the player and search round where they last saw them (the search ring), and the
+ *   COOLDOWN bar fills (`COOLDOWN.time` s, longer at higher levels; faster out of the
+ *   ring; faster still parked in a parking deck's hiding bay, kamote/hideouts.ts). Seen
+ *   again at either step, both empty and the chase is back on. COOLDOWN full: away, with
+ *   the payout (`payoutFor`).
+ */
+import { HIDE } from './hideouts';
+import { VIOLATIONS, type ViolationKind } from './violations';
+import type { Point } from '../map/types';
+
+export const CHASE = {
+  /**
+   * The BUSTED bar: under this speed (km/h), with a chasing cop this close (m, center to
+   * center). Stopped with one cop there it's full in `bustTime` s; it fills slower the
+   * faster the player still goes (none at `bustKmh`), so a car pulling away slowly has
+   * time; each more cop that close adds `perCop` to the rate (up to `mostCops`). It drains
+   * at `bustDrain` of the fill rate, or `freeDrain` over `freeKmh`.
+   */
+  bustKmh: 10,
+  bustNear: 9,
+  bustTime: 6,
+  perCop: 0.25,
+  mostCops: 3,
+  bustDrain: 0.35,
+  freeKmh: 20,
+  freeDrain: 1,
+  /** How far a cop sees (m). */
+  sight: 140,
+};
+
+/**
+ * Heat: points to go up from each level (1 to 2, 2 to 3, 3 to 4), seconds in a cop's sight
+ * that add one point, and seconds before the same kind of violation adds points again (a
+ * long run of speeding past a cop is one).
+ */
+export const HEAT = { toLevel: [30, 40, 50], seenEvery: 6, repeat: 15 };
+
+/** The cops' radio: seconds between calls of where the player is while a cop sees them. */
+export const RADIO = { every: 2.5 };
+
+/** The highest alert level. */
+export const TOP_LEVEL = 4;
+
+/** The EVADE bar: seconds out of sight to fill it at each alert level; slower by `slow` with a chasing cop within `near` m. */
+export const EVADE = { time: [5, 6, 7, 8], near: 100, slow: 0.35 };
+
+/** The COOLDOWN bar: seconds to fill it at each alert level while the cops search; faster by `outside` out of the search ring (`ring` m round where they last saw the player). */
+export const COOLDOWN = { time: [20, 30, 40, 55], ring: 150, outside: 1.5 };
+
+/** Fines (PHP) by the chase's alert level. */
+export const FINES = [500, 1200, 2500, 4500];
+
+/** A getaway's payout (PHP): per minute of the chase, for the alert level reached (by level), per violation a cop saw, per cop car disabled. Tuned in K6. */
+export const PAYOUT = { perMinute: 60, level: [0, 150, 400, 800], perViolation: 15, perDisabled: 120 };
+
+export type ChasePhase = 'chasing' | 'busted' | 'escaped';
+
+/** Where the player is: map position, heading (rad), forward speed (m/s), height of the road (m). */
+export interface PlayerSpot {
+  p: Point;
+  heading: number;
+  speed: number;
+  z: number;
+}
+
+export interface ChaseState {
+  phase: ChasePhase;
+  /** Seconds since the chase began. */
+  time: number;
+  /** A cop sees the player now; seconds out of sight; how many times the player got out of sight. */
+  seen: boolean;
+  unseen: number;
+  breaks: number;
+  /** The BUSTED, EVADE and COOLDOWN bars, 0..1; `cooling`: EVADE filled, the cops are searching. */
+  bust: number;
+  evade: number;
+  cooldown: number;
+  cooling: boolean;
+  /** Heat points, and the alert level they make (1 to `TOP_LEVEL`). */
+  heat: number;
+  level: number;
+  /** The violations cops saw, by kind, and when each kind last added heat (chase time, s). */
+  seenViolations: Partial<Record<ViolationKind, number>>;
+  heatAt: Partial<Record<ViolationKind, number>>;
+  /** Where a cop last saw the player (the search ring's middle), if known. */
+  lastSeen: PlayerSpot | null;
+  /** The last radio call of where the player was, and when (chase time, s). */
+  radio: PlayerSpot | null;
+  radioAt: number;
+  /** Cop cars disabled in the chase (flipped over or wrecked): each pays `PAYOUT.perDisabled` on a getaway. */
+  disabled: number;
+}
+
+/** What the drive reports each frame. */
+export interface ChaseInput {
+  /** A chasing cop sees the player. */
+  seen: boolean;
+  /** Center to center distance to the nearest chasing cop (m); Infinity with none. */
+  copDistance: number;
+  /** Chasing cops within `CHASE.bustNear` (at least 1 when `copDistance` is that close). */
+  copsNear?: number;
+  /** The player's speed (m/s, either way). */
+  speed: number;
+  /** Where the player is (for where they were last seen, and the search ring). */
+  player?: PlayerSpot;
+  /** Parked in a lit hiding bay (kamote/hideouts.ts): COOLDOWN fills `HIDE.cooldown` times as fast. */
+  hiding?: boolean;
+}
+
+export type ChaseEvent = 'seen' | 'lost' | 'cooling' | 'busted' | 'escaped' | 'level';
+
+/** Heat points at which each level starts (level 1 at 0). */
+const STARTS = HEAT.toLevel.reduce((acc, n) => [...acc, acc[acc.length - 1] + n], [0]);
+
+/** The alert level `heat` points make. */
+export function levelFor(heat: number): number {
+  let level = 1;
+  while (level < TOP_LEVEL && heat >= STARTS[level]) level++;
+  return level;
+}
+
+/** How full the current level's bar is (0..1): the heat toward the next level; at the top level, toward a full bar (as long again as the last step). */
+export function heatFill(s: Pick<ChaseState, 'heat' | 'level'>): number {
+  const span = HEAT.toLevel[Math.min(s.level, HEAT.toLevel.length) - 1];
+  return Math.min(1, Math.max(0, (s.heat - STARTS[s.level - 1]) / span));
+}
+
+/** A new chase, in sight, from where the player is, with any violations that started it. */
+export function newChase(player: PlayerSpot | null = null, started: ViolationKind[] = []): ChaseState {
+  let s: ChaseState = { phase: 'chasing', time: 0, seen: true, unseen: 0, breaks: 0, bust: 0, evade: 0, cooldown: 0, cooling: false, heat: 0, level: 1, seenViolations: {}, heatAt: {}, lastSeen: player, radio: player, radioAt: 0, disabled: 0 };
+  for (const v of started) s = addViolation(s, v).state;
+  return s;
+}
+
+/** A violation a cop saw: counted, and its points added to the heat (once per `HEAT.repeat` s for each kind; maybe a level up). */
+export function addViolation(s: ChaseState, kind: ViolationKind): { state: ChaseState; events: ChaseEvent[] } {
+  if (s.phase !== 'chasing') return { state: s, events: [] };
+  const seenViolations = { ...s.seenViolations, [kind]: (s.seenViolations[kind] ?? 0) + 1 };
+  const last = s.heatAt[kind];
+  if (last !== undefined && s.time - last < HEAT.repeat) return { state: { ...s, seenViolations }, events: [] };
+  const heat = s.heat + VIOLATIONS[kind].points;
+  const level = Math.max(s.level, levelFor(heat));
+  const state = { ...s, heat, level, seenViolations, heatAt: { ...s.heatAt, [kind]: s.time } };
+  return { state, events: level > s.level ? ['level'] : [] };
+}
+
+/** One step of a chase; a finished chase stays as it is. */
+export function stepChase(s: ChaseState, input: ChaseInput, dt: number): { state: ChaseState; events: ChaseEvent[] } {
+  if (s.phase !== 'chasing') return { state: s, events: [] };
+  const events: ChaseEvent[] = [];
+  const next = { ...s, time: s.time + dt };
+  if (input.seen !== s.seen) {
+    events.push(input.seen ? 'seen' : 'lost');
+    if (!input.seen) next.breaks++;
+  }
+  next.seen = input.seen;
+  next.unseen = input.seen ? 0 : s.unseen + dt;
+  if (input.seen) {
+    if (input.player) {
+      next.lastSeen = { ...input.player, p: [input.player.p[0], input.player.p[1]] };
+      // A call on the radio: right away after being out of sight, then every so often.
+      if (!s.seen || next.time - s.radioAt >= RADIO.every) [next.radio, next.radioAt] = [next.lastSeen, next.time];
+    }
+    next.heat = s.heat + dt / HEAT.seenEvery;
+    next.level = Math.max(s.level, levelFor(next.heat));
+    if (next.level > s.level) events.push('level');
+    next.evade = 0;
+    next.cooldown = 0;
+    next.cooling = false;
+  } else if (!s.cooling) {
+    // Losing them: EVADE, then the search.
+    const rate = (1 / EVADE.time[next.level - 1]) * (input.copDistance < EVADE.near ? EVADE.slow : 1);
+    next.evade = Math.min(1, s.evade + rate * dt);
+    if (next.evade >= 1) {
+      next.cooling = true;
+      events.push('cooling');
+    }
+  } else {
+    let rate = 1 / COOLDOWN.time[next.level - 1];
+    const at = input.player?.p;
+    const ring = next.lastSeen?.p;
+    if (at && ring && Math.hypot(at[0] - ring[0], at[1] - ring[1]) > COOLDOWN.ring) rate *= COOLDOWN.outside;
+    if (input.hiding) rate *= HIDE.cooldown;
+    next.cooldown = Math.min(1, s.cooldown + rate * dt);
+  }
+  const kmh = Math.abs(input.speed) * 3.6;
+  const near = input.copDistance < CHASE.bustNear ? Math.max(1, Math.min(CHASE.mostCops, input.copsNear ?? 1)) : 0;
+  const rate = dt / CHASE.bustTime;
+  const change = near && kmh < CHASE.bustKmh ? rate * (1 - kmh / CHASE.bustKmh) * (1 + CHASE.perCop * (near - 1)) : -rate * (kmh > CHASE.freeKmh ? CHASE.freeDrain : CHASE.bustDrain);
+  next.bust = Math.min(1, Math.max(0, s.bust + change));
+  if (next.bust >= 1) {
+    next.phase = 'busted';
+    events.push('busted');
+  } else if (next.cooldown >= 1) {
+    next.phase = 'escaped';
+    events.push('escaped');
+  }
+  return { state: next, events };
+}
+
+/** The fine for a chase that ended at this alert level (PHP). */
+export function fineFor(level: number): number {
+  return FINES[Math.min(FINES.length, Math.max(1, level)) - 1];
+}
+
+/** How many violations cops saw in a chase. */
+export function violationCount(s: Pick<ChaseState, 'seenViolations'>): number {
+  return Object.values(s.seenViolations).reduce((a, b) => a + (b ?? 0), 0);
+}
+
+/** A cop car disabled in a chase still on: counted. */
+export function addDisabled(s: ChaseState): ChaseState {
+  return s.phase === 'chasing' ? { ...s, disabled: s.disabled + 1 } : s;
+}
+
+/** A getaway's payout: what each part paid (time, level, violations, disabled cop cars) and the total (PHP). */
+export function payoutFor(s: Pick<ChaseState, 'time' | 'level' | 'seenViolations'> & { disabled?: number }): { time: number; level: number; violations: number; disabled: number; total: number } {
+  const time = Math.round((s.time / 60) * PAYOUT.perMinute);
+  const level = PAYOUT.level[Math.min(PAYOUT.level.length, Math.max(1, s.level)) - 1];
+  const violations = violationCount(s) * PAYOUT.perViolation;
+  const disabled = (s.disabled ?? 0) * PAYOUT.perDisabled;
+  return { time, level, violations, disabled, total: time + level + violations + disabled };
+}

@@ -20,7 +20,14 @@ Free-roam low-poly arcade driving across Metro Manila's real streets, starting i
 
 - **Cargo runs:** Pick up deliveries between areas around the city using GPS routing, keep the cargo intact, and earn peso payouts (with tax included, of course).
 
+- **Police pursuit (Kamote Mode):** Make sure to drive safely and follow the traffic rules! After all, all of your actions have consequences. Break the rules in front of a cop and they'll chase you down, and the longer the chase goes, the harder they'll try to stop you: more cops, then roadblocks and SUVs coming at you. Evade them first, then find a hiding spot around the city (make sure to check your map!), or just... don't evade and pay your fines. Although, it will be costly...
+
 - **Traffic & mobile support:** Share the road with roaming traffic, or play on your phone with touch controls and automatic landscape mode.
+
+| | |
+| :---: | :---: |
+| ![A Hot Hatch pulling into a glowing green drop-off bay on 34th Street, BGC](docs/images/cargo.jpg) | ![A Compact Coupe side rammed by an Interceptor on 34th Street, BGC, with more cop cars spread out behind, light bars on](docs/images/pursuit.jpg) |
+| Cargo runs | Police pursuit |
 
 W A S D or the arrow keys to drive, Space for the handbrake, R to reset, M for the map, Esc to pause; Touch controls for mobile are supported as well. All controls, the modes and the testing options: [Controls & modes](docs/PLAYING.md).
 
@@ -60,6 +67,18 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Kinematic bicycle model on Bézier curves | Steering along lanes and through junctions like a real car |
 | MOBIL-style lane changes as quintic S-curves | Changing lanes, signal on, when there's a gap |
 | Collision prediction | Dodging the player, to the side with room |
+
+**Police pursuit** (`src/kamote/`)
+
+| Algorithm | Used for |
+| :--- | :--- |
+| Ray casts and 2D line-of-sight tests against building outlines | Whether a cop sees you, and bringing backup in where you can't see it arrive |
+| A state machine with heat points | Alert levels 1 to 4, and the BUSTED, EVADE and COOLDOWN bars |
+| A\* with ALT landmarks and pure pursuit steering | Cops chasing you on their own road graph (one-ways both ways, up the parking deck ramps), or to where you were last seen |
+| Greedy slot assignment | Spreading the cops round you: behind, at your doors and ahead |
+| Predicted intercepts | Cutting you off where you'll be, often down a parallel street |
+| Ray feelers | Cops going round traffic, parked cars and walls |
+| Sampling across the road for gaps | Roadblocks that close the whole road, and cops getting through only where their car fits |
 
 **Physics** (`src/car/`, Rapier at a fixed 60 Hz)
 
@@ -169,7 +188,7 @@ flowchart LR
 - **Hosting:** only static files. Hashed scripts are cached for good, the map and models are re-checked on each visit, every response carries strict security headers, and visits are counted without cookies through the site's own address.
 - **Browser:** the city is built from the map file in about half a second, merged into grid cells and drawn on demand. Physics loads only when you start driving, and only what's near the player becomes a physics body.
 
-More: [Architecture](docs/ARCHITECTURE.md) (module boundaries, data contract, rendering, testing) and [Decisions](docs/decisions/) (33 records).
+More: [Architecture](docs/ARCHITECTURE.md) (module boundaries, data contract, rendering, testing) and [Decisions](docs/decisions/) (34 records).
 
 ## Known issues
 
@@ -179,18 +198,17 @@ More: [Architecture](docs/ARCHITECTURE.md) (module boundaries, data contract, re
 - **Map data:** about 40 driveways and access roads run into malls, towers and car parks as mapped, 27 small unpaved gaps between roads are left as islands, and building heights are estimates for 97% of buildings.
 - **Phones:** the Low tier draws more than its budget since traffic, signals and signs arrived, and High is a desktop tier (30 to 50 FPS on a low-mid range phone).
 - **One district:** the whole city sits on the GPU at once, and the drivable area ends at roadblocks around BGC; tile streaming is what lets the map grow.
-- **Not there yet:** sound, night time and the cars other than the Sedan; windows assume 3.2 m floors on every building.
+- **Not there yet:** sound and night time; windows assume 3.2 m floors on every building.
 
 ## Planned
 
 - **Next district:** Makati CBD and Ayala, joined to BGC by the roads between them (Kalayaan Avenue, EDSA), with tile streaming so phones only load what's near
-- **Kamote Mode (police pursuit):** TBD
 - **More modes:** TBD
 - **Environment:** more building variety, cleaner road markings (stop lines, arrows, diagonal zebras), smoother flyover ramps, fixes for the remaining road errors, and landmarks at street level
 - **More natural traffic:** smoother multi-lane flow, yielding at junctions, and better reactions to other cars and to you
 - **More roaming traffic:** more cars, and traffic on the roads that don't have any yet
 - **Time of day and weather:** afternoon, night (headlights, lit windows, street lights) and rain
-- **Car modifications and upgrades:** the Cargo Van, Muscle Car and Sports Coupe, plus tuning parts, handling setups and looks, bought with the pesos you earn
+- **Car modifications and upgrades:** body kits, tuning parts, handling setups and looks, bought with the pesos you earn
 - **Music and sound:** engine and exhaust, tire screech, crashes, UI sounds and etc.
 - **More optimization:** tile streaming, building the city in a Web Worker, binary map data, far-detail reduction, and Rapier's separate WebAssembly build (about 220 KB smaller)
 
@@ -235,7 +253,7 @@ Three.js via React Three Fiber, TypeScript and Vite; Rapier physics via `@react-
 - Code: **MIT License**, see [LICENSE](LICENSE)
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License (ODbL); the processed map in `public/data/` is a derived database under the same license
 - Polygon triangulation: [earcut](https://github.com/mapbox/earcut)
-- Cars: the Sedan you drive and six parked models from the [Free Low Poly Vehicles Pack](https://rgsdev.itch.io/free-low-poly-vehicles-pack) by Rgsdev (CC0), converted with `tools/car-to-glb.ts` and `tools/parked-cars-to-glb.ts`
+- Cars: the Hot Hatch, Compact Coupe and Supercar you drive are free low poly cars by [IceMaan](https://icemaan.itch.io/) (CC0), converted with `tools/cars/build.py`; the six traffic and parked models are from the [Free Low Poly Vehicles Pack](https://rgsdev.itch.io/free-low-poly-vehicles-pack) by Rgsdev (CC0), converted with `tools/parked-cars-to-glb.ts`
 - Traffic cone and concrete barrier: [City Kit Roads](https://kenney.nl/assets/city-kit-roads) by Kenney (CC0), baked with `tools/kenney-to-ts.ts`
 - Dumpster, work light, traffic light heads, planter and kiosk awning: [City Kit Roads](https://kenney.nl/assets/city-kit-roads), [City Kit Suburban](https://kenney.nl/assets/city-kit-suburban) and [City Kit Commercial](https://kenney.nl/assets/city-kit-commercial) by Kenney (CC0), merged with the props built in code into `public/models/props.glb` by `tools/props-to-glb.ts`
 - Font: [Overpass](https://github.com/RedHatOfficial/Overpass) by The Overpass Project Authors (SIL Open Font License 1.1), bundled through [Fontsource](https://fontsource.org/fonts/overpass)

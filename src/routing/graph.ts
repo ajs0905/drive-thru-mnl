@@ -77,7 +77,12 @@ export function graphRoad(r: Road, playable?: Point[]): boolean {
   return r.points.every((p) => pointInRing(p, playable) || distanceToRing(p, playable) < 1);
 }
 
-export function buildRoadGraph(map: Pick<MapData, 'roads'> & Partial<Pick<MapData, 'playable' | 'fixtures'>>): RoadGraph {
+/**
+ * The road graph. With `againstOneWay` (the cops' graph, Kamote Mode), one-way roads can
+ * be driven both ways too, the wrong way taking that many times as long, so a route only
+ * goes against a one-way when that's clearly quicker.
+ */
+export function buildRoadGraph(map: Pick<MapData, 'roads'> & Partial<Pick<MapData, 'playable' | 'fixtures'>>, opts: { againstOneWay?: number } = {}): RoadGraph {
   const nodes: Point[] = [];
   const nodeZ: number[] = [];
   const ids = new Map<string, number>();
@@ -109,8 +114,9 @@ export function buildRoadGraph(map: Pick<MapData, 'roads'> & Partial<Pick<MapDat
     const [t0, t1] = [Math.max(0, r.trim?.[0] ?? 0), Math.max(0, r.trim?.[1] ?? 0)];
     const fwd = edges.length;
     edges.push({ ...base, forward: true, from: a, to: b, points: r.points, acc, z, twin: -1, trimStart: t0, trimEnd: t1 });
-    if (!r.oneway) {
-      edges.push({ ...base, forward: false, from: b, to: a, points: [...r.points].reverse(), acc: acc.map((s) => length - s).reverse(), z: [...z].reverse(), twin: fwd, trimStart: t1, trimEnd: t0 });
+    if (!r.oneway || opts.againstOneWay) {
+      const time = r.oneway ? base.time * (opts.againstOneWay ?? 1) : base.time;
+      edges.push({ ...base, time, forward: false, from: b, to: a, points: [...r.points].reverse(), acc: acc.map((s) => length - s).reverse(), z: [...z].reverse(), twin: fwd, trimStart: t1, trimEnd: t0 });
       edges[fwd].twin = fwd + 1;
     }
   });

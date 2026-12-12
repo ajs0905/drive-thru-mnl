@@ -12,20 +12,65 @@ export interface MapPose {
   z: number;
 }
 
+/** A cop car's report (DriveSession.cops). */
+export interface CopReport {
+  x: number;
+  y: number;
+  heading: number;
+  speed: number;
+  seen: boolean;
+  distance: number;
+  lights: boolean;
+  mode: string;
+  route: [number, number][] | null;
+  /** Where it's steering for right now (`?debug`), or null. */
+  aim: [number, number] | null;
+}
+
 export class DriveSession {
   /**
    * Written by the car every frame: map position (m), height (m), map heading (rad), forward
    * speed (m/s); and for the cargo runs, its smoothed forward acceleration (m/s^2), drifting,
-   * and its crash counter, the last crash's speed change (m/s) and whether one is going on.
+   * and its crash counter, the last crash's speed change (m/s) and whether one is going on;
+   * and for Kamote Mode, the street furniture knocked over or broken so far (DamageCount.tsx)
+   * the crashes into a cop so far (CopCar.tsx), and into traffic and parked cars so far (Car.tsx).
    */
-  readonly car = { x: 0, y: 0, height: 0, heading: 0, speed: 0, placed: false, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false };
+  readonly car = { x: 0, y: 0, height: 0, heading: 0, speed: 0, placed: false, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false, damage: 0, copHits: 0, carHits: 0 };
+  /**
+   * Written by each cop car on the road every frame (CopCar.tsx), by its unit's id
+   * (kamote/units.ts): where it is (map position, heading, forward speed), whether it
+   * sees the player and how far it is (center to center, m), whether its lights are on
+   * (in a chase); and for the `?debug` minimap, what it's doing and its route. Removed
+   * when the car goes.
+   */
+  readonly cops = new Map<number, CopReport>();
   /** Held by the touch controls; merged with the keyboard's. */
   readonly touch: DriveKeys = { ...NO_KEYS };
   /** The car is held still (a run's countdown): input is ignored, the handbrake is on. */
   hold = false;
+  /** The car's lights are off (parked in a parking deck's hiding bay, Kamote Mode). */
+  lightsOff = false;
+  /** A Kamote Mode chase is on: big hits can roll the player's car (kamote/takedowns.ts). */
+  bigHits = false;
+  /** The cop cars' chassis colliders (handles), so a cop can tell another cop from traffic when it crashes (CopCar.tsx). */
+  readonly copColliders = new Set<number>();
+  /** Cop cars disabled since the game last took them (unit ids, CopCar.tsx). */
+  private disabledIds: number[] = [];
   /** Put the car back on its wheels at the next physics step. */
   private resetAsked = false;
   private teleportAsked: MapPose | null = null;
+
+  /** A cop car is disabled (flipped over, or wrecked): for the game's next step. */
+  copDisabled(id: number) {
+    if (!this.disabledIds.includes(id)) this.disabledIds.push(id);
+  }
+
+  /** The cop cars disabled since the last call, taken. */
+  takeDisabled(): number[] {
+    const out = this.disabledIds;
+    this.disabledIds = [];
+    return out;
+  }
 
   /** Holds the car still, or lets it go. */
   setHold(hold: boolean) {
@@ -74,5 +119,6 @@ export function mergeKeys(a: DriveKeys, b: DriveKeys, out: DriveKeys): DriveKeys
   out.left = a.left || b.left;
   out.right = a.right || b.right;
   out.handbrake = a.handbrake || b.handbrake;
+  out.lookBack = a.lookBack || b.lookBack;
   return out;
 }

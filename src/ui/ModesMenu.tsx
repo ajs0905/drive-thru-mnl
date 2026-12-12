@@ -24,6 +24,7 @@ type Tab = 'modes' | 'cars';
 export function ModesMenu({ game, view, touch, onClose }: { game: GameSession; view: MapViewData; touch: boolean; onClose: () => void }) {
   useSyncExternalStore(game.subscribe, game.getVersion);
   const [tab, setTab] = useState<Tab>('modes');
+  const [mode, setMode] = useState<'cargo' | 'kamote'>(game.chasing ? 'kamote' : 'cargo');
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -49,11 +50,13 @@ export function ModesMenu({ game, view, touch, onClose }: { game: GameSession; v
             {tab === 'modes' && (
               <>
                 <i className="divider" aria-hidden="true" />
-                <div className="tabs">
-                  <span className="chip mode">CARGO RUN</span>
-                  <span className="chip mode soon" aria-disabled="true">
-                    KAMOTE <small>SOON</small>
-                  </span>
+                <div className="tabs" role="tablist">
+                  <button type="button" role="tab" aria-selected={mode === 'cargo'} className={mode === 'cargo' ? 'chip mode on' : 'chip mode'} onClick={() => setMode('cargo')}>
+                    CARGO RUN
+                  </button>
+                  <button type="button" role="tab" aria-selected={mode === 'kamote'} className={mode === 'kamote' ? 'chip mode on' : 'chip mode'} onClick={() => setMode('kamote')}>
+                    KAMOTE
+                  </button>
                 </div>
               </>
             )}
@@ -65,8 +68,36 @@ export function ModesMenu({ game, view, touch, onClose }: { game: GameSession; v
               <Close />
             </button>
           </div>
-          {tab === 'modes' ? <RunsTab game={game} view={view} touch={touch} onClose={onClose} /> : <CarsTab game={game} />}
+          {tab === 'cars' ? <CarsTab game={game} /> : mode === 'kamote' ? <KamoteTab game={game} touch={touch} onClose={onClose} /> : <RunsTab game={game} view={view} touch={touch} onClose={onClose} />}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Kamote Mode: start a chase, a patrol car right behind the player. */
+function KamoteTab({ game, touch, onClose }: { game: GameSession; touch: boolean; onClose: () => void }) {
+  const busy = game.run ? 'Finish or abandon your run first.' : game.chasing ? 'A chase is on already.' : null;
+  const start = () => {
+    if (game.startChase()) onClose();
+  };
+  return (
+    <div className="sheet-body kamote-body">
+      <div className="text">
+        <p>
+          Drive like a kamote and the cops come after you. Patrol cars cruise the city and a few wait on side streets: break the rules in their sight and the chase is on. Or start one
+          here, with a patrol car right behind you.
+        </p>
+        <p>
+          The violations they see, and time in their sight, raise the alert level, and more and faster cops join. Out of their sight the EVADE bar fills, then they search for you while the
+          COOLDOWN bar fills: stay hidden to get away and get paid. Stop with a cop right beside you and you get busted and fined.
+        </p>
+      </div>
+      <div className="go">
+        <button type="button" className="chip on" disabled={busy !== null} onClick={start} autoFocus={!touch}>
+          START A CHASE
+        </button>
+        {busy && <small>{busy}</small>}
       </div>
     </div>
   );
@@ -80,6 +111,8 @@ function RunsTab({ game, view, touch, onClose }: { game: GameSession; view: MapV
   // Cheap (a fraction of a millisecond), and the menu only re-renders on a pick or a purchase.
   const toPickup = def ? game.routeToPickup(def.id) : null;
   const best = def ? game.save.best[def.id] : undefined;
+  // No runs or teleports during a chase or while the cops are alerted.
+  const locked = game.locked;
 
   const go = (how: 'teleport' | 'drive') => {
     if (!def) return;
@@ -115,12 +148,13 @@ function RunsTab({ game, view, touch, onClose }: { game: GameSession; view: MapV
           )}
         </div>
         <div className="go">
-          <button type="button" className="chip on" disabled={!plan} onClick={() => go('teleport')} autoFocus={!touch}>
+          <button type="button" className="chip on" disabled={!plan || locked !== null} onClick={() => go('teleport')} autoFocus={!touch}>
             TELEPORT &amp; START
           </button>
-          <button type="button" className="chip" disabled={!plan || !toPickup} onClick={() => go('drive')}>
+          <button type="button" className="chip" disabled={!plan || !toPickup || locked !== null} onClick={() => go('drive')}>
             DRIVE THERE{toPickup ? ` (${distance(toPickup.length)})` : ''}
           </button>
+          {locked && <small>{locked}</small>}
         </div>
       </div>
     </div>

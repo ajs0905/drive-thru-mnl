@@ -6,6 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import bgcRaw from '../../public/data/bgc.json?raw';
 import type { MapData } from '../map/types';
+import { COOLDOWN, EVADE, FINES } from '../kamote/chase';
+import { LAY_LOW } from '../kamote/layLow';
+import { anchorPose } from '../routing/graph';
 import { pointOnRoute } from '../routing/route';
 import { EVENTS, parseEvents } from './events';
 import { ARRIVE } from './run';
@@ -95,5 +98,195 @@ describe('a delivery, start to finish', () => {
     game.abandon();
     expect(game.run).toBeNull();
     expect(game.gps).toBeNull();
+  });
+});
+
+describe("Kamote Mode's violations", () => {
+  const speed = (game: GameSession, seconds: number) => {
+    const plan = game.plan(game.runs[0].id)!;
+    for (let t = 0; t < seconds; t += 0.05) {
+      const at = pointOnRoute(plan.route, 50 + (t * 100) / 3.6);
+      game.tick(car(at.p, at.heading, 100 / 3.6), 0.05);
+    }
+  };
+
+  it('are watched, but with no cop to see them there are no toasts (all of them with ?debug)', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    speed(game, 3);
+    expect(game.violations.map((v) => v.kind)).toContain('speeding');
+    expect(game.toasts).toEqual([]);
+    expect(game.chase).toBeNull();
+  });
+
+  it('with ?debug, show as a toast for a moment', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    game.allToasts = true;
+    speed(game, 3);
+    expect(game.toasts.map((t) => t.text)).toContain('OVERSPEEDING');
+    // A few seconds later, gone (the car stopped where it was).
+    const last = game.lastCarPosition!;
+    for (let t = 0; t < 4; t += 0.1) game.tick(car(last, 0), 0.1);
+    expect(game.toasts).toEqual([]);
+  });
+
+  it('start a chase when a cop on the road sees one, with that cop first', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    const plan = game.plan(game.runs[0].id)!;
+    // An idle unit right there, watching.
+    const unit = game.units.list[0] ?? (game.tick(car(pointOnRoute(plan.route, 50).p, 0), 0.1), game.units.list[0]);
+    for (let t = 0; t < 3; t += 0.05) {
+      const at = pointOnRoute(plan.route, 50 + (t * 100) / 3.6);
+      game.tick({ ...car(at.p, at.heading, 100 / 3.6), cops: [{ id: unit.id, p: at.p, seen: true, distance: 20 }] }, 0.05);
+      if (game.chase) break;
+    }
+    expect(game.chase?.seenViolations.speeding).toBe(1);
+    expect(game.units.get(unit.id)?.role).toBe('chase');
+    expect(game.toasts.map((t) => t.text)).toContain('OVERSPEEDING');
+  });
+});
+
+describe("Kamote Mode's chase", () => {
+  const ready = () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    return game;
+  };
+  /** The chase's first cop on the road, seeing the player or not, this far. */
+  const near = (game: GameSession, seen: boolean, distance: number, speed = 0): CarState => {
+    const id = game.units.active[0]?.id ?? -1;
+    return { ...car([0, 0], 0, speed), cops: [{ id, p: [distance, 0], seen, distance }] };
+  };
+
+  it('starts from KAMOTE, not during a run, and locks out runs and teleports while on', () => {
+    const game = ready();
+    const id = game.runs[0].id;
+    expect(game.startChase()).toBe(true);
+    expect(game.chasing).toBe(true);
+    expect(game.locked).not.toBeNull();
+    expect(game.startChase()).toBe(false);
+    game.teleportStart(id);
+    game.driveThere(id);
+    expect(game.run).toBeNull();
+    game.endChase();
+    game.teleportStart(id);
+    expect(game.run).not.toBeNull();
+    expect(game.startChase()).toBe(false);
+  });
+
+  it('waits for its cop, then busts a player stopped beside it, fines them, and stops the game for the result', () => {
+    const game = ready();
+    game.updateSave((s) => ({ ...s, pesos: 2000 }));
+    game.startChase();
+    for (let t = 0; t < 10; t += 0.1) game.tick(car([0, 0], 0), 0.1); // no cop on the road yet
+    expect(game.chase?.time).toBe(0);
+    for (let t = 0; t < 7; t += 0.1) game.tick(near(game, true, 6), 0.1);
+    expect(game.chase?.phase).toBe('busted');
+    expect(game.chasing).toBe(false);
+    expect(game.blocking).toBe(true);
+    expect(game.chaseEnd).toMatchObject({ fine: FINES[0], before: 2000, after: 2000 - FINES[0], number: 1 });
+    expect(game.save.pesos).toBe(2000 - FINES[0]);
+    game.endChase();
+    expect(game.chase).toBeNull();
+    expect(game.blocking).toBe(false);
+    expect(game.units.active).toEqual([]);
+  });
+
+  it('lets the player get away out of sight and pays out, and counts each chase', () => {
+    const game = ready();
+    game.startChase();
+    const first = game.chaseId;
+    for (let t = 0; t < EVADE.time[0] + COOLDOWN.time[0] + 1; t += 0.1) game.tick(near(game, false, 200, 20), 0.1);
+    expect(game.chase?.phase).toBe('escaped');
+    expect(game.chaseEnd?.payout?.total).toBeGreaterThan(0);
+    expect(game.save.pesos).toBe(game.chaseEnd!.after);
+    expect(game.save.bestGetaway).toBe(1);
+    game.endChase();
+    game.startChase();
+    expect(game.chaseId).toBe(first + 1);
+  });
+});
+
+describe('a chase on the road', () => {
+  it('takes in a patrol that sees the player', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    const plan = game.plan(game.runs[0].id)!;
+    const at = pointOnRoute(plan.route, 50);
+    for (let t = 0; t < 3; t += 0.1) game.tick(car(at.p, at.heading), 0.1);
+    game.startChase();
+    const patrol = game.units.list.find((u) => u.role === 'patrol')!;
+    game.tick({ ...car(at.p, at.heading), cops: [{ id: patrol.id, p: at.p, seen: true, distance: 30 }] }, 0.1);
+    expect(game.units.get(patrol.id)?.role).toBe('chase');
+  });
+});
+
+describe('cops alerted after a run', () => {
+  it('a run with violations leaves the cops alerted near the drop-off, locking runs until the LAY LOW bar runs out', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    const def = game.runs[0];
+    const teleports: Pose[] = [];
+    game.teleport = (pose) => teleports.push(pose);
+    game.teleportStart(def.id);
+    const start = teleports[0];
+    game.tick(car(start.p, start.heading), 1 / 60);
+    game.begin();
+    for (let t = 0; t <= ARRIVE.countdown + 0.1; t += 0.1) game.tick(car(start.p, start.heading), 0.1);
+    // Speeding all the way (100 km/h), then stopped at the drop-off.
+    const route = game.plan(def.id)!.route;
+    for (let s = 0; s < route.length; s += 100 / 3.6 / 20) {
+      const at = pointOnRoute(route, s);
+      game.tick(car(at.p, at.heading, 100 / 3.6), 0.05);
+    }
+    const end = game.place(def.to)!;
+    for (let t = 0; t < 1; t += 0.1) game.tick(car(end.p, end.heading), 0.1);
+    expect(game.run?.phase).toBe('done');
+    expect(game.layLow).not.toBeNull();
+    expect(game.layLow!.near).toBe(game.place(def.to)!.name);
+    expect(game.locked).toContain('alerted');
+    game.closeResult();
+    game.teleportStart(def.id);
+    expect(game.run).toBeNull();
+    for (let t = 0; t < LAY_LOW.most + 1; t += 0.5) game.tick(car(end.p, end.heading), 0.5);
+    expect(game.layLow).toBeNull();
+    expect(game.locked).toBeNull();
+  });
+});
+
+describe("a cop's route to the player", () => {
+  const game = new GameSession(memory());
+  game.setMap(map);
+  const g = game.graph;
+  // A long two-way road on the main network.
+  const e = g.edges.findIndex((x) => x.forward && x.twin >= 0 && x.main && x.length - x.trimStart - x.trimEnd > 120);
+  const at = (s: number, back = false) => {
+    const pose = anchorPose(g, { edge: e, s });
+    const side = Math.min(g.edges[e].w / 4, 2) * (back ? 1 : -1); // the right-hand lane either way
+    const h = pose.heading + (back ? Math.PI : 0);
+    return { p: [pose.p[0] - Math.sin(pose.heading) * side, pose.p[1] + Math.cos(pose.heading) * side] as [number, number], heading: h, z: pose.z };
+  };
+  const s0 = g.edges[e].trimStart + 30;
+
+  it('comes straight down the road to a player it faces, instead of round the block', () => {
+    const r = game.copRoute(at(s0 + 40, true), at(s0))!;
+    expect(r.length).toBeLessThan(60);
+  });
+
+  it('follows a player ahead of it, and turns round for one behind it', () => {
+    expect(game.copRoute(at(s0), at(s0 + 40))!.length).toBeLessThan(60);
+    expect(game.copRoute(at(s0 + 40), at(s0))!.length).toBeLessThan(60);
+  });
+
+  it('goes the wrong way down a one-way after a player who did, where the GPS would go round', () => {
+    const oneway = g.edges.findIndex((x) => x.oneway && !x.roundabout && x.main && x.length - x.trimStart - x.trimEnd > 120);
+    const x = g.edges[oneway];
+    const pose = (s: number, heading: number) => ({ ...anchorPose(g, { edge: oneway, s }), heading });
+    const back = anchorPose(g, { edge: oneway, s: x.trimStart + 30 }).heading + Math.PI;
+    const cop = pose(x.trimStart + 90, back);
+    const player = pose(x.trimStart + 30, back);
+    expect(game.copRoute(cop, player)!.length).toBeLessThan(80);
   });
 });

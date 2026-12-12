@@ -8,7 +8,7 @@
  * The stats switch was renamed once (`.v2`): a phone that had it on from testing an earlier
  * build starts with it off again.
  */
-const KEYS = { stats: 'drive-thru-mnl.show-stats.v2' };
+const KEYS = { stats: 'drive-thru-mnl.show-stats.v2', flashing: 'drive-thru-mnl.reduce-flashing' };
 
 function read(key: string): string | null {
   try {
@@ -33,4 +33,23 @@ export function loadShowStats(): boolean {
 
 export function saveShowStats(on: boolean) {
   write(KEYS.stats, on ? 'on' : 'off');
+}
+
+/**
+ * Whether flashing lights (the cops' light bars, the blink after a reset) are toned down
+ * to steady ones. Until it's switched in Settings, it follows the device's "reduce motion"
+ * setting.
+ */
+export function loadReduceFlashing(): boolean {
+  const saved = read(KEYS.flashing);
+  if (saved === 'on' || saved === 'off') return saved === 'on';
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+export function saveReduceFlashing(on: boolean) {
+  write(KEYS.flashing, on ? 'on' : 'off');
 }

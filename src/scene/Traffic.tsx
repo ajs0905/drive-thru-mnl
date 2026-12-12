@@ -4,7 +4,9 @@
  * with the parked cars' models as instances: bodies that lean (nose down when braking,
  * out of the turn in corners), lit lamps and brake lights, turn signals, the wheels split
  * off to spin and steer, and soft lamp halos. Past `near` from the camera a car is a
- * 32-triangle box car instead (no wheels or halos to draw).
+ * 32-triangle box car instead (no wheels or halos to draw). In Kamote Mode, cars pull over
+ * for cop cars with their lights on (the drive session's cop reports; traffic/sim.ts `siren`),
+ * and cop cars knock traffic about like the player's car does.
  */
 import { useFrame, useLoader } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierRigidBody } from '@react-three/rapier';
@@ -24,6 +26,7 @@ import { blobMaterial, haloMaterial, TRAFFIC_LAMPS, trafficGeometries, trafficMa
 import { geometryFromArrays } from './meshUtils';
 import { SKY } from './skyConfig';
 import { carRotation, roadY, stepTraffic, trafficBodies, type TrafficBodies } from './trafficBodies';
+import type { DriveSession } from './driveSession';
 
 const BLOB = { grow: 1.06, darkness: 0.4, lift: 0.04 };
 /** Lamp halos (m and brightness): headlights small and steady, tail lights [idle, braking], turn signals (amber, blinking `blink` times a second). Subtle: it's daytime. */
@@ -31,7 +34,7 @@ const HALO = { headSize: 0.55, head: 0.32, tailSize: [0.4, 0.8], tail: [0.18, 0.
 /** How fast the front wheels follow the steering (per second), the brake lights fade, and when brake lights are on: slowing harder than `brakeFrom` (m/s²) or under `stopped` (m/s). */
 const LOOK = { steerRate: 10, brakeRate: 10, brakeFrom: -0.8, stopped: 0.3, maxSteer: 0.6 };
 
-export function Traffic({ game, map, count, near, car }: { game: GameSession; map: MapData; count: number; near: number; car: RefObject<RapierRigidBody | null> }) {
+export function Traffic({ game, map, count, near, car, session }: { game: GameSession; map: MapData; count: number; near: number; car: RefObject<RapierRigidBody | null>; session?: DriveSession }) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}models/parked-cars.glb`);
   const { world, rapier } = useRapier();
   const sim = useMemo(
@@ -58,7 +61,7 @@ export function Traffic({ game, map, count, near, car }: { game: GameSession; ma
     [bodies, sim, world],
   );
 
-  useBeforePhysicsStep((w) => stepTraffic(sim, bodies, w, rapier, car.current));
+  useBeforePhysicsStep((w) => stepTraffic(sim, bodies, w, rapier, car.current, session?.cops.values(), session?.copColliders));
   useFrame(({ camera, clock }, dt) => draw(sim, bodies, built, camera.position, near, clock.elapsedTime, Math.min(dt, 0.1)));
   return (
     <>

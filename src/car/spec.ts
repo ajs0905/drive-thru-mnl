@@ -24,7 +24,7 @@ export interface Tuning {
   reverseSpeed: number;
   /** Brake impulse per wheel per step, full pedal. */
   brake: number;
-  /** Rear brake with the handbrake (strong: it cuts the engine and stops the car, a bit later than the brake pedal), and the light drag when coasting. */
+  /** Rear brake with the handbrake (strong: it cuts the engine; going straight, controls.ts `STOPPING.handbrakeDrag` slows the car more, so it stops about as soon as on the brake pedal), and the light drag when coasting. */
   handbrake: number;
   coastBrake: number;
   /** Steering lock (radians) at a standstill and at top speed; in between it falls off with speed. */
@@ -80,10 +80,20 @@ export interface CarSpec {
   id: string;
   /** Path under the site's base URL. */
   model: string;
+  /** A lighter version of the model for when it's far from the camera (the cops have one). */
+  farModel?: string;
+  /** The game adds reverse lamps to the tail lights (the pack Sedan has none); false for models that come with their own. */
+  reverseLamps?: boolean;
+  /** Where the left reverse lamp's lens goes (the right one mirrors it), in the body's frame; the Sedan's spot (scene/carModel.ts REVERSE_LAMP) if not given. */
+  reverseLamp?: [number, number, number];
+  /** A roof light bar: the model has `sirenRed` (and `sirenBlue`) parts that flash (car/sirens.ts). */
+  sirens?: boolean;
   mass: number;
   /** Chassis collider: half extents and the height of its center. */
   halfExtents: [number, number, number];
   colliderY: number;
+  /** A massless box over the chassis box for a cabin that stands above it (half extents, the height of its center, how far forward), so nothing ends up on the roof. */
+  cabin?: { halfExtents: [number, number, number]; y: number; z: number };
   /** Center of mass height (low, so the car doesn't roll over in every corner). */
   centerOfMassY: number;
   wheelRadius: number;
@@ -103,6 +113,8 @@ export const SEDAN: CarSpec = {
   mass: 1200,
   halfExtents: [0.95, 0.42, 2.15],
   colliderY: 0.82,
+  // The roof is at about 1.53 m (the model's top over its wheel centers), above the chassis box's 1.24.
+  cabin: { halfExtents: [0.8, 0.16, 1.25], y: 1.38, z: -0.15 },
   centerOfMassY: 0.45,
   wheelRadius: 0.345,
   wheelY: 0.345,

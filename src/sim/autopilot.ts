@@ -26,17 +26,22 @@ export const AUTOPILOT = {
   /** Pulling in to a curb stop: from this far (m) before the route's end, and a stretch (m) past the stop, straight along the curb. */
   pullIn: 14,
   settle: 4,
+  /** Stopped short of the end (a coasting car rolls to a stop, car/controls.ts STOPPING): on at this speed (m/s) until `arrive` m from it. */
+  creep: 1.5,
+  arrive: 2,
 };
 
 export interface Pilot {
   route: Route;
   s: number;
   done: boolean;
+  /** Stopped short of the end, it's creeping the rest of the way. */
+  creep: boolean;
 }
 
 /** A pilot for a route; with `stop`, the route's end swapped for a pull-in to that spot, facing `heading` (a run's bay). */
 export function newPilot(route: Route, stop?: { p: Point; heading: number }): Pilot {
-  return { route: stop ? pullInTo(route, stop) : route, s: 0, done: false };
+  return { route: stop ? pullInTo(route, stop) : route, s: 0, done: false, creep: false };
 }
 
 /** The route cut `pullIn` meters before its end, then to the stop and a little along the curb past it, ending at the stop. */
@@ -71,8 +76,11 @@ export function drive(pilot: Pilot, p: Point, heading: number, speed: number, ke
   let want = Math.max(A.slowest, A.top * (1 - turn / 1.4));
   // Brake for the end.
   const stopping = (speed * speed) / (2 * A.decel) + A.stopMargin;
-  if (left < stopping) want = 0;
-  if (left < 2 && Math.abs(speed) < 0.5) pilot.done = true;
+  if (left < stopping) {
+    if (left > A.arrive && Math.abs(speed) < 0.5) pilot.creep = true;
+    want = pilot.creep && left > A.arrive ? A.creep : 0;
+  }
+  if (left < A.arrive && Math.abs(speed) < 0.5) pilot.done = true;
   keys.left = err > A.deadband;
   keys.right = err < -A.deadband;
   keys.up = !pilot.done && speed < want - 0.5;

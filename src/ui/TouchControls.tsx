@@ -1,13 +1,14 @@
 /**
  * On-screen controls for touch screens, laid out for a phone held sideways: steering on the
- * left, handbrake, brake and gas on the right, reset and pause at the top right. Each
+ * left, handbrake, brake and gas on the right (look back above the gas), reset and pause at
+ * the top right. Each
  * button holds its control while a finger is on it (several at once), writing to the drive
  * session the car reads every physics step.
  */
 import { useEffect, type ReactNode } from 'react';
 import type { DriveKeys } from '../car/controls';
 import type { DriveSession } from '../scene/driveSession';
-import { Chevron, Handbrake, Pause, Reset } from './icons';
+import { Chevron, Handbrake, LookBack, Pause, Reset } from './icons';
 
 export function TouchControls({ session, onPause }: { session: DriveSession; onPause: () => void }) {
   // Let go of everything when the controls go away (pause, big map, leaving).
@@ -49,6 +50,10 @@ export function TouchControls({ session, onPause }: { session: DriveSession; onP
         <Hold session={session} control="up" label="Gas" className="gas">
           <Lines n={5} />
           GAS
+        </Hold>
+        <Hold session={session} control="lookBack" label="Look back" className="round hand look">
+          <LookBack />
+          BACK
         </Hold>
       </div>
     </div>

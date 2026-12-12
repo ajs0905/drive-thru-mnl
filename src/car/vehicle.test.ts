@@ -5,7 +5,7 @@
  */
 import RAPIER from '@dimforge/rapier3d-compat';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { DriveInput } from './controls';
+import { STOPPING, type DriveInput } from './controls';
 import { GRAVITY, restLift, SEDAN } from './spec';
 import { createParkedBody, PARKED } from './parked';
 import { buildCollision } from '../geometry/collision';
@@ -168,15 +168,31 @@ describe('the Sedan in Rapier', () => {
     expect(car.body.translation().y).toBeCloseTo(grounded, 5);
   });
 
-  it('stops from 90 km/h on the handbrake alone, gas held or not, a bit later than on the brake', () => {
+  it('stops from 90 km/h on the handbrake alone going straight, gas held or not, about as soon as on the brake', () => {
     for (const throttle of [0, 1]) {
       const car = makeCar(25);
       const z0 = car.body.translation().z;
       while (car.body.linvel().z > 0.5 && car.time < 10) drive(car, { handbrake: true, throttle }, DT);
       const distance = car.body.translation().z - z0;
-      expect(distance, `throttle ${throttle}`).toBeGreaterThan(40);
-      expect(distance, `throttle ${throttle}`).toBeLessThan(70);
+      expect(distance, `throttle ${throttle}`).toBeGreaterThan(20);
+      expect(distance, `throttle ${throttle}`).toBeLessThan(45);
     }
+  });
+
+  it('brakes to a dead stop, stays stopped a moment with the brake held, then reverses', () => {
+    const car = makeCar(8);
+    while (car.body.linvel().z > 0.01 && car.time < 5) drive(car, { brake: 1 }, DT);
+    expect(car.time).toBeLessThan(3);
+    expect(Math.abs(car.body.linvel().z)).toBeLessThan(0.05);
+    drive(car, { brake: 1 }, STOPPING.hold / 2);
+    expect(Math.abs(car.body.linvel().z)).toBeLessThan(0.1);
+    expect(drive(car, { brake: 1 }, 2)).toBeLessThan(-2);
+  });
+
+  it('comes to a stop from walking pace with no pedals instead of creeping on', () => {
+    const car = makeCar(1.8);
+    drive(car, {}, 2);
+    expect(Math.abs(car.body.linvel().z)).toBeLessThan(0.05);
   });
 
   it('turns left on left input, with arcade grip and without rolling over', () => {

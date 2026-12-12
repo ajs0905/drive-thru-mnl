@@ -88,13 +88,15 @@ const drivable = (r: Road) => r.cls !== 'path' && !r.scenery && !r.tunnel && r.w
 /**
  * Builds the lookup once per map (spots and obstacles in grids), and returns the search:
  * the reset spot nearest `at` (map space) at height `y` (m above the ground), for a car
- * heading `heading`, or null if none is clear within `RESET_SPOT.reach`.
+ * heading `heading`, or null if none is clear within `RESET_SPOT.reach`. `free`, if given,
+ * also checks a spot for what moves (cars, the cops: the drive asks the physics), and a
+ * spot it turns down is passed over for the next nearest.
  */
 export function resetSpotFinder(
   map: Pick<MapData, 'roads' | 'buildings'> & Partial<Pick<MapData, 'barriers' | 'pillars' | 'playable' | 'parked' | 'dressing'>>,
   avoid: Point[] = [],
   curb?: CurbFinder,
-): (at: Point, heading: number, y?: number) => ResetSpot | null {
+): (at: Point, heading: number, y?: number, free?: (s: ResetSpot) => boolean) => ResetSpot | null {
   const R = RESET_SPOT;
   const spots = new SegmentGrid<Candidate>(40);
   for (const road of map.roads) {
@@ -183,11 +185,12 @@ export function resetSpotFinder(
     return !soft.query(lo, hi).some((e) => footprintsOverlap(foot, e.item));
   };
 
-  return (at: Point, heading: number, y = 0) => {
+  return (at: Point, heading: number, y = 0, free?: (s: ResetSpot) => boolean) => {
     // On the ground: parked at the right-hand curb, facing the way traffic goes there (curbSpot.ts).
     if (curb && y <= R.deck) {
       const spot = curb.near(at, heading);
-      if (spot && Math.hypot(spot.p[0] - at[0], spot.p[1] - at[1]) <= R.reach && curbClear(spot.p, spot.heading)) return { p: spot.p, heading: spot.heading, z: 0, cls: spot.cls };
+      const s: ResetSpot | null = spot && { p: spot.p, heading: spot.heading, z: 0, cls: spot.cls };
+      if (s && Math.hypot(s.p[0] - at[0], s.p[1] - at[1]) <= R.reach && curbClear(s.p, s.heading) && (!free || free(s))) return s;
     }
     const near = spots
       .query([at[0] - R.reach, at[1] - R.reach], [at[0] + R.reach, at[1] + R.reach])
@@ -206,7 +209,9 @@ export function resetSpotFinder(
       const p: Point = [c.p[0] + Math.sin(h) * c.off, c.p[1] - Math.cos(h) * c.off];
       const deck = c.z > R.deck;
       if (!clear(p, h, deck)) continue;
-      return { p, heading: Math.atan2(Math.sin(h), Math.cos(h)), z: c.z, cls: c.cls };
+      const s: ResetSpot = { p, heading: Math.atan2(Math.sin(h), Math.cos(h)), z: c.z, cls: c.cls };
+      if (free && !free(s)) continue;
+      return s;
     }
     return null;
   };

@@ -47,7 +47,23 @@ function tierLines(s: QualitySettings): [string, string][] {
 
 const TIER_TAG: Record<Quality, string> = { low: 'PHONES', medium: 'MOST', high: 'FAST GPU' };
 
-export function SettingsPanel({ quality, onQuality, stats, onStats, onClose }: { quality: Quality; onQuality: (q: Quality) => void; stats: boolean; onStats: (on: boolean) => void; onClose: () => void }) {
+export function SettingsPanel({
+  quality,
+  onQuality,
+  stats,
+  onStats,
+  reduceFlashing,
+  onReduceFlashing,
+  onClose,
+}: {
+  quality: Quality;
+  onQuality: (q: Quality) => void;
+  stats: boolean;
+  onStats: (on: boolean) => void;
+  reduceFlashing: boolean;
+  onReduceFlashing: (on: boolean) => void;
+  onClose: () => void;
+}) {
   return (
     <Sheet
       title="SETTINGS"
@@ -60,6 +76,10 @@ export function SettingsPanel({ quality, onQuality, stats, onStats, onClose }: {
           <label className="toggle">
             Show FPS &amp; render stats
             <input type="checkbox" checked={stats} onChange={(e) => onStats(e.target.checked)} />
+          </label>
+          <label className="toggle" title="Police light bars glow steady instead of flashing, and the car doesn't blink after a reset">
+            Reduce flashing
+            <input type="checkbox" checked={reduceFlashing} onChange={(e) => onReduceFlashing(e.target.checked)} />
           </label>
         </>
       }

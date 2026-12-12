@@ -30,6 +30,11 @@
  *   hydrants, bins, the yard's booth and the park pavilion, as boxes the size they're
  *   drawn. Construction clutter stays behind the hoarding and isn't solid.
  *
+ * **Parking decks** (Kamote Mode, geometry/parkingMesh.ts) replace their map buildings: their
+ * outer walls and parapets go with the walls, their decks, ramps, railings and wheel stops
+ * with the structures, and their columns and posts in a third mesh, `posts` (the cops'
+ * feelers feel them, the camera ignores them, like a tree trunk).
+ *
  * Rapier's triangle meshes collide from either side (checked by the physics tests), so
  * thin walls need only one quad.
  */
@@ -40,6 +45,8 @@ import type { MapData, Point, Road, RoadClass } from '../map/types';
 import { PROP_SHAPE, type Prop, type PropKind } from './props';
 import { DECK_SIDES_FROM, DECKS, deckEdges, deckJoins, dedupeWithZ, PILLAR_CURB, pillarCorners, pillarCurbCorners, railHeight, type DeckJoin } from './road';
 import { fixtureProps, treeProps } from './streetProps';
+import type { ParkingDeck } from './parkingDecks';
+import { deckMeshOf, type TriList } from './parkingMesh';
 
 export const COLLISION = {
   /** Height of the invisible wall along the playable edge (m). */
@@ -73,13 +80,17 @@ export interface CollisionWorld {
   walls: TriMesh;
   /** Decks, their sides and barriers, footbridge sides, posts. */
   structures: TriMesh;
+  /** The parking decks' columns and posts (empty without decks). */
+  posts: TriMesh;
   /** What went in, for logging and tests. */
-  counts: { buildings: number; barriers: number; edge: number; posts: number; dressing: number; decks: number; footbridges: number; triangles: number };
+  counts: { buildings: number; barriers: number; edge: number; posts: number; dressing: number; decks: number; footbridges: number; parking: number; triangles: number };
 }
 
 export interface CollisionOptions {
   /** Height a road of each class is drawn at above its `z` (the renderer's road layering). */
   surfaceY: Record<RoadClass, number>;
+  /** Kamote Mode's parking decks: their buildings are left out, and the decks go in instead. */
+  decks?: ParkingDeck[];
 }
 
 /** Map point and height -> three.js position. */
@@ -117,6 +128,13 @@ class Builder {
   flat(ring: Point[], y: number) {
     const idx = earcut(ring.flat(), undefined, 2);
     for (let k = 0; k < idx.length; k += 3) this.tri(at(ring[idx[k]], y), at(ring[idx[k + 1]], y), at(ring[idx[k + 2]], y));
+  }
+
+  /** Triangles from another list, as they are. */
+  append(t: TriList) {
+    const n = this.v.length / 3;
+    for (const x of t.vertices) this.v.push(x);
+    for (const k of t.indices) this.i.push(n + k);
   }
 
   mesh(): TriMesh {
@@ -193,10 +211,20 @@ export type CollisionInput = Pick<MapData, 'buildings' | 'roads'> & Partial<Pick
 export function buildCollision(map: CollisionInput, opts: CollisionOptions): CollisionWorld {
   const walls = new Builder();
   const structures = new Builder();
-  const counts = { buildings: 0, barriers: 0, edge: 0, posts: 0, dressing: 0, decks: 0, footbridges: 0, triangles: 0 };
+  const posts = new Builder();
+  const counts = { buildings: 0, barriers: 0, edge: 0, posts: 0, dressing: 0, decks: 0, footbridges: 0, parking: 0, triangles: 0 };
+  const replaced = new Set((opts.decks ?? []).map((d) => d.site.id));
+
+  for (const deck of opts.decks ?? []) {
+    const m = deckMeshOf(deck);
+    walls.append(m.walls);
+    structures.append(m.structures);
+    posts.append(m.posts);
+    counts.parking++;
+  }
 
   for (const bld of map.buildings) {
-    if (bld.scenery || (bld.minH ?? 0) > COLLISION.clearance) continue;
+    if (bld.scenery || (bld.minH ?? 0) > COLLISION.clearance || replaced.has(bld.id)) continue;
     for (const ring of bld.rings) walls.walls(ring, 0, bld.h, true);
     counts.buildings++;
   }
@@ -257,7 +285,7 @@ export function buildCollision(map: CollisionInput, opts: CollisionOptions): Col
     counts.dressing++;
   }
 
-  const out = { walls: walls.mesh(), structures: structures.mesh() };
-  counts.triangles = (out.walls.indices.length + out.structures.indices.length) / 3;
+  const out = { walls: walls.mesh(), structures: structures.mesh(), posts: posts.mesh() };
+  counts.triangles = (out.walls.indices.length + out.structures.indices.length + out.posts.indices.length) / 3;
   return { ...out, counts };
 }
