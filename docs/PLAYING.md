@@ -37,7 +37,7 @@ Seven runs between curbside loading bays and landmarks, picked from MODES / CARS
 - **Pay:** a delivery receipt with the base and distance fee, a bonus for integrity, 12% VAT and 5% withholding tax, paid into your peso wallet. Over twice the target time, or cargo destroyed, and the run fails.
 - **Best times** are kept per run, in your browser.
 
-## Kamote Mode (in progress)
+## Kamote Mode
 
 Patrol cars cruise the streets around you and a few more wait parked on side streets, lights off. The ones near you show on the minimap and the full map as gray arrows; the ones with their lights on flash, wherever they are. Break the rules where one can see you (a red light, counterflow, over 80 km/h, rolling a stop sign, wrecking street furniture, driving into traffic or a parked car, hitting a cop car) and the chase is on. You can also start one from MODES / CARS, KAMOTE.
 

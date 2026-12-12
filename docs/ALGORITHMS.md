@@ -39,6 +39,20 @@ All in `src/traffic/`, plain TypeScript with no rendering, so it runs the same i
 - **Evasive steering**: your car projected to the moment it meets a traffic car decides which way that car dodges, checked for room and for anyone alongside or oncoming on that side.
 - Cost: about 0.1 to 0.15 ms per step for 24 to 40 cars, with no footprints overlapping in five simulated minutes (`npm run bench`).
 
+## Police pursuit
+
+Kamote Mode, in `src/kamote/`: plain TypeScript with no rendering, stepped by the game session. The drive (`scene/CopCar.tsx`) casts the rays and lands the hits.
+
+- **Violation detection** against the road graph, the live signals and the stop signs: stop lines crossed on red, the wrong side of the road, speed over the limit, stop signs rolled, plus counters the drive keeps for damage and hits. Each one re-arms only after a stretch back within the rules, so a long one counts once.
+- **A state machine with heat points**: seen violations and time in sight add heat, which takes the chase up through alert levels 1 to 4; the BUSTED, EVADE and COOLDOWN bars decide how it ends.
+- **Line of sight two ways**: ray casts against buildings, walls and structures from each cop to the player's middle, nose and tail (within 140 m) for whether it sees them; and 2D segment tests against building outlines (`sightLines.ts`, on a spatial hash) for bringing backup, ambushers and roadblocks in where the player can't see them arrive.
+- **A\* with ALT landmarks on the cops' own road graph**: one-ways both ways (the wrong way at 1.3 times the time) and up the parking deck ramps, replanned about once a second, with **pure pursuit steering** along the route and a search window round the last answer so a route that doubles back doesn't confuse it.
+- **Greedy slot assignment**: every couple of seconds each spot round the player (behind, the doors, ahead, more ahead at higher levels) goes to the nearest cop, one already on it keeping it unless another is much nearer.
+- **Predicted intercepts and cut-offs**: cops coming across the player's way or head on aim for where the player's front will be; ones going for a spot ahead route to where the player will be, often down a parallel street.
+- **Ray feelers**: three rays ahead against buildings, parked cars and traffic, steering for the freer side.
+- **Sampling across the road for gaps**: a roadblock's width sampled across, each sample taken or open by the cars, barricades and drums there, and the open runs kept as gaps; a cop goes through only one its car fits.
+- **A move budget**: one cop making a move (PIT, ram, swipe, pin, intercept) at a time at levels 1 and 2, two at 3 and 4, and a breather after each hit.
+
 ## Physics
 
 `src/car/` (pure, testable) and `src/scene/` (bodies in the world).
@@ -47,6 +61,8 @@ All in `src/traffic/`, plain TypeScript with no rendering, so it runs the same i
 - **Static collision meshes from the map data**: about 99k triangles (64k walls, 35k drivable decks and posts), built from the same shapes the renderer draws.
 - **Pooled bodies near the player**: parked cars within 70 m, at most 28 knockable props within 35 m, roadblock pieces within 45 m, at most 30 debris pieces.
 - **Bumps as two-car collisions**: a traffic car hit by the player turns dynamic and gets the impulse at the contact point, so it's shoved and spun, then rejoins its lane once it settles.
+- **Roll pushes from crashes**: a crash's speed change, by how much of it was sideways, adds a roll that can flip a car; a cop rolls less the heavier it is (by the square root of its weight).
+- **Cop HP from speed change**: crashes cost a cop HP by how hard they were and what it hit (the player's car the most, into the side more), and a cop with no HP or left tilted over is disabled.
 - **Camera ray clipping** with a collider filter, so the chase camera stays out of walls but passes trees and decks.
 
 ## Rendering
@@ -59,6 +75,7 @@ All in `src/traffic/`, plain TypeScript with no rendering, so it runs the same i
 - **Render on demand**, throttled shadows, adaptive resolution and reversed depth.
 - **Per-frame sun shadows** for anything moving (the shadow map itself re-renders only every few frames).
 - **LRU tile caching** for the minimap and the full map.
+- **Baked light maps** for the parking decks: lamp pools, daylight from the open sides and entrances, and shade under parked cars and round columns, worked out once per building into a small texture that everything under the decks is lit by.
 - **A small software rasterizer** (`tools/car-thumbs.ts`) that draws the CARS tab's pictures from the models, with the game's sky reflections.
 
 ## Map QA and determinism

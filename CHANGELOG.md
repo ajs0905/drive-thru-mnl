@@ -4,7 +4,33 @@ What changed in each release of Drive Thru MNL: No Traffic Edition?, newest firs
 
 ## [Unreleased]
 
-Nothing yet. Next up: Kamote Mode (police pursuit), see [Planned](README.md#planned).
+Police Pursuit: Kamote Mode, the second mode. To be released as 0.2.0.
+
+### Kamote Mode
+
+- Patrols cruise the streets and more cops wait parked on side streets, lights off. Break the rules where one sees you and the chase is on: beating the red light, counterflow, overspeeding, rolling a stop sign, wrecking street furniture, driving into traffic or parked cars, or hitting a cop. KAMOTE in the modes menu starts one too.
+- Alert levels 1 to 4 from the violations the cops see and time in their sight, each with its own cars: Patrol Sedans, Tuners, Tuners with Light SUVs, then Interceptors with SUVs.
+- Cops that drive like a player, on the same handling: they box you in from behind, at your doors and ahead, PIT, ram, swipe, pin and cut you off down parallel streets, go round traffic, and call in where you are on the radio. Backup never shows up in plain view.
+- Roadblocks from level 3 that close the whole road, and SUVs coming at you head on from the road ahead.
+- Cop cars take damage and smoke, and a wrecked or flipped one is out of the chase. Each one adds ₱120 to the payout.
+- BUSTED when you stop next to a cop, with a fine by level (₱500 to ₱4,500). Get out of sight for EVADE, then wait out the COOLDOWN while they search, and you get away with a payout.
+- Five car parks you can drive up into (Market! Market!, One Parkade, Two Parkade, Three Parkade and the North building), with hiding bays that speed up the COOLDOWN.
+- No cops during cargo runs, but a run with violations ends with the cops alerted near the drop-off until the LAY LOW bar runs out.
+- Five cop cars built in code, with fictional markings, light bars and lighter far models.
+
+### Cars and driving
+
+- A new lineup: the Hot Hatch (the free starter), the Compact Coupe (₱20,000) and the Supercar (₱50,000), from IceMaan's free CC0 packs. The Sedan is gone, and old saves drive the Hot Hatch with the wallet kept.
+- Picking a car mid-drive swaps it in where you are.
+- Look back: hold C, or the BACK button above the gas on phones.
+- Brakes and the handbrake bring the car to a full stop instead of crawling.
+- Traffic and parked cars weigh by type, and a hard hit into their side can roll them. Traffic pulls over for cop cars with their lights on.
+
+### Other
+
+- Cop cars on the road at once by quality (4, 6 and 8), and "Reduce flashing" in Settings for the light bars.
+- The menu backdrops, the link preview and the README show the Compact Coupe, and the README has pictures of both modes.
+- Testing options: `?chase`, `?cops` and more cars for `?drive=`. See [Controls & modes](docs/PLAYING.md).
 
 ## [0.1.0] - 2026-11-17
 

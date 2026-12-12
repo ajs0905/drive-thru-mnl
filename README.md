@@ -20,7 +20,14 @@ Free-roam low-poly arcade driving across Metro Manila's real streets, starting i
 
 - **Cargo runs:** Pick up deliveries between areas around the city using GPS routing, keep the cargo intact, and earn peso payouts (with tax included, of course).
 
+- **Police pursuit (Kamote Mode):** Make sure to drive safely and follow the traffic rules! After all, all of your actions have consequences. Break the rules in front of a cop and they'll chase you down, and the longer the chase goes, the harder they'll try to stop you: more cops, then roadblocks and SUVs coming at you. Evade them first, then find a hiding spot around the city (make sure to check your map!), or just... don't evade and pay your fines. Although, it will be costly...
+
 - **Traffic & mobile support:** Share the road with roaming traffic, or play on your phone with touch controls and automatic landscape mode.
+
+| | |
+| :---: | :---: |
+| ![A Hot Hatch pulling into a glowing green drop-off bay on 34th Street, BGC](docs/images/cargo.jpg) | ![A Compact Coupe side rammed by an Interceptor on 34th Street, BGC, with more cop cars spread out behind, light bars on](docs/images/pursuit.jpg) |
+| Cargo runs | Police pursuit |
 
 W A S D or the arrow keys to drive, Space for the handbrake, R to reset, M for the map, Esc to pause; Touch controls for mobile are supported as well. All controls, the modes and the testing options: [Controls & modes](docs/PLAYING.md).
 
@@ -60,6 +67,18 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Kinematic bicycle model on Bézier curves | Steering along lanes and through junctions like a real car |
 | MOBIL-style lane changes as quintic S-curves | Changing lanes, signal on, when there's a gap |
 | Collision prediction | Dodging the player, to the side with room |
+
+**Police pursuit** (`src/kamote/`)
+
+| Algorithm | Used for |
+| :--- | :--- |
+| Ray casts and 2D line-of-sight tests against building outlines | Whether a cop sees you, and bringing backup in where you can't see it arrive |
+| A state machine with heat points | Alert levels 1 to 4, and the BUSTED, EVADE and COOLDOWN bars |
+| A\* with ALT landmarks and pure pursuit steering | Cops chasing you on their own road graph (one-ways both ways, up the parking deck ramps), or to where you were last seen |
+| Greedy slot assignment | Spreading the cops round you: behind, at your doors and ahead |
+| Predicted intercepts | Cutting you off where you'll be, often down a parallel street |
+| Ray feelers | Cops going round traffic, parked cars and walls |
+| Sampling across the road for gaps | Roadblocks that close the whole road, and cops getting through only where their car fits |
 
 **Physics** (`src/car/`, Rapier at a fixed 60 Hz)
 
@@ -169,7 +188,7 @@ flowchart LR
 - **Hosting:** only static files. Hashed scripts are cached for good, the map and models are re-checked on each visit, every response carries strict security headers, and visits are counted without cookies through the site's own address.
 - **Browser:** the city is built from the map file in about half a second, merged into grid cells and drawn on demand. Physics loads only when you start driving, and only what's near the player becomes a physics body.
 
-More: [Architecture](docs/ARCHITECTURE.md) (module boundaries, data contract, rendering, testing) and [Decisions](docs/decisions/) (33 records).
+More: [Architecture](docs/ARCHITECTURE.md) (module boundaries, data contract, rendering, testing) and [Decisions](docs/decisions/) (34 records).
 
 ## Known issues
 
@@ -184,7 +203,6 @@ More: [Architecture](docs/ARCHITECTURE.md) (module boundaries, data contract, re
 ## Planned
 
 - **Next district:** Makati CBD and Ayala, joined to BGC by the roads between them (Kalayaan Avenue, EDSA), with tile streaming so phones only load what's near
-- **Kamote Mode (police pursuit):** TBD
 - **More modes:** TBD
 - **Environment:** more building variety, cleaner road markings (stop lines, arrows, diagonal zebras), smoother flyover ramps, fixes for the remaining road errors, and landmarks at street level
 - **More natural traffic:** smoother multi-lane flow, yielding at junctions, and better reactions to other cars and to you

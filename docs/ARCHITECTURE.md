@@ -22,7 +22,7 @@ Related: [DATA.md](DATA.md) (how the map data is made), [ALGORITHMS.md](ALGORITH
 
 **Goal:** turn real OpenStreetMap data into a drivable low-poly city that runs in the browser, starting with Bonifacio Global City (BGC) and growing to more of Metro Manila.
 
-**The game:** open-world arcade driving. Free roam through real Manila, with modes started from a menu (cargo runs now, police chases next), and arcade handling on real physics ([ADR 0014](decisions/0014-open-world-arcade-driving-game.md), [ADR 0008](decisions/0008-car-physics.md)).
+**The game:** open-world arcade driving. Free roam through real Manila, with modes started from a menu (cargo runs and Kamote Mode, the police pursuit), and arcade handling on real physics ([ADR 0014](decisions/0014-open-world-arcade-driving-game.md), [ADR 0008](decisions/0008-car-physics.md)).
 
 | Constraint | What it means for the design |
 | --- | --- |
@@ -423,6 +423,7 @@ One page each in [decisions/](decisions/):
 | [0031](decisions/0031-no-deprecated-apis-from-dependencies.md) | No deprecated APIs, including the ones dependencies call (Rapier kept at 0.19.2 for size) | Accepted |
 | [0032](decisions/0032-visitor-analytics-and-link-previews.md) | Visitor analytics (production only, same origin) and link previews | Accepted |
 | [0033](decisions/0033-pinned-node-dependabot-deprecation-gate.md) | One pinned Node version, Dependabot, and a deprecation gate in CI | Accepted |
+| [0034](decisions/0034-kamote-mode.md) | Kamote Mode: violations seen by cops, a pure chase, cops that drive on the player's handling | Accepted |
 
 ## 12. Roadmap through the architecture
 
@@ -439,7 +440,7 @@ One page each in [decisions/](decisions/):
 | Street and traffic lights (done) | `pipeline/lights.ts`, three pole kinds in `dressing`; cycling with the traffic keeping to them (`traffic/signals.ts`, ADR 0028) |
 | Road signs (done) | `pipeline/signs.ts`, stop, one-way and speed limit signs in `dressing`, knockable (ADR 0028) |
 | Better buildings, lite (done) | `geometry/buildingForm.ts`: hip roofs, podium towers, shopfronts in the building shader. See ADR 0020 |
-| Modes (in steps) | Done: `src/routing` (road graph, A* and ALT, ADR 0022), `src/game` (cargo runs, wallet, the game session, ADR 0023), the MODES / CARS menu, the GPS route on the maps, `src/sim` (headless drives, golden replays, ADR 0024), `src/traffic` (light traffic, ADR 0025). Next: Kamote Mode (police chases), and the other cars and the police with the vehicle pack |
+| Modes (done) | Done: `src/routing` (road graph, A* and ALT, ADR 0022), `src/game` (cargo runs, wallet, the game session, ADR 0023), the MODES / CARS menu, the GPS route on the maps, `src/sim` (headless drives, golden replays, ADR 0024), `src/traffic` (light traffic, ADR 0025), `src/kamote` (Kamote Mode: violations, the chase, the cops, roadblocks and the parking decks, ADR 0034), the three player cars (`tools/cars`) and the five cop cars built in code (`tools/cops`) |
 | Polish | Landmarks, day/night, sounds and music |
 | Ship | Vercel deploy, measured budgets in PERFORMANCE.md, README media |
 | Expansion | New Overpass exports per area, tiles make size mostly irrelevant to memory |
