@@ -1,9 +1,10 @@
 /**
  * Kamote Mode's big hits on the physics bodies (kamote/takedowns.ts has the numbers): a
- * PIT's spin, a ram's shove and roll, a hard crash's roll, and whether a cop car is
- * touching the player's.
+ * PIT's spin, a ram's shove and roll, a hard crash's roll, a parked or traffic car rolled
+ * by the player's hit, and whether a cop car is touching the player's.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
+import { knockRoll } from '../car/parked';
 
 /** The body's nose direction on the ground (three.js x and z, length 1). */
 function nose(body: RAPIER.RigidBody): [number, number] {
@@ -12,6 +13,14 @@ function nose(body: RAPIER.RigidBody): [number, number] {
   const fz = 1 - 2 * (r.x * r.x + r.y * r.y);
   const l = Math.hypot(fx, fz) || 1;
   return [fx / l, fz / l];
+}
+
+/** A parked or traffic car hit by the player's car moving at (dx, dz) (three.js, m/s): rolled by how hard and side-on the hit was (car/parked.ts `knockRoll`). Returns the roll given (rad/s). */
+export function knockOver(body: RAPIER.RigidBody, dx: number, dz: number): number {
+  const [fx, fz] = nose(body);
+  const roll = knockRoll(dx, dz, fx, fz);
+  rollPush(body, roll);
+  return roll;
 }
 
 /** A roll push (rad/s about the nose-to-tail axis; + tips the top to the car's right). */

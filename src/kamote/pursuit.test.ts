@@ -45,6 +45,28 @@ describe('the cop driving', () => {
     expect(pursue(newDriver(), cop, { p: [40, -20], heading: 0, speed: 0 }, true, TOP, DT, input()).steer).toBeLessThan(0);
   });
 
+  it('follows close behind at speed without swinging side to side', () => {
+    // Right on its spot behind a player at 72 km/h, a meter off to one side: a gentle correction, not full lock.
+    const player: Moving = { p: [0, 0], heading: 0, speed: 20 };
+    const spot = slotPoint('behind', player, false);
+    const right = pursue(newDriver(), { p: [spot[0], spot[1] - 1], heading: 0, speed: 20 }, player, true, TOP, DT, input());
+    expect(right.steer).toBeGreaterThan(0);
+    expect(right.steer).toBeLessThan(0.5);
+    const left = pursue(newDriver(), { p: [spot[0], spot[1] + 1], heading: 0, speed: 20 }, player, true, TOP, DT, input());
+    expect(left.steer).toBeLessThan(0);
+    expect(left.steer).toBeGreaterThan(-0.5);
+    // Driven on for a while, weaving a meter off the line, it settles onto it instead of swinging wider.
+    const cop: Moving = { p: [spot[0], spot[1] - 1.5], heading: 0, speed: 20 };
+    const d = newDriver();
+    let widest = 0;
+    for (let t = 0; t < 6; t += DT) {
+      const p: Moving = { p: [player.p[0] + 20 * t, 0], heading: 0, speed: 20 };
+      move(cop, pursue(d, cop, p, true, TOP, DT, input()), DT);
+      if (t > 1.5) widest = Math.max(widest, Math.abs(cop.p[1]));
+    }
+    expect(widest).toBeLessThan(1.5);
+  });
+
   it('pulls up close behind a stopped player without running into it, close enough to bust', () => {
     const cop: Moving = { p: [0, 0], heading: 0, speed: 0 };
     const player: Moving = { p: [70, 0], heading: 0, speed: 0 };

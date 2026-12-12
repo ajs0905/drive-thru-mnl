@@ -17,7 +17,7 @@ import { COPS, type CopId } from '../car/cops';
 import type { Point } from '../map/types';
 import type { LooseKind, RoadblockProp } from '../geometry/roadblocks';
 import { anchorPose, type RoadGraph } from '../routing/graph';
-import { spawnAhead, type Spot } from './pursuit';
+import { PURSUIT, spawnAhead, type Moving, type Spot } from './pursuit';
 
 /**
  * From alert level `from`: seconds between tries at each level, counted only while no
@@ -32,12 +32,12 @@ import { spawnAhead, type Spot } from './pursuit';
  */
 export const ROADBLOCKS = {
   from: 3,
-  every: [0, 0, 35, 12],
-  first: 8,
+  every: [0, 0, 35, 6],
+  first: 5,
   chance: [0, 0, 0.6, 1],
-  retry: 3,
+  retry: 2,
   ahead: [170, 200, 230, 260, 290, 320],
-  for: 45,
+  for: 30,
   passed: 8,
   gone: 260,
   keep: 150,
@@ -258,4 +258,115 @@ export function roadblockLayout(site: RoadblockSite, random: () => number, level
   }
   pieces.push(...fillGaps(site, cars, at));
   return { shape: kind, cars, pieces };
+}
+
+/**
+ * Cops getting past a roadblock (their own or another's), like a player would: only
+ * through a gap their car fits. A cop heading for something past a roadblock's line
+ * (`roadblockAhead`) has what's across the road there sampled (scene/CopCar.tsx: every
+ * `step` m from `margin` m past one edge of the carriageway to the other, a band from
+ * `front` m before the line to `back` m past it, which takes in every layout's rows, at
+ * barricade and car height, so cones don't count). An open run at least its width plus
+ * `room` wide is a gap (`openGaps`); it goes through the one nearest its way, through the
+ * middle and no faster than `speed` m/s, slower the tighter it is (`tight` m/s with no
+ * room to spare). No gap it fits: it stops `short` m before the line instead of
+ * ploughing in. It looks from `look` m off.
+ */
+export const PASSING = { look: 45, step: 0.4, margin: 1, front: 2.5, back: 9.5, room: 0.8, speed: 12, tight: 6, short: 7, through: 8 };
+
+/** A point's place on a roadblock's frame: m in front of its line (toward where the player comes from) and m to the left of its middle (facing the way it faces). */
+export function blockFrame(b: { p: Point; heading: number }, at: Point): { along: number; across: number } {
+  const [fx, fy] = [Math.cos(b.heading), Math.sin(b.heading)];
+  const [dx, dy] = [at[0] - b.p[0], at[1] - b.p[1]];
+  return { along: dx * fx + dy * fy, across: -dx * fy + dy * fx };
+}
+
+/**
+ * The roadblock a cop is coming up to and has to get past, if any: its line within
+ * `PASSING.look` m ahead, the cop on its carriageway (within the road's half width and a
+ * bit), heading for it, and what the cop is after (`aim`) past it.
+ */
+export function roadblockAhead<B extends { p: Point; heading: number; w: number }>(blocks: readonly B[], cop: Moving, aim: Point): B | null {
+  let best: B | null = null;
+  let nearest = Infinity;
+  for (const b of blocks) {
+    const at = blockFrame(b, cop.p);
+    if (at.along <= 0 || at.along > PASSING.look || Math.abs(at.across) > b.w / 2 + 4) continue;
+    // Heading toward the line: facing against the roadblock's way.
+    if (Math.cos(cop.heading - b.heading) > -0.4) continue;
+    if (blockFrame(b, aim).along >= 0) continue;
+    if (at.along < nearest) [best, nearest] = [b, at.along];
+  }
+  return best;
+}
+
+/** Where the samples across a roadblock go: m left of its middle, from one edge (and `margin`) to the other. */
+export function sampleAcross(w: number): number[] {
+  const half = w / 2 + PASSING.margin;
+  const n = Math.floor((2 * half) / PASSING.step) + 1;
+  return Array.from({ length: n }, (_, i) => -half + i * PASSING.step);
+}
+
+export interface Gap {
+  from: number;
+  to: number;
+}
+
+/** The open runs across a roadblock at least `width` m wide, from whether each sample (at `xs`, in order) is taken. */
+export function openGaps(xs: readonly number[], taken: readonly boolean[], width: number): Gap[] {
+  const gaps: Gap[] = [];
+  let start = -1;
+  for (let i = 0; i <= xs.length; i++) {
+    const open = i < xs.length && !taken[i];
+    if (open && start < 0) start = i;
+    if (!open && start >= 0) {
+      // The open run reaches half a step past its first and last free samples.
+      const [from, to] = [xs[start] - PASSING.step / 2, xs[i - 1] + PASSING.step / 2];
+      if (to - from >= width) gaps.push({ from, to });
+      start = -1;
+    }
+  }
+  return gaps;
+}
+
+/** A cop's way past a roadblock: through the middle of a gap (`aim`, at most `speed` m/s), or, none it fits, stop: how far (m) it can still roll before stopping short. */
+export type Passing = { aim: Point; speed: number } | { stop: number };
+
+/** How a cop of `width` m gets past roadblock `b` with these `gaps` (`openGaps` at its width plus `PASSING.room`): the gap nearest the way it's headed. */
+export function passRoadblock(b: { p: Point; heading: number }, cop: Moving, gaps: readonly Gap[], width: number): Passing {
+  const at = blockFrame(b, cop.p);
+  if (!gaps.length) return { stop: Math.max(0, at.along - PASSING.short) };
+  // Where it would cross the line going straight on, and the gap nearest that.
+  const along = Math.cos(cop.heading - b.heading);
+  const across = Math.sin(cop.heading - b.heading);
+  const cross = along < -0.1 ? at.across + (across * at.along) / -along : at.across;
+  const mid = (g: Gap) => (g.from + g.to) / 2;
+  const gap = gaps.reduce((a, g) => (Math.abs(mid(g) - cross) < Math.abs(mid(a) - cross) ? g : a));
+  const [fx, fy] = [Math.cos(b.heading), Math.sin(b.heading)];
+  const [lx, ly] = [-fy, fx];
+  // Lined up with the gap well before the line, then on through it, square to the road.
+  const before = Math.max(-PASSING.through, Math.min(PASSING.through, at.along - PASSING.through));
+  const aim: Point = [b.p[0] + lx * mid(gap) + fx * before, b.p[1] + ly * mid(gap) + fy * before];
+  const spare = gap.to - gap.from - width - PASSING.room;
+  return { aim, speed: Math.min(PASSING.speed, PASSING.tight + spare * 4) };
+}
+
+/** Steers and paces the cop's input for its way past a roadblock (`passRoadblock`), over what its chase wanted (no faster, and braking in time to stop short). */
+export function drivePassing(passing: Passing, cop: Moving, out: { throttle: number; brake: number; steer: number; handbrake: boolean }) {
+  const want = 'stop' in passing ? Math.sqrt(2 * PURSUIT.closing * passing.stop) : passing.speed;
+  if ('aim' in passing) {
+    const turn = Math.atan2(passing.aim[1] - cop.p[1], passing.aim[0] - cop.p[0]) - cop.heading;
+    const err = Math.atan2(Math.sin(turn), Math.cos(turn));
+    out.steer = Math.max(-1, Math.min(1, err / PURSUIT.fullLock));
+  }
+  out.handbrake = false;
+  if (want < 0.5) {
+    out.throttle = 0;
+    out.brake = cop.speed > 0.6 ? 1 : 0;
+  } else if (cop.speed > want + 0.5) {
+    out.throttle = 0;
+    out.brake = cop.speed > 0.6 ? Math.min(1, Math.max(0.3, (cop.speed - want) * 0.3)) : 0;
+  } else {
+    out.throttle = Math.min(out.throttle, cop.speed < want - 0.3 ? 1 : 0);
+  }
 }

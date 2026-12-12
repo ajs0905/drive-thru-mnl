@@ -3,7 +3,7 @@
  * disabled, and the cops' weights.
  */
 import { describe, expect, it } from 'vitest';
-import { COP_HP, crashDamage, crashDamageStep, crashRoll, crashRollStep, DAMAGE, damageShare, disabledBy, newCrashRoll, newCrashTally, smokeStage, TAKEDOWN, tilted, tiltStep, weighted, weightFor, WEIGHT } from './takedowns';
+import { COP_HP, copRoll, crashDamage, crashDamageStep, crashRoll, crashRollStep, DAMAGE, damageShare, disabledBy, newCrashRoll, newCrashTally, smokeStage, TAKEDOWN, tilted, tiltStep, weighted, weightFor, WEIGHT } from './takedowns';
 
 describe('hard crashes', () => {
   it('add no roll under the threshold, more for harder ones, up to a most', () => {
@@ -20,8 +20,15 @@ describe('hard crashes', () => {
   it('roll a cruising cop over from a fair side hit by the player', () => {
     // Roughly: a car about 1.8 m wide with its weight about 0.55 m up needs about 2.7 rad/s of roll to tip over its wheels;
     // a 12 m/s side hit (about 43 km/h) by the player clears it at the cop's cruising weight (rolled / max(1, weight)).
-    expect(crashRoll(12, TAKEDOWN.byPlayer) / Math.max(1, WEIGHT.cruise)).toBeGreaterThan(3);
-    expect(crashRoll(5, TAKEDOWN.byPlayer)).toBe(0);
+    expect(copRoll(crashRoll(12, TAKEDOWN.byPlayer), WEIGHT.cruise)).toBeGreaterThan(3);
+    expect(crashRoll(TAKEDOWN.byPlayer.from, TAKEDOWN.byPlayer)).toBe(0);
+  });
+
+  it('still rolls a cop braced for a move from a hard hit, less the heavier it is', () => {
+    // A heavy SUV ramming (the heaviest a chasing cop gets): a 15 m/s hit (54 km/h) still tips it.
+    expect(copRoll(crashRoll(15, TAKEDOWN.byPlayer), WEIGHT.attack.suv)).toBeGreaterThan(2.7);
+    expect(copRoll(4, 2)).toBeLessThan(copRoll(4, 1));
+    expect(copRoll(4, 0.75)).toBe(4);
   });
 
   it('roll the car the way it was pushed, once per crash as it builds up, and not for a straight-on one', () => {
@@ -81,12 +88,13 @@ describe('cop HP', () => {
       for (let t = 0; t < secs; t += 0.05) share = tiltStep(share, upY, speed, 0.05);
       return disabledBy(50, share);
     };
-    expect(lying(-1, 0, 0.4)).toBe(false);
-    expect(lying(-1, 0, 0.7)).toBe(true);
-    expect(lying(0, 3, 0.7)).toBe(true); // on its side, still sliding
+    expect(lying(-1, 0, TAKEDOWN.disable.tiltFor - 0.15)).toBe(false);
+    expect(lying(-1, 0, TAKEDOWN.disable.tiltFor + 0.1)).toBe(true);
+    expect(lying(0, 3, TAKEDOWN.disable.tiltFor + 0.1)).toBe(true); // on its side, still sliding
     // Stuck leaning (against a wall) and not moving: a little longer; leaning but driving on, never.
-    expect(lying(0.4, 0.2, 1.0)).toBe(false);
-    expect(lying(0.4, 0.2, 1.4)).toBe(true);
+    expect(lying(0.4, 0.2, TAKEDOWN.disable.leanFor - 0.15)).toBe(false);
+    expect(lying(0.4, 0.2, TAKEDOWN.disable.leanFor + 0.1)).toBe(true);
+    expect(TAKEDOWN.disable.leanFor).toBeGreaterThan(TAKEDOWN.disable.tiltFor);
     expect(lying(0.4, 5, 10)).toBe(false);
     expect(lying(0.9, 0, 10)).toBe(false);
     // Upright again: back to nothing.

@@ -29,14 +29,15 @@ import { inputFromKeys, KEY_BINDINGS, NO_KEYS, type DriveInput } from '../car/co
 import { headingOfDirection, yawForHeading } from '../car/spawn';
 import { sirenGlow } from '../car/sirens';
 import { restLift, wheelHardPoint, type CarSpec } from '../car/spec';
-import { cabinCollider, chassisCollider, newDriveState, poseLost, resetOnGround, RESET, setupWheels, stepVehicle, type DriveState, type ResetPose, type VehicleController } from '../car/vehicle';
+import { cabinCollider, chassisCollider, newDriveState, poseLost, resetOnGround, RESET, setupWheels, stepVehicle, type DriveState, type FindReset, type VehicleController } from '../car/vehicle';
 import { crashRollStep, newCrashRoll } from '../kamote/takedowns';
 import { KAMOTE } from '../kamote/violations';
-import { CAR_BODY } from '../car/parked';
+import { isCarBody, PARKED_BODY } from '../car/parked';
 import { setCarIndoor } from './carShine';
 import { blinkAfterReset, blobShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
 import { mergeKeys, type DriveSession } from './driveSession';
-import { rollPush } from './takedownBodies';
+import { knockOver, rollPush } from './takedownBodies';
+import { separate, spotFree } from './clearSpot';
 
 /** Seconds upside down (or fallen off the world) before the car puts itself back on its wheels. */
 const STUCK_RESET = 2;
@@ -72,7 +73,7 @@ export function Car({
   /** The physics is stopped (loading, pause menu, big map): the camera holds still too. */
   paused?: boolean;
   /** Where a reset puts the car (an open road nearby), given where it is (three.js space) and its map heading; null resets it in place. */
-  findReset?: (x: number, y: number, z: number, heading: number) => ResetPose | null;
+  findReset?: FindReset;
   /** Where to keep the car's rigid body, for others that need it (the breakaway props). */
   bodyRef?: RefObject<RapierRigidBody | null>;
   /** Settings' Reduce flashing: a steady light bar and no blink after a reset. */
@@ -186,7 +187,7 @@ export function Car({
     // Lost (not a number, or far off the map): straight back to where it last was fine, standing still.
     if (poseLost(at, r)) {
       const g = s.good;
-      resetOnGround(w, rapier, b, spec, spawn.position[1] - restLift(spec), findReset?.(g.x, g.y, g.z, g.heading) ?? { x: g.x, y: g.y, z: g.z, yaw: yawForHeading(g.heading) });
+      resetOnGround(w, rapier, b, spec, spawn.position[1] - restLift(spec), findReset?.(g.x, g.y, g.z, g.heading, spotFree(w, rapier, b)) ?? { x: g.x, y: g.y, z: g.z, yaw: yawForHeading(g.heading) });
       Object.assign(s, { lastReset: s.time, reset: false, stuck: 0, drive: { ...newDriveState(), gearbox: { ...s.drive.gearbox, gear: 1, shifting: 0 }, impacts: s.drive.impacts } });
       return;
     }
@@ -205,18 +206,28 @@ export function Car({
       if (s.time - s.lastReset >= RESET.cooldown) {
         const t = b.translation();
         const heading = headingOfDirection(2 * (r.x * r.z + r.w * r.y), 1 - 2 * (r.x * r.x + r.y * r.y));
-        resetOnGround(w, rapier, b, spec, spawn.position[1] - restLift(spec), findReset?.(t.x, t.y, t.z, heading) ?? undefined);
+        resetOnGround(w, rapier, b, spec, spawn.position[1] - restLift(spec), findReset?.(t.x, t.y, t.z, heading, spotFree(w, rapier, b)) ?? undefined);
         Object.assign(s, { lastReset: s.time, drive: { ...newDriveState(), gearbox: { ...s.drive.gearbox, gear: 1, shifting: 0 }, impacts: s.drive.impacts } });
       }
       Object.assign(s, { reset: false, stuck: 0 });
     }
+    // Sunk into another car (squeezed between cops, say): pushed back out.
+    separate(w, b);
     const keys = session ? mergeKeys(s.keys, session.touch, s.held) : s.keys;
     stepVehicle(s.vc, b, spec, s.drive, session?.hold ? HOLD : inputFromKeys(keys), dt);
     // In a Kamote Mode chase, a hard crash can roll the car (kamote/takedowns.ts).
     const roll = crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing);
     if (session?.bigHits) rollPush(b, roll);
-    // Kamote Mode's reckless driving: a crash the player drove into a traffic or parked car.
-    if (session && s.drive.impacts > s.carImpacts && droveIntoCar(w, b, s.before)) session.car.carHits++;
+    // A crash the player drove into a traffic or parked car: Kamote Mode's reckless driving,
+    // and a parked car hit hard into its side rolls (traffic rolls in trafficBodies.ts `knock`).
+    if (s.drive.impacts > s.carImpacts) {
+      const hit = droveIntoCar(w, b, s.before);
+      if (hit && session) countCarHit(session);
+      if (hit?.userData === PARKED_BODY) {
+        const v = hit.linvel();
+        knockOver(hit, s.before[0] - v.x, s.before[1] - v.z);
+      }
+    }
     s.carImpacts = s.drive.impacts;
     const v = b.linvel();
     [s.before[0], s.before[1]] = [v.x, v.z];
@@ -377,26 +388,32 @@ function writeCar(session: DriveSession, pos: Vector3, fwd: Vector3, speed: numb
 }
 
 /**
- * Did the car just crash into a traffic or parked car (a body marked `CAR_BODY`) by driving
- * into it: touching it, having come at it (its velocity going into the last step, `before`,
- * three.js x and z, pointing its way) faster than `KAMOTE.carHitKmh`? Being hit doesn't count.
+ * The traffic or parked car (a body marked car/parked.ts `isCarBody`) the car just crashed
+ * into by driving into it, if any: touching it, having come at it (its velocity going into
+ * the last step, `before`, three.js x and z, pointing its way) faster than
+ * `KAMOTE.carHitKmh`. Being hit doesn't count.
  */
-function droveIntoCar(world: ReturnType<typeof useRapier>['world'], body: RapierRigidBody, before: [number, number]): boolean {
-  if (Math.hypot(before[0], before[1]) * 3.6 < KAMOTE.carHitKmh) return false;
+function droveIntoCar(world: ReturnType<typeof useRapier>['world'], body: RapierRigidBody, before: [number, number]): RapierRigidBody | null {
+  if (Math.hypot(before[0], before[1]) * 3.6 < KAMOTE.carHitKmh) return null;
   const p = body.translation();
-  let hit = false;
+  let hit: RapierRigidBody | null = null;
   for (let i = 0; i < body.numColliders() && !hit; i++) {
     const own = body.collider(i);
     world.contactPairsWith(own, (other) => {
       const parent = other.parent();
-      if (hit || !parent || parent.userData !== CAR_BODY) return;
+      if (hit || !parent || !isCarBody(parent.userData)) return;
       let touching = false;
       world.contactPair(own, other, (m) => {
         if (m.numSolverContacts() > 0) touching = true;
       });
       const o = parent.translation();
-      if (touching && before[0] * (o.x - p.x) + before[1] * (o.z - p.z) > 0) hit = true;
+      if (touching && before[0] * (o.x - p.x) + before[1] * (o.z - p.z) > 0) hit = parent;
     });
   }
   return hit;
+}
+
+/** A crash of the player's into a traffic or parked car (kamote/violations.ts reckless driving). */
+function countCarHit(session: DriveSession) {
+  session.car.carHits++;
 }

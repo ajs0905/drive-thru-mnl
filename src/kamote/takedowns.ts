@@ -6,13 +6,14 @@
  * - **Hard crashes**: a crash changing a car's speed by more than `crash.from` m/s adds a roll
  *   push (`crash.roll` rad/s for each m/s over, at most `crash.most`), by how much of it was
  *   sideways: a big side hit can flip a car, the player's or a cop's. A cop rolls more easily
- *   hit by the player's car (`byPlayer`) and much less crashing into anything else
- *   (`otherRoll`); a heavier cop rolls less (divided by its weight). Normal driving is untouched.
+ *   hit by the player's car (`byPlayer`) and less crashing into anything else
+ *   (`otherRoll`); a heavier cop rolls less (`copRoll`: divided by the square root of its
+ *   weight, so a cop braced for a move still goes over from a good hit). Normal driving is untouched.
  * - **Cop HP** (`COP_HP`, by car): crashes cost a cop HP, `damage.per` for each m/s of speed
  *   change over `damage.from`, by what it hit: the player's car (most, and more again into
  *   its side), another cop, traffic and the like, or a wall. A cop making a move (heavy,
  *   braced for it) takes less. At no HP, or lying tilted past 75 degrees (on its side or
- *   its roof) for `disable.tiltFor` s, or stuck leaning past 55 degrees (against a wall, on
+ *   its roof) for `disable.tiltFor` s, or stuck leaning past 50 degrees (against a wall, on
  *   another car) and not moving for `disable.leanFor` s, it's **disabled**: out of the
  *   chase, smoking. It smokes before
  *   that too, lightly under `smoke.light` of its HP, heavily under `smoke.heavy`.
@@ -26,18 +27,18 @@ import type { CopId } from '../car/cops';
 export const TAKEDOWN = {
   crash: { from: 12, roll: 0.25, most: 3 },
   /** A cop hit by the player's car rolls more easily (`byPlayer`); one crashing into anything else, only `otherRoll` of the usual. */
-  byPlayer: { from: 5, roll: 0.45, most: 5 },
-  otherRoll: 0.35,
+  byPlayer: { from: 4, roll: 0.55, most: 6 },
+  otherRoll: 0.5,
   /**
    * Tilted past 75 degrees (the car's up vector's height under `tiltUp`, cos 75) for
    * `tiltFor` s, just long enough for a car rolling over onto its wheels again to make it;
-   * or leaning past 55 degrees (`leanUp`) and under `leanStill` m/s for `leanFor` s.
+   * or leaning past 50 degrees (`leanUp`, cos 50) and under `leanStill` m/s for `leanFor` s.
    */
-  disable: { tiltUp: 0.26, tiltFor: 0.6, leanUp: 0.57, leanStill: 1, leanFor: 1.2 },
+  disable: { tiltUp: 0.26, tiltFor: 0.4, leanUp: 0.64, leanStill: 1, leanFor: 0.8 },
 };
 
 /** Each cop car's HP. */
-export const COP_HP: Record<CopId, number> = { 'patrol-sedan': 220, tuner: 240, interceptor: 300, 'light-suv': 380, suv: 520 };
+export const COP_HP: Record<CopId, number> = { 'patrol-sedan': 165, tuner: 180, interceptor: 225, 'light-suv': 285, suv: 390 };
 
 /** What a cop hit, for its damage. */
 export type HitBy = 'player' | 'cop' | 'traffic' | 'wall';
@@ -70,6 +71,11 @@ export type RollCurve = { from: number; roll: number; most: number };
 /** The roll push (rad/s, unsigned) a crash of speed change `dv` (m/s) adds (`crash` by default). */
 export function crashRoll(dv: number, curve: RollCurve = TAKEDOWN.crash): number {
   return dv <= curve.from ? 0 : Math.min(curve.most, (dv - curve.from) * curve.roll);
+}
+
+/** The roll push (rad/s) a cop at `weight` (a share of its mass, takedowns `WEIGHT`) gets from a crash's `roll`: less when heavier, by the square root. */
+export function copRoll(roll: number, weight: number): number {
+  return roll / Math.sqrt(Math.max(1, weight));
 }
 
 /** Is a car tilted over (from its up vector's height)? */

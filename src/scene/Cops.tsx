@@ -6,7 +6,7 @@
  */
 import { Suspense, useSyncExternalStore, type RefObject } from 'react';
 import type { RapierCollider, RapierRigidBody } from '@react-three/rapier';
-import type { ResetPose } from '../car/vehicle';
+import type { FindReset } from '../car/vehicle';
 import type { GameSession } from '../game/session';
 import { CopCar } from './CopCar';
 import type { DriveSession } from './driveSession';
@@ -24,7 +24,7 @@ export function Cops({
   game: GameSession;
   session: DriveSession;
   groundY: number;
-  findReset?: (x: number, y: number, z: number, heading: number) => ResetPose | null;
+  findReset?: FindReset;
   blockers: RefObject<RapierCollider | null>[];
   /** The player's car's body (a PIT or a ram pushes it). */
   player?: RefObject<RapierRigidBody | null>;

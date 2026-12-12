@@ -32,7 +32,7 @@ import { CuboidCollider, Physics, RigidBody, TrimeshCollider, type RapierCollide
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Vector3 } from 'three';
 import { curbFinder } from '../car/curbSpot';
-import { resetSpotFinder } from '../car/resetSpot';
+import { resetSpotFinder, type ResetSpot } from '../car/resetSpot';
 import { headingOfDirection, spawnOnRoad, yawForHeading, type Spawn } from '../car/spawn';
 import type { ResetPose } from '../car/vehicle';
 import { copById } from '../car/cops';
@@ -166,10 +166,11 @@ export default function Drive({
   }, [map, finder, avoid]);
   const findReset = useMemo(
     () =>
-      (x: number, y: number, z: number, heading: number): ResetPose | null => {
+      (x: number, y: number, z: number, heading: number, free?: (pose: ResetPose) => boolean): ResetPose | null => {
         finder.find ??= resetSpotFinder(map, avoid, curbFinder(map, avoid));
-        const s = finder.find([x, -z], heading, Math.max(0, y - GROUND_Y));
-        return s && { x: s.p[0], y: ROAD_Y[s.cls] + s.z, z: -s.p[1], yaw: yawForHeading(s.heading) };
+        const pose = (s: ResetSpot): ResetPose => ({ x: s.p[0], y: ROAD_Y[s.cls] + s.z, z: -s.p[1], yaw: yawForHeading(s.heading) });
+        const s = finder.find([x, -z], heading, Math.max(0, y - GROUND_Y), free && ((c) => free(pose(c))));
+        return s && pose(s);
       },
     [map, finder, avoid],
   );

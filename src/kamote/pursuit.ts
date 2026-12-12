@@ -523,8 +523,17 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
       want = 0;
     } else {
       const back = inFront ? -blockAt : -slotOffset('behind', ahead, false, gap)[0];
-      aim = [player.p[0] - fx * back, player.p[1] - fy * back];
-      const toAim = Math.hypot(aim[0] - cop.p[0], aim[1] - cop.p[1]);
+      const spot: Point = [player.p[0] - fx * back, player.p[1] - fy * back];
+      aim = spot;
+      if (!inFront) {
+        // Following: steering for a point down the player's way past its spot (or past itself
+        // if it has overshot), like the other slots. Aimed at the spot itself, a cop close
+        // behind swung from side to side at every little drift, into walls and traffic.
+        const along = (spot[0] - cop.p[0]) * fx + (spot[1] - cop.p[1]) * fy;
+        const past = Math.max(SLOT.steerAhead, ahead * 0.5) + Math.max(0, -along);
+        aim = [spot[0] + fx * past, spot[1] + fy * past];
+      }
+      const toAim = Math.hypot(spot[0] - cop.p[0], spot[1] - cop.p[1]);
       // Following, it matches the player's speed; blocking, the spot comes at it at the player's speed, so it leaves that much less.
       const closing = toAim < P.arrive ? 0 : Math.sqrt(2 * P.closing * Math.max(0, toAim - 1));
       want = inFront ? Math.max(0, closing - ahead) : ahead + closing;

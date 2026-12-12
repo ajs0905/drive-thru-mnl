@@ -10,12 +10,15 @@
  *   the way it was hit, and the car that hit it keeps the momentum it didn't hand over
  *   (instead of bouncing off an unmovable body).
  * - Knocked cars slide sideways on their tires' grip, roll on along their length and stay
- *   upright. Once one has settled facing along a lane, it steers back onto it and rejoins
- *   the flow (TrafficSim.rejoin).
+ *   upright, unless the player's car hit one hard into its side: that one can roll over
+ *   (car/parked.ts `knockRoll`), and on its side or roof it lies there until the player is
+ *   far off. Once one has settled upright facing along a lane, it steers back onto it and
+ *   rejoins the flow (TrafficSim.rejoin).
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
-import { CAR_BODY, PARKED_MODELS } from '../car/parked';
+import { knockRoll, PARKED_MODELS, TRAFFIC_BODY } from '../car/parked';
+import { knockOver } from './takedownBodies';
 import { yawForHeading } from '../car/spawn';
 import { closestOnBox, IMPACT, impactOf, leverPoint, type Vec2 } from '../traffic/impact';
 import type { Agent, Obstacle, TrafficSim } from '../traffic/sim';
@@ -32,9 +35,9 @@ function massOf(a: Agent): number {
  * Knocked cars: sideways grip and rolling drag of the tires (m/s²; the box's own friction
  * is low, and the lower of the two in a contact counts, so these decide it), yaw damping, and when a car may rejoin: at least `after` s
  * after the knock, turning slower than `turn` rad/s and sliding slower than `slide` m/s
- * for `settle` s, rolling no faster than `roll` m/s, with the player at least `clear` m away.
+ * for `settle` s, rolling no faster than `roll` m/s, upright (its up vector's height over `upright`), with the player at least `clear` m away.
  */
-export const KNOCKED = { grip: 7, rolling: 1.2, friction: 0.08, angularDamping: 1.3, after: 1.5, turn: 0.35, slide: 0.8, settle: 0.6, roll: 6, clear: 7 };
+export const KNOCKED = { grip: 7, rolling: 1.2, friction: 0.08, angularDamping: 1.3, after: 1.5, turn: 0.35, slide: 0.8, settle: 0.6, roll: 6, clear: 7, upright: 0.9 };
 /** Kept between steps (no garbage each step): the player as an obstacle, and the cars still around. */
 const PLAYER: Obstacle = { p: [0, 0], speed: 0, heading: 0, half: 2.25 };
 const PLAYER_LIST: Obstacle[] = [PLAYER];
@@ -128,7 +131,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
       let hit = false;
       for (let i = 0; i < player.numColliders() && !hit; i++) hit = touching(world, player.collider(i), target);
       if (hit) {
-        knock(sim, bodies, rapier, a, body, player.translation(), [bodies.vx, bodies.vz], player.mass(), player, pv.y);
+        knock(sim, bodies, rapier, a, body, player.translation(), [bodies.vx, bodies.vz], player.mass(), player, pv.y, true);
         continue;
       }
       // A cop car: knocked like by the player (it isn't a wall to them; they'd climb it or wreck on it).
@@ -194,7 +197,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
     }
     if (!body) {
       body = world.createRigidBody(rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(a.x, roadY(sim, a), -a.y).setRotation(carRotation(a.heading, a.pitch, q)).setLinearDamping(0.1).setAngularDamping(KNOCKED.angularDamping));
-      body.userData = CAR_BODY;
+      body.userData = TRAFFIC_BODY;
       const hy = 0.75;
       world.createCollider(rapier.ColliderDesc.cuboid(a.width / 2, hy, a.len / 2).setTranslation(0, hy + 0.01, 0).setMass(massOf(a)).setFriction(KNOCKED.friction).setFrictionCombineRule(rapier.CoefficientCombineRule.Min).setRestitution(0.1), body);
       bodies.map.set(a.id, body);
@@ -238,7 +241,7 @@ function touching(world: RAPIER.World, a: RAPIER.Collider, b: RAPIER.Collider): 
  * was hit); the car that hit it gets the opposite impulse on its velocity from before the
  * bump, instead of the bounce off an unmovable body it just had.
  */
-function knock(sim: TrafficSim, bodies: TrafficBodies, rapier: typeof RAPIER, a: Agent, body: RAPIER.RigidBody, hitter: { x: number; z: number }, hitterVel: Vec2, hitterMass: number, hitterBody: RAPIER.RigidBody, hitterVy: number) {
+function knock(sim: TrafficSim, bodies: TrafficBodies, rapier: typeof RAPIER, a: Agent, body: RAPIER.RigidBody, hitter: { x: number; z: number }, hitterVel: Vec2, hitterMass: number, hitterBody: RAPIER.RigidBody, hitterVy: number, byPlayer = false) {
   const t = body.translation();
   const h = a.heading;
   const forward: Vec2 = [Math.cos(h), -Math.sin(h)];
@@ -250,15 +253,18 @@ function knock(sim: TrafficSim, bodies: TrafficBodies, rapier: typeof RAPIER, a:
   const hit = impactOf({ center, forward, half, point, hitterVel, targetVel, hitterMass, targetMass: massOf(a) });
   sim.knock(a.id);
   body.setBodyType(rapier.RigidBodyType.Dynamic, true);
-  // Upright: it can spin and slide, not roll over.
-  body.setEnabledRotations(false, true, false, true);
+  // Upright (it can spin and slide), unless the player's car hit it hard into its side: then it can roll over too.
+  const [dx, dz] = [hitterVel[0] - targetVel[0], hitterVel[1] - targetVel[1]];
+  const rolls = byPlayer && knockRoll(dx, dz, forward[0], forward[1]) !== 0;
+  body.setEnabledRotations(rolls, true, rolls, true);
   body.setLinvel({ x: targetVel[0], y: 0, z: targetVel[1] }, true);
   body.setAngvel({ x: 0, y: 0, z: 0 }, true);
   // At a point partway in from the contact (a weighted nudge, not a spinning top), and the spin capped.
   const at = leverPoint(center, point);
   body.applyImpulseAtPoint({ x: hit.impulse[0], y: 0, z: hit.impulse[1] }, { x: at[0], y: t.y + 0.6, z: at[1] }, true);
   const w = body.angvel();
-  if (Math.abs(w.y) > IMPACT.maxSpin) body.setAngvel({ x: 0, y: Math.sign(w.y) * IMPACT.maxSpin, z: 0 }, true);
+  if (Math.abs(w.y) > IMPACT.maxSpin) body.setAngvel({ x: w.x, y: Math.sign(w.y) * IMPACT.maxSpin, z: w.z }, true);
+  if (rolls) knockOver(body, dx, dz);
   bodies.loose.set(a.id, { at: bodies.time, still: 0, vx: targetVel[0], vz: targetVel[1] });
   // The hitter keeps what it didn't hand over (only if it was moving into the car at all).
   if (hit.closing > 0.2) hitterBody.setLinvel({ x: hitterVel[0] - hit.impulse[0] / hitterMass, y: hitterVy, z: hitterVel[1] - hit.impulse[1] / hitterMass }, true);
@@ -283,7 +289,9 @@ function looseStep(sim: TrafficSim, bodies: TrafficBodies, rapier: typeof RAPIER
   const [nx, nz] = [along * keepAlong * fx + sx * keepSide, along * keepAlong * fz + sz * keepSide];
   body.setLinvel({ x: nx, y: v.y, z: nz }, true);
   [loose.vx, loose.vz] = [nx, nz];
-  const settled = Math.abs(body.angvel().y) < KNOCKED.turn && slide < KNOCKED.slide && Math.abs(along) < KNOCKED.roll;
+  // On its side or roof it lies there (gone once the player is far off, traffic/sim.ts `knockedGone`).
+  const upright = 1 - 2 * (r.x * r.x + r.z * r.z) > KNOCKED.upright;
+  const settled = upright && Math.abs(body.angvel().y) < KNOCKED.turn && slide < KNOCKED.slide && Math.abs(along) < KNOCKED.roll;
   loose.still = settled ? loose.still + dt : 0;
   if (bodies.time - loose.at < KNOCKED.after || loose.still < KNOCKED.settle || Math.hypot(a.x - player[0], a.y - player[1]) < KNOCKED.clear) return;
   loose.still = 0;

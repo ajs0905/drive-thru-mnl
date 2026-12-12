@@ -15,7 +15,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { COP_IDS, COP_LOD, COPS, lineupSpots } from '../car/cops';
 import { sirenGlow, SIRENS } from '../car/sirens';
 import { headingOfDirection } from '../car/spawn';
-import type { ResetPose } from '../car/vehicle';
+import type { FindReset } from '../car/vehicle';
 import { blobShadow, placeShadow, prepareCarModel, updateHalos, updateSirens, type CarModel } from './carModel';
 
 const URLS = COP_IDS.flatMap((id) => [COPS[id].model, COPS[id].farModel!]).map((path) => `${import.meta.env.BASE_URL}${path}`);
@@ -39,7 +39,7 @@ export function CopLineup({
   spawn: { position: [number, number, number]; yaw: number };
   groundY: number;
   /** Drive's open-road search, used here for the road's height under each car. */
-  findReset?: (x: number, y: number, z: number, heading: number) => ResetPose | null;
+  findReset?: FindReset;
   reduceFlashing?: boolean;
 }) {
   const gltfs = useLoader(GLTFLoader, URLS);

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import bgcRaw from '../../public/data/bgc.json?raw';
 import type { MapData, Point } from '../map/types';
 import { anchorPose, buildRoadGraph } from '../routing/graph';
-import { acrossRoads, carCover, FILL, ROADBLOCK_SHAPES, roadblockLayout, roadblockSite, ROADBLOCKS, type RoadblockSite } from './roadblocks';
+import { acrossRoads, blockFrame, carCover, drivePassing, FILL, openGaps, PASSING, passRoadblock, ROADBLOCK_SHAPES, roadblockAhead, roadblockLayout, roadblockSite, ROADBLOCKS, sampleAcross, type RoadblockSite } from './roadblocks';
 
 const map = JSON.parse(bgcRaw) as MapData;
 const graph = buildRoadGraph(map);
@@ -146,5 +146,79 @@ describe('chase roadblocks', () => {
     const kinds = (level: number, chaser: 'tuner' | 'interceptor') => new Set(Array.from({ length: 40 }, (_, i) => roadblockLayout(site, seeded(i + 1), level, chaser).cars.map((c) => c.kind)).flat());
     expect([...kinds(3, 'tuner')].sort()).toEqual(['light-suv', 'tuner']);
     expect([...kinds(4, 'interceptor')].sort()).toEqual(['interceptor', 'light-suv', 'suv']);
+  });
+});
+
+describe('cops getting past a roadblock', () => {
+  // A roadblock across a 12 m road at the origin, facing west (toward where the player comes from, driving east): its line runs north to south.
+  // On its frame, `along` is toward the west and `across` (left, facing west) toward the south.
+  const block = { p: [0, 0] as [number, number], heading: Math.PI, w: 12 };
+  const WIDTH = 2;
+  const xs = sampleAcross(block.w);
+  /** Samples taken where `[from, to]` (m left of the middle) are blocked. */
+  const taken = (...runs: [number, number][]) => xs.map((x) => runs.some(([a, b]) => x >= a && x <= b));
+
+  it('is the one a cop coming at it, after something past it, has to get through', () => {
+    const cop = { p: [-30, 1] as [number, number], heading: 0, speed: 15 };
+    expect(roadblockAhead([block], cop, [40, 0])).toBe(block);
+    // What it's after this side of the line, it needn't pass.
+    expect(roadblockAhead([block], cop, [-10, 0])).toBeNull();
+    // Too far, past it already, off its road, or heading away.
+    expect(roadblockAhead([block], { ...cop, p: [-(PASSING.look + 5), 0] }, [40, 0])).toBeNull();
+    expect(roadblockAhead([block], { ...cop, p: [5, 0] }, [40, 0])).toBeNull();
+    expect(roadblockAhead([block], { ...cop, p: [-20, 30] }, [40, 0])).toBeNull();
+    expect(roadblockAhead([block], { ...cop, heading: Math.PI }, [40, 0])).toBeNull();
+    expect(blockFrame(block, [-10, -2]).along).toBeCloseTo(10, 9);
+    expect(blockFrame(block, [-10, -2]).across).toBeCloseTo(2, 9);
+  });
+
+  it('finds the open runs across a car could fit through, and none across a closed road', () => {
+    expect(openGaps(xs, taken([-99, 99]), WIDTH + PASSING.room)).toEqual([]);
+    // Cars and barricades from one edge to 1 m past the middle: open from there to the other edge.
+    const gaps = openGaps(xs, taken([-99, 1]), WIDTH + PASSING.room);
+    expect(gaps.length).toBe(1);
+    expect(gaps[0].from).toBeGreaterThan(1);
+    expect(gaps[0].to).toBeGreaterThan(block.w / 2);
+    // A 1.5 m slot between two pieces is no gap for a car.
+    expect(openGaps(xs, taken([-99, -0.75], [0.75, 99]), WIDTH + PASSING.room)).toEqual([]);
+  });
+
+  it('goes through the gap nearest its way, lined up, slower the tighter it is', () => {
+    // 3 m south of the middle: across +3 on the block's frame.
+    const cop = { p: [-30, -3] as [number, number], heading: 0, speed: 20 };
+    const wide = passRoadblock(block, cop, [{ from: -6, to: -1 }, { from: 3, to: 6 }], WIDTH);
+    expect('aim' in wide).toBe(true);
+    if (!('aim' in wide)) return;
+    expect(blockFrame(block, wide.aim).across).toBeCloseTo(4.5, 6);
+    // Lined up before the line while still well off.
+    expect(blockFrame(block, wide.aim).along).toBeGreaterThan(0);
+    const tight = passRoadblock(block, cop, [{ from: 3, to: 3 + WIDTH + PASSING.room }], WIDTH);
+    expect('aim' in tight && tight.speed).toBeCloseTo(PASSING.tight, 6);
+    expect('aim' in wide && wide.speed).toBeLessThanOrEqual(PASSING.speed);
+  });
+
+  it("stops short of a roadblock it can't get through instead of ploughing in", () => {
+    const cop = { p: [-25, 0] as [number, number], heading: 0, speed: 20 };
+    const closed = passRoadblock(block, cop, [], WIDTH);
+    expect(closed).toEqual({ stop: 25 - PASSING.short });
+    const out = { throttle: 1, brake: 0, steer: 0.2, handbrake: false };
+    drivePassing(closed, cop, out);
+    expect(out.throttle).toBe(0);
+    expect(out.brake).toBeGreaterThan(0);
+    // Right at the stopping point: brakes to a stop.
+    const there = { ...cop, p: [-PASSING.short, 0] as [number, number], speed: 3 };
+    const at = { throttle: 1, brake: 0, steer: 0, handbrake: false };
+    drivePassing(passRoadblock(block, there, [], WIDTH), there, at);
+    expect(at).toMatchObject({ throttle: 0, brake: 1 });
+  });
+
+  it('steers for the gap and keeps to its pace through it', () => {
+    const cop = { p: [-20, 0] as [number, number], heading: 0, speed: 25 };
+    // The gap south of the middle: the cop's right (positive steer is left).
+    const out = { throttle: 1, brake: 0, steer: 0, handbrake: false };
+    drivePassing(passRoadblock(block, cop, [{ from: 3, to: 6 }], WIDTH), cop, out);
+    expect(out.steer).toBeLessThan(0);
+    expect(out.throttle).toBe(0);
+    expect(out.brake).toBeGreaterThan(0);
   });
 });

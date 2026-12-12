@@ -234,6 +234,9 @@ export interface ResetPose {
   yaw: number;
 }
 
+/** The drive's reset spot search (scene/Drive.tsx, car/resetSpot.ts) near a point (three.js) for a heading (map); `free` turns down spots something that moves is on (scene/clearSpot.ts). */
+export type FindReset = (x: number, y: number, z: number, heading: number, free?: (pose: ResetPose) => boolean) => ResetPose | null;
+
 /**
  * Puts the car back on its wheels where it is (or at `to`): upright, facing the way it was heading,
  * standing still, at its resting height on the static ground below it (the ground plane,
