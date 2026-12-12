@@ -21,9 +21,12 @@ export interface Budget {
 /**
  * Set 2026-11-17 at main 406.8 kB, Drive 862.0 kB, CSS 7.0 kB as this check measures them (Node's gzip; Vite's
  * build report counts a little more: 410.5 and 874.8 kB). Any other chunk gets `OTHER_KB`.
+ *
+ * Main raised 2026-12-12 from 430 to 470 kB at 443.1 kB: Kamote Mode's cop logic, chase, violations and parking
+ * deck layouts run in the game session, which is in the main chunk. Moving them into the drive's chunk is v0.3 work.
  */
 export const BUDGETS: Budget[] = [
-  { name: 'index', ext: 'js', kb: 430, why: 'three.js, React, React Three Fiber, drei, the menus, map building and the game session' },
+  { name: 'index', ext: 'js', kb: 470, why: 'three.js, React, React Three Fiber, drei, the menus, map building and the game session, Kamote Mode included' },
   { name: 'Drive', ext: 'js', kb: 900, why: 'the drive: about 836 kB of it is Rapier (its compat build packs the WebAssembly into the JavaScript), plus the car, traffic and props' },
   { name: 'index', ext: 'css', kb: 9, why: 'all the UI styles' },
 ];
