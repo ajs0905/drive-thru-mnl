@@ -112,8 +112,8 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Main chunk | 412 KB gzipped | three.js, React, the menus and the city builder; budget 430 kB, checked in CI |
-| Drive chunk | 875 KB gzipped | Rapier physics, loaded only when you start driving |
+| Main chunk | 443 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
+| Drive chunk | 873 KB gzipped | Rapier physics, loaded only when you start driving |
 | Map file (`bgc.json`) | 3.35 MB, 806 KB gzipped | Rebuilt byte for byte in CI |
 | First visit | About 2.4 MB compressed | Scripts, map, models and the menu picture; return visits re-download only what changed |
 | Pipeline | 18 steps, under 15 s | Node + TypeScript, run by the developer, never by players |
