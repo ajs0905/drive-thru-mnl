@@ -4,7 +4,11 @@ What changed in each release of Drive Thru MNL: No Traffic Edition?, newest firs
 
 ## [Unreleased]
 
-Police Pursuit: Kamote Mode, the second mode. To be released as 0.2.0.
+Nothing yet. Next up: v0.3.0, City Overhaul.
+
+## [0.2.0] - 2026-12-12
+
+Police Pursuit: Kamote Mode, the second mode.
 
 ### Kamote Mode
 
@@ -72,5 +76,6 @@ The first public release, live at https://drive-thru-mnl.vercel.app/.
 - 33 decision records in [docs/decisions](docs/decisions/).
 - Bug report and feature request forms for [GitHub Issues](https://github.com/ajs0905/drive-thru-mnl/issues/new/choose).
 
-[Unreleased]: https://github.com/ajs0905/drive-thru-mnl/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ajs0905/drive-thru-mnl/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ajs0905/drive-thru-mnl/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ajs0905/drive-thru-mnl/releases/tag/v0.1.0

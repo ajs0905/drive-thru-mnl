@@ -146,7 +146,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 799 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1,103 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 
