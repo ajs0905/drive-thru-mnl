@@ -46,9 +46,49 @@ export function cabinCollider(rapier: Rapier, spec: CarSpec): RAPIER.ColliderDes
  * roof drove the car up onto it.
  */
 export const WHEEL_GROUND_MASS = 300;
-function wheelGround(c: RAPIER.Collider): boolean {
+export function wheelGround(c: RAPIER.Collider): boolean {
   const b = c.parent();
   return !b || b.isFixed() || b.mass() < WHEEL_GROUND_MASS;
+}
+
+/**
+ * The wheels' filter for `updateVehicle`. Rapier calls it while it holds the world's bodies
+ * (the update moves the chassis), so it mustn't ask a body anything: a body call in there
+ * throws inside Rapier, which carries on as if there were no filter but leaves the bodies
+ * borrowed, and freeing the world afterwards fails (leaving a drive went to a black
+ * screen). So each collider a wheel meets is looked at once, after the update
+ * (`wheelFilterAfter`), and remembered; until then it counts as ground.
+ */
+interface WheelFilter {
+  filter: (c: RAPIER.Collider) => boolean;
+  known: Map<number, boolean>;
+  met: RAPIER.Collider[];
+}
+const wheelFilters = new WeakMap<VehicleController, WheelFilter>();
+export function wheelFilterOf(vc: VehicleController): WheelFilter {
+  let f = wheelFilters.get(vc);
+  if (!f) {
+    const known = new Map<number, boolean>();
+    const met: RAPIER.Collider[] = [];
+    f = {
+      known,
+      met,
+      filter: (c) => {
+        const k = known.get(c.handle);
+        if (k !== undefined) return k;
+        met.push(c);
+        return true;
+      },
+    };
+    wheelFilters.set(vc, f);
+  }
+  return f;
+}
+/** After `updateVehicle`: what the wheels met for the first time, judged now that the bodies are free. */
+function wheelFilterAfter(f: WheelFilter) {
+  if (f.known.size > 4096) f.known.clear();
+  for (const c of f.met) if (!f.known.has(c.handle)) f.known.set(c.handle, wheelGround(c));
+  f.met.length = 0;
 }
 
 /** Adds the four wheels with the spec's suspension and grip; forward is +z, up is +y. */
@@ -188,7 +228,9 @@ export function stepVehicle(vc: VehicleController, body: RAPIER.RigidBody, spec:
   const turn = driftTurn(input.steer, s.drifting, t) + antiSpin(s.slip, body.angvel().y, t);
   if (turn) body.applyTorqueImpulse({ x: 0, y: turn * chassisInertia(spec)[1] * dt, z: 0 }, true);
   if (help && onGround(vc)) settle(body, rot, input, dt);
-  vc.updateVehicle(dt, undefined, undefined, wheelGround);
+  const ground = wheelFilterOf(vc);
+  vc.updateVehicle(dt, undefined, undefined, ground.filter);
+  wheelFilterAfter(ground);
 }
 
 /** Is any wheel on something? */

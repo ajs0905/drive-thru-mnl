@@ -6,9 +6,12 @@
  *   (car/resetSpot.ts `free`), so a reset never puts a car inside another.
  * - `separate`: a car sunk into another more than the solver lets through (two cops
  *   squeezing the player, a cop respawned onto a car) is pushed back out along the contact,
- *   each taking half when both can move, and its speed into the other taken off.
+ *   each taking half when both can move, and its speed into the other taken off. Only
+ *   other cars (`notACar` as its skip): a car at speed sinks that far into a prop in one
+ *   step, and the push then stopped it dead, as if the prop were a wall.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
+import { isCarBody } from '../car/parked';
 import type { ResetPose } from '../car/vehicle';
 
 export const CLEAR = {
@@ -39,6 +42,16 @@ export function spotFree(world: RAPIER.World, rapier: typeof RAPIER, self?: RAPI
     return !taken;
   };
 }
+
+/** A cop car's body, by its chassis collider (the drive session's `copColliders`). */
+export const copBody = (copColliders: ReadonlySet<number>) => (o: RAPIER.RigidBody) => o.numColliders() > 0 && copColliders.has(o.collider(0).handle);
+
+/**
+ * `separate`'s skip for a car: everything that isn't another car (traffic, parked cars, the
+ * cops by `isCop`). Props, debris and roadblock pieces are left to the solver, which knocks
+ * them aside.
+ */
+export const notACar = (isCop: (o: RAPIER.RigidBody) => boolean) => (o: RAPIER.RigidBody) => !isCarBody(o.userData) && !isCop(o);
 
 /**
  * Pushes `body` and whatever moving body it's sunk into (more than `CLEAR.deep`) apart,

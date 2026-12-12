@@ -37,7 +37,10 @@ import { setCarIndoor } from './carShine';
 import { blinkAfterReset, blobShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
 import { mergeKeys, type DriveSession } from './driveSession';
 import { knockOver, rollPush } from './takedownBodies';
-import { separate, spotFree } from './clearSpot';
+import { copBody, notACar, separate, spotFree } from './clearSpot';
+
+/** No cops (a drive without a session). */
+const NO_COPS: ReadonlySet<number> = new Set();
 
 /** Seconds upside down (or fallen off the world) before the car puts itself back on its wheels. */
 const STUCK_RESET = 2;
@@ -211,8 +214,8 @@ export function Car({
       }
       Object.assign(s, { reset: false, stuck: 0 });
     }
-    // Sunk into another car (squeezed between cops, say): pushed back out.
-    separate(w, b);
+    // Sunk into another car (squeezed between cops, say): pushed back out. Only cars: props are knocked aside by the solver.
+    separate(w, b, notACar(copBody(session?.copColliders ?? NO_COPS)));
     const keys = session ? mergeKeys(s.keys, session.touch, s.held) : s.keys;
     stepVehicle(s.vc, b, spec, s.drive, session?.hold ? HOLD : inputFromKeys(keys), dt);
     // In a Kamote Mode chase, a hard crash can roll the car (kamote/takedowns.ts).

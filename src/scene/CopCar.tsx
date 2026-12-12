@@ -82,7 +82,7 @@ import { underDeck } from '../geometry/parkingDecks';
 import type { CopReport, DriveSession } from './driveSession';
 import { CopSmoke } from './copSmoke';
 import { rollPush, shove, spin, touchingBody } from './takedownBodies';
-import { separate, spotFree } from './clearSpot';
+import { copBody, notACar, separate, spotFree } from './clearSpot';
 
 /**
  * Seconds between looks for the player, and the heights (m) the rays go from (over the
@@ -379,9 +379,10 @@ export function CopCar({
       } else s.gapsOf = -1;
       input = session.hold ? PARKED : s.input;
     }
-    // Sunk into another car: pushed back out (the player's car does its own; each pair of cops once).
+    // Sunk into another car: pushed back out (the player's car does its own; each pair of cops once). Only cars: props are knocked aside by the solver.
     const mine = playerBody?.current;
-    separate(w, b, (o) => o.handle === mine?.handle || (o.handle < b.handle && o.numColliders() > 0 && session.copColliders.has(o.collider(0).handle)));
+    const isCop = copBody(session.copColliders);
+    separate(w, b, (o) => o.handle === mine?.handle || (o.handle < b.handle && isCop(o)) || notACar(isCop)(o));
     stepVehicle(s.vc, b, specFor(s.specs, spec, s.boost, s.weight), s.drive, input, dt, false);
     // Crashes: HP lost by what it hit; a hard one can roll it (a heavy car less).
     if (s.drive.impacts !== s.crashId) [s.crashId, s.byPlayer] = [s.drive.impacts, false];

@@ -414,6 +414,45 @@ describe('crash detection', () => {
   });
 });
 
+describe('the wheels', () => {
+  // A heavy body (a car's weight) under the front-left wheel and a light one (a prop) under
+  // the front-right, both low enough to clear the chassis.
+  function overBodies() {
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    const ground = world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 0.5, 5000).setTranslation(0, -0.3, 0));
+    const block = (x: number, mass: number) => {
+      const b = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, 0.2, SEDAN.wheels[0].z));
+      world.createCollider(RAPIER.ColliderDesc.cuboid(0.3, 0.1, 0.3).setTranslation(0, 0.11, 0).setMass(mass), b);
+      return b;
+    };
+    const heavy = block(SEDAN.wheels[0].x, 900);
+    const light = block(SEDAN.wheels[1].x, 40);
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.6, 0).setCanSleep(false));
+    world.createCollider(chassisCollider(RAPIER, SEDAN), body);
+    const vc = world.createVehicleController(body);
+    setupWheels(vc, SEDAN);
+    const state = newDriveState();
+    const input: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+    for (let i = 0; i < 60; i++) {
+      stepVehicle(vc, body, SEDAN, state, input, DT);
+      world.step();
+    }
+    return { world, vc, ground, heavy, light };
+  }
+
+  it('stand on a light prop but never on a car-weight body', () => {
+    const { vc, ground, light } = overBodies();
+    expect(vc.wheelGroundObject(0)?.handle).toBe(ground.handle);
+    expect(vc.wheelGroundObject(1)?.parent()?.handle).toBe(light.handle);
+  });
+
+  it('leave the world free to be freed afterwards (leaving a drive frees it)', () => {
+    const { world, vc } = overBodies();
+    world.removeVehicleController(vc);
+    expect(() => world.free()).not.toThrow();
+  });
+});
+
 describe('the Sedan on the real map', () => {
   // The Kalayaan Overpass, westbound: the approach road (way/744999969) splits at a gore
   // into the ramp road (way/23240433) on the left and a frontage road on the right. The
