@@ -1,19 +1,15 @@
 /**
- * A run's cards over the paused game, as sheets (ui.css): the intro at the pickup (the
- * route on the map beside what, where to, how long, what it pays; START or CANCEL), and
- * the result: the courier's paper receipt (gross fee, integrity bonus, VAT, withholding,
+ * A run's result over the paused game, as sheets (ui.css): the courier's paper receipt (gross fee, integrity bonus, VAT, withholding,
  * take-home pay credited to the wallet) beside the numbers and what's next, or the failed
  * delivery. Kamote Mode's chase ends here too, as a paper ticket (`ChaseResult`). Enter
  * is the main button, Esc the other.
  */
 import { useEffect, useSyncExternalStore } from 'react';
-import { receipt } from '../game/cargo';
 import type { GameSession } from '../game/session';
-import type { MapViewData } from '../geometry/mapView';
 import { violationCount } from '../kamote/chase';
 import { VIOLATIONS, type ViolationKind } from '../kamote/violations';
 import { clock, distance, pesos, price } from './format';
-import { RoutePreview } from './RoutePreview';
+import type { Trip } from './trip';
 
 /** The courier the runs are for (a made-up one), on the receipt. */
 const COURIER = 'LalaDrop';
@@ -34,86 +30,15 @@ function useKeys(onEnter: () => void, onEscape: () => void) {
   }, [onEnter, onEscape]);
 }
 
-export function RunIntro({ game, view, touch }: { game: GameSession; view: MapViewData; touch: boolean }) {
-  useSyncExternalStore(game.subscribe, game.getVersion);
-  const run = game.run;
-  const start = () => game.begin();
-  const cancel = () => game.abandon();
-  useKeys(start, cancel);
-  if (!run) return null;
-  const [from, to] = [game.place(run.def.from), game.place(run.def.to)];
-  const best = game.save.best[run.def.id];
-  const top = receipt(run.def.kind, run.meters, run.target, run.target, 100).net;
-  const route = game.plan(run.def.id)?.route ?? null;
-  return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label={run.def.name}>
-      <div className="sign blue sheet">
-        <div className="face">
-          <div className="sheet-body intro-body">
-            <div className="map-box">
-              <RoutePreview view={view} route={route} toPickup={null} pickup={run.pickup} dropoff={run.dropoff} car={null} />
-              <div className="legend" aria-hidden="true">
-                <span>
-                  <i style={{ background: '#ffd23f' }} />
-                  Pickup
-                </span>
-                <span>
-                  <i style={{ background: '#2fe07f' }} />
-                  Drop-off
-                </span>
-              </div>
-              <p className="over">
-                Follow the blue line and park in the green bay at the curb. Crashes hurt the cargo; slamming the brakes or drifting at speed only scuffs it.
-                {run.def.kind === 'vault' ? ' This one is fragile, so it all counts a bit more.' : ''}
-              </p>
-            </div>
-            <div className="intro-side">
-              <span className={`tag ${run.def.kind}`}>{run.def.kind === 'vault' ? 'VAULT RUN' : 'COURIER RUN'}</span>
-              <h2>{run.def.name.toUpperCase()}</h2>
-              <p>
-                {run.def.cargo} from <b>{from?.name}</b> to <b>{to?.name}</b>.
-              </p>
-              <div className="tiles">
-                <div className="tile">
-                  <b>{distance(run.meters)}</b>
-                  <span>best route</span>
-                </div>
-                <div className="tile">
-                  <b>{clock(run.target)}</b>
-                  <span>to beat</span>
-                </div>
-                <div className="tile">
-                  <b>{pesos(top)}</b>
-                  <span>top pay</span>
-                </div>
-                <div className="tile">
-                  <b>{best ? clock(best.time) : 'none yet'}</b>
-                  <span>your best</span>
-                </div>
-              </div>
-              <span className="grow" />
-              <div className="start">
-                <button type="button" className="chip on" onClick={start} autoFocus>
-                  START
-                </button>
-                <button type="button" className="chip" onClick={cancel}>
-                  CANCEL
-                </button>
-              </div>
-              {!touch && <small className="keys-hint">Enter to start, Esc to cancel</small>}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function RunResult({ game, touch }: { game: GameSession; touch: boolean }) {
+export function RunResult({ game, touch, onAgain }: { game: GameSession; touch: boolean; /** The same run again, from its pickup. */ onAgain: (trip: Trip) => void }) {
   useSyncExternalStore(game.subscribe, game.getVersion);
   const run = game.run;
   const close = () => game.closeResult();
-  const retry = () => game.retry();
+  const retry = () => {
+    if (!run) return;
+    onAgain({ to: game.place(run.def.from)?.name ?? '', meters: null, run: run.def.id });
+    game.closeResult();
+  };
   useKeys(close, close);
   if (!run?.result) return null;
   const r = run.result.receipt;
@@ -127,7 +52,7 @@ export function RunResult({ game, touch }: { game: GameSession; touch: boolean }
             </div>
             <p>{run.result.reason === 'destroyed' ? `The ${run.def.cargo.toLowerCase()} didn't survive the trip.` : `Took over ${clock(run.target * 2)}: the client gave up.`}</p>
             <div className="go">
-              <button type="button" className="chip on" onClick={retry} autoFocus>
+              <button type="button" className="chip on" disabled={game.locked !== null} onClick={retry} autoFocus>
                 TRY AGAIN
               </button>
               <button type="button" className="chip" onClick={close}>
@@ -212,7 +137,7 @@ export function RunResult({ game, touch }: { game: GameSession; touch: boolean }
             <button type="button" className="chip on" onClick={close} autoFocus>
               CONTINUE{touch ? '' : ' (ENTER)'}
             </button>
-            <button type="button" className="chip" onClick={retry}>
+            <button type="button" className="chip" disabled={game.locked !== null} onClick={retry}>
               RUN IT AGAIN
             </button>
           </div>

@@ -181,7 +181,7 @@ export const UNITS = {
   stuckNear: 40,
   /** A new level's car has arrived (one of the old kind may leave) within this far of the player (m). */
   arrive: 70,
-  /** The chase's first cop, when the player starts one from the modes menu: this far behind (m). */
+  /** The chase's first cop, when the player starts one from KamoteCam: this far behind (m). */
   firstBack: 40,
   /** Leaving units: gone once this far (m) and unseen, or after `leaveFor` s (twice that whatever). */
   leaveGone: 150,

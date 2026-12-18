@@ -21,6 +21,7 @@
 .page-tabs button,
 .page-row b,
 .load-status,
+.load .load-go,
 .load-turn,
 .popup b,
 .popup button {
@@ -295,10 +296,54 @@
 .load {
   --u: calc(100cqh / 720);
   z-index: 30;
+  /* Solid from its first frame: the old drive may still be under it. */
   background: #0b0e12;
-  animation: fade-in 200ms ease-out;
+}
+.load.ready {
+  cursor: pointer;
+}
+/* Off the drive: it opens up toward the player as it clears, and the game eases back under it (trip.css `.arriving`). */
+.load.leaving {
+  pointer-events: none;
+  animation: load-clear 600ms cubic-bezier(0.4, 0, 0.6, 1) 130ms both;
+}
+/* Its logo and words go first, so they don't cross the ones coming in. */
+.load.leaving > :not(.load-map) {
+  animation: load-fade 150ms ease-out both;
+}
+@keyframes load-clear {
+  to {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+}
+/* On the way back to the menu: over the tablet, fading in and out. */
+.load.back {
+  z-index: 70;
+  animation: fade-in 250ms ease-out;
+}
+.load.back.leaving {
+  animation: load-fade 320ms ease-out 130ms both;
+}
+@keyframes load-fade {
+  to {
+    opacity: 0;
+  }
+}
+.load.back .load-map {
+  animation: none;
+}
+.load.back .load-bar i {
+  transform-origin: 0 50%;
+  animation: load-run linear 200ms both;
+}
+@keyframes load-run {
+  from {
+    transform: scaleX(0);
+  }
 }
 .load-map {
+  animation: fade-in 200ms ease-out;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -353,6 +398,62 @@
   white-space: nowrap;
   text-shadow: 0 1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 -1px 0 #000, 0 2px 4px rgba(0, 0, 0, 0.6);
 }
+/* Full: it stays for a moment, then slides off to the right, and what starts the drive comes in where it was. */
+.load-status.full {
+  animation: load-done 220ms ease-in 400ms both;
+}
+@keyframes load-done {
+  to {
+    transform: translateX(60px);
+    opacity: 0;
+  }
+}
+.load .load-go {
+  position: absolute;
+  right: calc(56 * var(--u));
+  bottom: calc(70 * var(--u));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: calc(26 * var(--u));
+}
+.load-go,
+.load-turn {
+  animation: load-ask 300ms ease-out both;
+}
+@keyframes load-ask {
+  from {
+    transform: translateX(-40px);
+    opacity: 0;
+  }
+}
+.load-go span,
+.load-turn small {
+  display: block;
+  line-height: 1.1;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  color: #fff;
+  -webkit-text-stroke: 5px #15171a;
+  paint-order: stroke fill;
+  text-shadow: 3px 3px 0 #15171a;
+  animation: load-go 900ms ease-in-out 300ms infinite alternate;
+}
+.load-turn small {
+  font: inherit;
+  font-size: calc(17 * var(--u));
+  color: #f2c21f;
+}
+.load.leaving .load-go span {
+  animation: none;
+}
+@keyframes load-go {
+  to {
+    opacity: 0.5;
+  }
+}
 .load-credit {
   position: absolute;
   left: calc(56 * var(--u));
@@ -402,6 +503,10 @@
   width: calc(300 * var(--u));
 }
 .touch .load-status {
+  right: calc(48 * var(--u));
+  bottom: calc(62 * var(--u));
+}
+.touch .load .load-go {
   right: calc(48 * var(--u));
   bottom: calc(62 * var(--u));
 }
@@ -526,8 +631,18 @@
     width: calc(200 * var(--u));
     height: calc(14 * var(--u));
   }
-  .load-step {
+  .load-step,
+  .load-turn small {
     font-size: calc(13 * var(--u));
+  }
+  .load .load-go,
+  .touch .load .load-go {
+    right: calc(20 * var(--u));
+    bottom: calc(44 * var(--u));
+    font-size: calc(19 * var(--u));
+  }
+  .load-go span {
+    -webkit-text-stroke-width: 4px;
   }
   .load-credit,
   .touch .load-credit {

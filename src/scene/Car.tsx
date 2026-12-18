@@ -73,7 +73,7 @@ export function Car({
   ceilings?: RefObject<RapierCollider | null>;
   /** Shared with the HUD and the touch controls. */
   session?: DriveSession;
-  /** The physics is stopped (loading, pause menu, big map): the camera holds still too. */
+  /** The physics is stopped (loading, tablet, big map): the camera holds still too. */
   paused?: boolean;
   /** Where a reset puts the car (an open road nearby), given where it is (three.js space) and its map heading; null resets it in place. */
   findReset?: FindReset;

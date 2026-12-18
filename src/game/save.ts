@@ -19,9 +19,22 @@ export interface Best {
   net: number;
 }
 
+/** How a chase ended, for KamoteCam's clips: got away or busted, the alert level, how long (s), violations seen, cops disabled, and the payout or the fine (PHP). */
+export interface ChaseRecord {
+  away: boolean;
+  level: number;
+  time: number;
+  violations: number;
+  disabled: number;
+  pesos: number;
+}
+
+/** The chases kept, newest first. */
+export const LAST_CHASES = 4;
+
 export interface Save {
   v: 1;
-  /** The first-drive welcome card has been closed once. */
+  /** The tablet's been put down once after the first drive opened it on How To Play. */
   seenWelcome: boolean;
   /** Pesos in the wallet (centavos kept, never negative). */
   pesos: number;
@@ -36,9 +49,14 @@ export interface Save {
   busted: number;
   escaped: number;
   bestGetaway: number;
+  /** The last chases, and over all of them: the longest (s), cops disabled, pesos earned. */
+  chases: ChaseRecord[];
+  longestChase: number;
+  copsDisabled: number;
+  chaseEarnings: number;
 }
 
-export const NEW_SAVE: Save = { v: 1, seenWelcome: false, pesos: 0, cars: [STARTER_CAR], car: STARTER_CAR, best: {}, runs: 0, busted: 0, escaped: 0, bestGetaway: 0 };
+export const NEW_SAVE: Save = { v: 1, seenWelcome: false, pesos: 0, cars: [STARTER_CAR], car: STARTER_CAR, best: {}, runs: 0, busted: 0, escaped: 0, bestGetaway: 0, chases: [], longestChase: 0, copsDisabled: 0, chaseEarnings: 0 };
 
 /** The most a wallet holds: a sanity cap, far past anything the runs pay. */
 export const MAX_PESOS = 10_000_000;
@@ -47,6 +65,13 @@ const finite = (n: unknown, lo: number, hi: number): n is number => typeof n ===
 /** A run id as the game makes them (lowercase words and dashes). Anything else, `__proto__` and `constructor` included, is dropped. */
 const RUN_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
+
+function parseChase(o: unknown): ChaseRecord[] {
+  const c = o as Partial<ChaseRecord> | null;
+  if (!c || typeof c !== 'object') return [];
+  if (!finite(c.level, 1, 4) || !finite(c.time, 0, 86400) || !finite(c.violations, 0, 1e5) || !finite(c.disabled, 0, 1e5) || !finite(c.pesos, 0, MAX_PESOS)) return [];
+  return [{ away: c.away === true, level: Math.floor(c.level), time: c.time, violations: Math.floor(c.violations), disabled: Math.floor(c.disabled), pesos: c.pesos }];
+}
 
 /** A save from whatever was stored (JSON text or nothing): valid fields kept, the rest defaults. */
 export function parseSave(text: string | null): Save {
@@ -77,6 +102,21 @@ export function parseSave(text: string | null): Save {
     busted: finite(o.busted, 0, 1e7) ? Math.floor(o.busted) : 0,
     escaped: finite(o.escaped, 0, 1e7) ? Math.floor(o.escaped) : 0,
     bestGetaway: finite(o.bestGetaway, 0, 4) ? Math.floor(o.bestGetaway) : 0,
+    chases: Array.isArray(o.chases) ? o.chases.slice(0, LAST_CHASES).flatMap(parseChase) : [],
+    longestChase: finite(o.longestChase, 0, 86400) ? o.longestChase : 0,
+    copsDisabled: finite(o.copsDisabled, 0, 1e7) ? Math.floor(o.copsDisabled) : 0,
+    chaseEarnings: finite(o.chaseEarnings, 0, MAX_PESOS) ? o.chaseEarnings : 0,
+  };
+}
+
+/** Kamote Mode: a chase that just ended, kept for the clips and the records. */
+export function recordChase(save: Save, c: ChaseRecord): Save {
+  return {
+    ...save,
+    chases: [c, ...save.chases].slice(0, LAST_CHASES),
+    longestChase: Math.max(save.longestChase, c.time),
+    copsDisabled: save.copsDisabled + c.disabled,
+    chaseEarnings: Math.min(MAX_PESOS, save.chaseEarnings + (c.away ? c.pesos : 0)),
   };
 }
 

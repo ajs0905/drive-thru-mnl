@@ -12,7 +12,7 @@ export interface CarDef {
   blurb: string;
   /** Its model and tuning are in the game. */
   ready: boolean;
-  /** Its picture for the CARS tab, drawn from its model by tools/car-thumbs.ts (under public/). */
+  /** Its picture for the tablet's home screen, drawn from its model by tools/car-thumbs.ts (under public/). */
   picture: string;
 }
 

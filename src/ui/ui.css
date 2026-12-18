@@ -74,18 +74,6 @@ button.sign:disabled {
   font-family: var(--sign-font);
   color: #fff;
 }
-.keys {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 10px 14px;
-  align-items: center;
-  font-size: 15px;
-  font-weight: 700;
-}
-.keys .caps {
-  display: flex;
-  gap: 5px;
-}
 kbd {
   min-width: 28px;
   height: 28px;
@@ -209,21 +197,6 @@ kbd.wide {
   width: 11%;
   height: 11%;
   transform: translate(-50%, -50%);
-}
-.pause-hint {
-  position: absolute;
-  top: 22px;
-  right: 24px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 700;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
-}
-.pause-hint kbd {
-  height: 24px;
-  font-size: 12px;
 }
 /* The frame rate and render stats while driving (?debug, or Settings): bottom middle, between the minimap and the speed sign, clear of the run banner at the top. */
 .perf.debug {
@@ -370,17 +343,11 @@ kbd.wide {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-.touch-controls .top,
 .touch-controls .steer,
 .touch-controls .pedals {
   position: absolute;
   display: flex;
   pointer-events: auto;
-}
-.touch-controls .top {
-  top: 14px;
-  right: 16px;
-  gap: 10px;
 }
 .touch-controls .steer {
   left: max(22px, env(safe-area-inset-left));
@@ -413,11 +380,6 @@ kbd.wide {
 }
 .touch-controls .pad.down {
   background: rgba(255, 255, 255, 0.35);
-}
-.touch-controls .small {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
 }
 .touch-controls .round {
   width: 76px;
@@ -464,44 +426,67 @@ kbd.wide {
 .touch canvas {
   touch-action: none;
 }
-/* The map credit goes under the reset and pause buttons, clear of the pedals. */
+/* The map credit goes under the tablet's buttons, clear of the pedals. */
 .touch .attribution {
   top: 64px;
   right: 16px;
   bottom: auto;
 }
 
-/* ---------- Modes button and run banner on the HUD ---------- */
+/* ---------- The apps' and tablet buttons, and the run banner, on the HUD ---------- */
 .hud-top-right {
   position: absolute;
-  top: 16px;
-  right: 24px;
+  top: 12px;
+  right: 16px;
   display: flex;
+  gap: 4px;
+}
+/* Every button the same width, so the icons are evenly spaced whatever their keys. */
+.hud2 .hud-top-right button {
+  box-sizing: border-box;
+  width: 48px;
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 5px;
+  cursor: pointer;
 }
-.hud-top-right .pause-hint {
-  position: static;
+.hud-top-right svg {
+  display: block;
+  width: 36px;
+  height: 27px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6));
 }
-.modes-btn {
-  border-radius: 9px;
-  padding: 3px;
-}
-.modes-btn .face {
-  border-width: 2px;
-  padding: 7px 12px 5px;
-  font-size: 14px;
-  font-weight: 900;
-  letter-spacing: 1.5px;
+.hud-top-right kbd {
+  box-sizing: border-box;
+  min-width: 23px;
+  height: 19px;
+  padding: 2px 5px 0;
+  border: 2px solid #fff;
+  border-radius: 3px;
+  background: #12161c;
+  box-shadow: none;
+  color: #fff;
+  font: 900 10px/13px var(--sign-font);
+  text-align: center;
 }
 .touch .hud-top-right {
-  top: 14px;
-  /* Left of the reset and pause buttons (two 44 px buttons, 10 px apart, 16 px from the edge). */
-  right: 124px;
+  top: 8px;
+  right: 10px;
+  gap: 2px;
 }
-.touch .modes-btn .face {
-  padding: 6px 9px 4px;
-  font-size: 12px;
+.touch .hud2 .hud-top-right button {
+  width: 44px;
+  padding: 8px 0;
+}
+.touch .hud-top-right svg {
+  width: 32px;
+  height: 24px;
 }
 .run-banner {
   position: absolute;
@@ -1319,10 +1304,9 @@ kbd.wide {
   }
 }
 
-/* ---------- Menus over the game: one "sheet" layout for all of them ----------
- * A sign plate with a slim header (title or tabs left, wallet and close right) and a body
- * of two columns that fills the rest. On a phone held sideways the sheet takes the whole
- * screen and nothing in it scrolls the page: only a run list scrolls, inside its column.
+/* ---------- Cards over the game (a run's result): a "sheet" ----------
+ * A sign plate with a slim header and what it says. On a phone held sideways it takes the
+ * whole screen.
  */
 .chip {
   all: unset;
@@ -1353,13 +1337,6 @@ kbd.wide {
 }
 .chip:focus-visible {
   filter: brightness(1.15);
-}
-.chip.soon {
-  opacity: 0.55;
-  cursor: default;
-}
-.chip.soon small {
-  font-size: 10px;
 }
 .chip:disabled {
   opacity: 0.45;
@@ -1409,57 +1386,6 @@ kbd.wide {
 .sheet-head .grow {
   flex: 1 1 auto;
 }
-.sheet-head .tabs {
-  display: flex;
-  gap: 6px;
-}
-.sheet-head .chip.mode {
-  font-size: 12px;
-  padding: 2px 10px 0;
-  cursor: default;
-}
-.sheet-head .chip.mode:not(.soon) {
-  background: rgba(255, 255, 255, 0.18);
-}
-.sheet-head button.chip.mode {
-  cursor: pointer;
-  background: transparent;
-}
-.sheet-head button.chip.mode.on {
-  background: #ffffff;
-  color: var(--sign-blue);
-}
-.kamote-body {
-  align-content: start;
-  gap: 16px;
-}
-.kamote-body .text {
-  display: grid;
-  gap: 8px;
-  max-width: 560px;
-}
-.kamote-body .go {
-  max-width: 460px;
-  align-items: center;
-}
-.kamote-body .go small,
-.run-detail .go small {
-  font-size: 12px;
-  font-weight: 700;
-  opacity: 0.85;
-}
-.sheet-head .divider {
-  width: 2px;
-  height: 28px;
-  margin: 0 2px;
-  background: rgba(255, 255, 255, 0.35);
-}
-.sheet-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  gap: 10px;
-}
 .sheet p {
   margin: 0;
   font-family: system-ui, sans-serif;
@@ -1470,16 +1396,6 @@ kbd.wide {
 .sheet a {
   color: #ffffff;
   font-weight: 700;
-}
-.wallet {
-  font-size: 16px;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-  background: #ffffff;
-  color: var(--sign-blue);
-  border-radius: 6px;
-  padding: 7px 10px 4px;
-  white-space: nowrap;
 }
 /* A number with what it means under it, in an outlined box. */
 .tiles {
@@ -1521,131 +1437,13 @@ kbd.wide {
   color: #0b2a14;
   background: #3ddc84;
 }
-.tag.vault {
-  background: #f2c94c;
-  color: #2a2205;
-}
 .tag.best {
   background: #f2c94c;
   color: #2a2205;
 }
-
-/* Modes: the runs on the left, the selected one on the map on the right. */
-.modes-body {
-  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
-}
-.run-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 2px 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.run {
-  all: unset;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 34px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 8px 1px;
-  border-radius: 6px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  cursor: pointer;
-}
-.run.on {
-  border-color: #ffffff;
-  background: rgba(255, 255, 255, 0.18);
-}
-.run .tag {
-  align-self: center;
-  width: 58px;
-  text-align: center;
-}
-.run b {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 800;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.run small {
-  font-size: 12px;
-  font-weight: 600;
-  opacity: 0.9;
-  white-space: nowrap;
-}
-.run-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 0;
-  min-width: 0;
-}
-.map-box {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
-  border-radius: 8px;
-  border: 2px solid #ffffff;
-  overflow: hidden;
-  background: #161c24;
-}
-.route-preview {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.map-box .over {
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: 6px;
-  background: rgba(8, 11, 16, 0.8);
-  border-radius: 6px;
-  padding: 5px 8px 4px;
-  font-size: 12px;
-}
-.map-box .legend {
-  position: absolute;
-  left: 6px;
-  top: 6px;
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-.map-box .legend span {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  background: rgba(8, 11, 16, 0.8);
-  border-radius: 6px;
-  padding: 4px 7px 2px;
-  font-size: 12px;
-  font-weight: 700;
-}
-.map-box .legend i {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-}
 .go {
   display: flex;
   gap: 6px;
-}
-/* Why the run buttons wait (a chase, the cops alerted): a line of its own under them. */
-.run-detail .go {
-  flex-wrap: wrap;
-}
-.run-detail .go small {
-  flex: 1 0 100%;
 }
 .go .chip {
   flex: 1 1 0;
@@ -1654,206 +1452,6 @@ kbd.wide {
   letter-spacing: 0.5px;
   padding-left: 8px;
   padding-right: 8px;
-}
-
-/* Cars: the one picked, big, on the left; all four on the right. */
-.cars-body {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
-}
-.car-detail {
-  border: 2px solid #ffffff;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.1);
-  padding: 8px 12px;
-  display: grid;
-  grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  min-height: 0;
-}
-.car-detail .about {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.car-detail b {
-  font-size: 20px;
-  font-weight: 900;
-}
-.car-detail .state {
-  font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 1px;
-  opacity: 0.85;
-}
-.car-detail .chip {
-  align-self: flex-start;
-}
-.car-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  min-height: 0;
-}
-.car-thumb {
-  all: unset;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 4px;
-  border-radius: 8px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  cursor: pointer;
-  min-height: 0;
-  min-width: 0;
-}
-.car-thumb.on {
-  border-color: #ffffff;
-  background: rgba(255, 255, 255, 0.18);
-}
-.car-thumb .car-picture {
-  width: 100%;
-  min-height: 0;
-  flex: 1 1 auto;
-}
-.car-thumb .car-picture img {
-  height: 100%;
-  max-height: 64px;
-  object-fit: contain;
-}
-.car-thumb b {
-  font-size: 12px;
-  font-weight: 800;
-}
-.car-thumb small {
-  font-size: 11px;
-  font-weight: 700;
-  opacity: 0.8;
-}
-.car-picture {
-  position: relative;
-}
-.car-picture img {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 2 / 1;
-  user-select: none;
-}
-.car-picture.locked img {
-  opacity: 0.8;
-  filter: saturate(0.75);
-}
-.car-lock {
-  position: absolute;
-  top: 0;
-  right: 0;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 2px solid #ffffff;
-  background: rgba(0, 0, 0, 0.45);
-}
-.car-thumb .car-lock {
-  width: 20px;
-  height: 20px;
-}
-
-/* Pause: a big Resume, everything else in a grid beside it. */
-.pause-body {
-  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
-}
-.resume {
-  all: unset;
-  box-sizing: border-box;
-  border-radius: 10px;
-  border: 3px solid #ffffff;
-  background: #ffffff;
-  color: var(--sign-green);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  font-size: 22px;
-  font-weight: 900;
-  letter-spacing: 2px;
-  cursor: pointer;
-}
-.resume:focus-visible {
-  filter: brightness(1.08);
-}
-.resume small {
-  font-size: 11px;
-  letter-spacing: 1px;
-  opacity: 0.75;
-}
-.actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: minmax(44px, 1fr);
-  gap: 6px;
-  min-height: 0;
-}
-.actions .chip {
-  font-size: 13px;
-  line-height: 1.1;
-}
-.actions .chip.wide {
-  grid-column: span 2;
-  background: rgba(0, 0, 0, 0.18);
-  border-color: rgba(255, 255, 255, 0.6);
-}
-
-/* The run's intro: the route on the left, what it pays and START on the right. */
-.intro-body {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
-}
-.intro-side {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  min-height: 0;
-  min-width: 0;
-}
-.intro-side h2 {
-  margin: 0;
-  font-size: 23px;
-  font-weight: 900;
-  letter-spacing: 1px;
-  line-height: 1.05;
-}
-.intro-side .grow {
-  flex: 0 0 0;
-}
-/* The facts fill the column down to the buttons: no gap on a tall screen. */
-.intro-side .tiles {
-  flex: 1 1 auto;
-  grid-auto-rows: minmax(0, 1fr);
-  min-height: 0;
-}
-.intro-side .start {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 6px;
-}
-.intro-side .keys-hint {
-  font-size: 11px;
-  opacity: 0.75;
-}
-.intro-side .start .chip {
-  min-height: 52px;
-}
-.intro-side .start .chip.on {
-  font-size: 20px;
-  letter-spacing: 2px;
 }
 
 /* The result: the paper receipt beside a sign with the numbers and what's next. */
@@ -1954,126 +1552,6 @@ kbd.wide {
   background: #8f1d16;
 }
 
-/* How to play: its own orange board, cream panels and brown ink, easy on the eyes. */
-.howto {
-  --howto-board: #ec7a2c;
-  --howto-ink: #2e241c;
-  --howto-paper: #fff3e3;
-  --howto-peach: #ffb07a;
-  background: var(--howto-board);
-  color: var(--howto-ink);
-}
-.howto > .face {
-  border-color: var(--howto-ink);
-}
-.howto .go-btn {
-  all: unset;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 2px 18px 0;
-  border-radius: 8px;
-  background: var(--howto-ink);
-  color: var(--howto-peach);
-  font-family: var(--sign-font);
-  font-size: 14px;
-  font-weight: 900;
-  letter-spacing: 1px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.howto .go-btn:focus-visible {
-  filter: brightness(1.2);
-}
-.howto-body {
-  grid-template-columns: minmax(0, 330px) minmax(0, 1fr);
-  gap: 8px;
-}
-.howto-rows {
-  display: grid;
-  grid-template-rows: repeat(4, minmax(0, 1fr));
-  gap: 5px;
-  min-height: 0;
-}
-.howto-row,
-.howto-controls {
-  background: var(--howto-paper);
-  border: 2px solid var(--howto-ink);
-  border-radius: 8px;
-  min-height: 0;
-}
-.howto-row {
-  padding: 0 10px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-}
-.howto h3 {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 1px;
-}
-.sheet.howto p {
-  font-size: 12px;
-  line-height: 1.3;
-  color: var(--howto-ink);
-}
-.howto-controls {
-  padding: 6px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.howto .keys {
-  flex: 1 1 auto;
-  align-content: space-evenly;
-  font-family: system-ui, sans-serif;
-  font-size: 13px;
-  gap: 8px 12px;
-}
-.howto kbd {
-  color: var(--howto-ink);
-  border: 2px solid var(--howto-ink);
-  background: transparent;
-  box-shadow: none;
-}
-/* The phone's driving screen, with every button where it is. */
-.touch-map {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 90px;
-  border-radius: 6px;
-  background: var(--howto-ink);
-  color: var(--howto-peach);
-  font-size: 10px;
-  font-weight: 800;
-  overflow: hidden;
-}
-.touch-map > span {
-  position: absolute;
-  display: flex;
-  gap: 4px;
-  align-items: flex-end;
-}
-.touch-map i {
-  box-sizing: border-box;
-  display: grid;
-  place-items: center;
-  border: 2px solid var(--howto-peach);
-  border-radius: 8px;
-  font-style: normal;
-}
-.touch-map i.fill {
-  background: var(--howto-peach);
-  color: var(--howto-ink);
-}
-.touch-map i.round {
-  border-radius: 50%;
-}
-
 /* Phones sideways (or upright with the app turned sideways): the sheets fill the screen. */
 @container app (max-height: 480px) {
   .overlay {
@@ -2088,21 +1566,11 @@ kbd.wide {
     height: auto;
   }
 }
-/* Very short (a small phone sideways): the run list's rows close up so all seven fit. */
-@container app (max-height: 360px) {
-  .run-list {
-    gap: 3px;
-  }
-  .run {
-    min-height: 30px;
-  }
-}
 /* Narrow, tall windows (a phone upright at the main menu): one column, and the sheet scrolls. */
 @container app (max-width: 600px) and (min-height: 481px) {
   .sheet > .face {
     overflow-y: auto;
   }
-  .sheet-body,
   .result {
     grid-template-columns: minmax(0, 1fr) !important;
   }
@@ -2119,33 +1587,9 @@ kbd.wide {
     flex-wrap: wrap;
     row-gap: 6px;
   }
-  .sheet-head .divider {
-    display: none;
-  }
-  /* Modes: tabs, wallet and close on the first row, the mode chips on their own. */
-  .sheet-head .tabs + .divider + .tabs {
-    order: 2;
-    flex-basis: 100%;
-  }
-  /* How to play: the button goes under everything, full width. */
-  .howto .sheet-head {
-    display: contents;
-  }
-  .howto .sheet-head .grow {
-    display: none;
-  }
-  .howto .sheet-body {
-    order: 1;
-  }
-  .howto .go-btn {
-    order: 2;
-    width: 100%;
-    min-height: 48px;
-    justify-content: center;
-  }
 }
 
-/* Over everything, the pause menu included: nothing under it can be drawn until the graphics come back. */
+/* Over everything, the tablet included: nothing under it can be drawn until the graphics come back. */
 .overlay.gpu-lost {
   z-index: 70;
 }

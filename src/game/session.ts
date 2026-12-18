@@ -5,7 +5,7 @@
  * asks the drive to move the car through `teleport`.
  *
  * The road graph, its landmarks and the places are built on first use (about 100 ms on
- * a desktop), when the modes menu opens or a route is first asked for.
+ * a desktop), when the tablet opens or a route is first asked for.
  */
 import { curbFinder } from '../car/curbSpot';
 import type { MapData, Point } from '../map/types';
@@ -31,11 +31,11 @@ function keepRight(route: Route, off: number): Route {
 import { targetTime } from './cargo';
 import { playableRuns, resolvePlaces, type Place, type RunDef } from './events';
 import { lastCheckpoint, newRun, startCountdown, stepRun, type CarSignals, type Checkpoint, type RunState } from './run';
-import { buyCar, creditGetaway, creditRun, loadSave, payFine, writeSave, type Save, type SaveStorage } from './save';
+import { buyCar, creditGetaway, creditRun, loadSave, payFine, recordChase, writeSave, type Save, type SaveStorage } from './save';
 import { Signals } from '../traffic/signals';
 import { streetNameLookup } from '../geometry/mapView';
 import { stopSignEdges, ViolationWatch, VIOLATIONS, type Violation, type ViolationKind } from '../kamote/violations';
-import { addDisabled, addViolation, CHASE, fineFor, newChase, payoutFor, stepChase, type ChaseEvent, type ChaseState, type PlayerSpot } from '../kamote/chase';
+import { addDisabled, addViolation, CHASE, fineFor, newChase, payoutFor, stepChase, violationCount, type ChaseEvent, type ChaseState, type PlayerSpot } from '../kamote/chase';
 import { newLayLow, stepLayLow, unseenViolation, LAY_LOW, type LayLow } from '../kamote/layLow';
 import { PURSUIT, roadGuess, travelling, type Spot } from '../kamote/pursuit';
 import { searchSpot, Units, type UnitReport } from '../kamote/units';
@@ -97,6 +97,18 @@ export const TOAST = { time: 2.5, most: 3 };
 
 /** Seconds the ALERT LEVEL panel, the AMBUSH AHEAD warning and the UNIT DISABLED banner stay up; idle units waiting near a drop-off once the cops are alerted. */
 export const KAMOTE_HUD = { alertUp: 2.6, ambush: 3, disabled: 2.5, nearDropoff: 3 };
+
+/** The garage's place in events.json. */
+const GARAGE = 'garage';
+
+/** A parking deck hideout for KamoteCam: its name, floors, an entrance, and the way there by road. */
+export interface HideoutWay {
+  name: string;
+  floors: number;
+  p: Point;
+  route: Route | null;
+  meters: number;
+}
 
 /** How a chase ended, for its result: the fine or the payout, the wallet before and after, where, the citation number, a new best getaway. */
 export interface ChaseEnd {
@@ -431,7 +443,7 @@ export class GameSession {
     this.changed();
   }
 
-  /** KAMOTE from the modes menu: a cop starts right behind the player. Not during a run. */
+  /** Go live in KamoteCam: a cop starts right behind the player. Not during a run. */
   startChase(): boolean {
     if (this.run || this.chase) return false;
     this.beginChase();
@@ -460,15 +472,16 @@ export class GameSession {
   /** A chase just ended: the fine paid or the payout credited, and what the result shows. */
   private settleChase(c: ChaseState) {
     const before = this.save.pesos;
+    const record = (pesos: number) => (s: Save) => recordChase(s, { away: c.phase === 'escaped', level: c.level, time: c.time, violations: violationCount(c), disabled: c.disabled ?? 0, pesos });
     const where = this.whereIs(this.player.p);
     if (c.phase === 'busted') {
       const fine = fineFor(c.level);
-      this.updateSave((s) => payFine(s, fine));
+      this.updateSave((s) => record(fine)(payFine(s, fine)));
       this.chaseEnd = { fine, payout: null, before, after: this.save.pesos, where, number: this.save.busted, best: false };
     } else {
       const payout = payoutFor(c);
       const best = c.level > this.save.bestGetaway;
-      this.updateSave((s) => creditGetaway(s, payout.total, c.level));
+      this.updateSave((s) => record(payout.total)(creditGetaway(s, payout.total, c.level)));
       this.chaseEnd = { fine: null, payout, before, after: this.save.pesos, where, number: this.save.escaped, best };
     }
   }
@@ -517,13 +530,46 @@ export class GameSession {
     }
   }
 
-  /** TELEPORT & START: the car to the pickup, and the run's intro. */
+  /** The car put at a run's pickup, held there (the intro) until `begin`. */
   teleportStart(runId: string) {
     if (this.locked || this.chase || !this.startRun(runId, true)) return;
     const a = this.place(this.run!.def.from)!;
     this.teleport({ p: a.p, heading: a.heading, z: 0 });
     this.gps = null;
     this.changed();
+  }
+
+  /** How far the garage is by road (m), or null if there's no way from here. */
+  get garageDistance(): number | null {
+    const g = this.place(GARAGE);
+    return (g && this.routeFromCar(g.anchor)?.length) ?? null;
+  }
+
+  /** Go to garage: the car put at the garage's curb. Not during a run, a chase or while the cops are alerted. */
+  toGarage(): boolean {
+    const g = this.place(GARAGE);
+    if (!g || this.run || this.chase || this.locked) return false;
+    this.teleport({ p: g.p, heading: g.heading, z: 0 });
+    this.gps = null;
+    this.changed();
+    return true;
+  }
+
+  /** The parking deck hideouts, nearest by road first, with the way there from the car. */
+  hideoutList(): HideoutWay[] {
+    const car = this.lastCarPosition;
+    const list = (this.hideouts?.decks ?? []).map((d) => {
+      const ways = d.doors.flatMap((door) => {
+        // Just outside the entrance: the nearest road to it.
+        const to = snap(this.world.graph, [door.p[0] - door.n[0] * 8, door.p[1] - door.n[1] * 8], { reach: 60 });
+        const route = to && this.routeFromCar(to);
+        return route ? [route] : [];
+      });
+      const route = ways.sort((a, b) => a.length - b.length)[0] ?? null;
+      const door = d.doors[0].p;
+      return { name: d.site.name, floors: d.site.decks, p: door, route, meters: route?.length ?? (car ? Math.hypot(door[0] - car[0], door[1] - car[1]) : 0) };
+    });
+    return list.sort((a, b) => a.meters - b.meters);
   }
 
   /** DRIVE THERE: a GPS route to the pickup; the intro opens once the car stops there. */
@@ -536,7 +582,7 @@ export class GameSession {
     this.changed();
   }
 
-  /** From the intro: the countdown (the car is held), then the run. */
+  /** The countdown (the car is held), then the run. */
   begin() {
     if (!this.run || this.run.phase !== 'intro') return;
     this.run = startCountdown(this.run, { impacts: this.lastCar?.impacts ?? 0 });
@@ -548,10 +594,18 @@ export class GameSession {
     this.changed();
   }
 
-  /** The car is held still (the intro, so a teleport there settles, and the countdown). */
+  /** A trip's loading screen is up (Go to garage): the car stands still under it. */
+  private parked = false;
+
+  /** Holds the car under a trip's loading screen, or lets it go. */
+  park(on: boolean) {
+    this.parked = on;
+  }
+
+  /** The car is held still (the intro, so a teleport there settles, the countdown, and a trip's loading screen). */
   get holding(): boolean {
     const p = this.run?.phase;
-    return p === 'intro' || p === 'countdown';
+    return this.parked || p === 'intro' || p === 'countdown';
   }
 
   /** An overlay is up that stops the game (the results, a chase's end). */
@@ -566,12 +620,6 @@ export class GameSession {
     this.gps = null;
     this.flash = null;
     this.changed();
-  }
-
-  /** The same run again from its pickup. */
-  retry() {
-    const id = this.run?.def.id;
-    if (id) this.teleportStart(id);
   }
 
   /** Back to the last checkpoint passed (or the pickup); the clock keeps running. */

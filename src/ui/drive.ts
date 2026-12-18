@@ -8,6 +8,9 @@
 /** Where the drive's own loading is, once the city is up. */
 export const STEP = { engine: 0, solid: 1, car: 2, done: 3 } as const;
 
+/** Going back to the menu (ms): its loading screen covers the drive, its bar runs, and it fades off the menu. */
+export const BACK = { cover: 250, run: 1100, fade: 450 };
+
 const DRIVE_STEPS = ['Loading the physics', 'Making the city solid', 'Placing your car'];
 
 const DOWNLOADED = 0.7;
@@ -40,11 +43,3 @@ export function loadProgress({ downloaded, counts, built, step, again }: Loading
   const from = again ? 0 : BUILT;
   return { done: from + ((1 - from) * step) / DRIVE_STEPS.length, text: DRIVE_STEPS[step] };
 }
-
-/** What the welcome card lists (ui/Welcome.tsx): free roam always, the modes and cars once they're in. */
-export const WELCOME_ROWS: { title: string; text: string }[] = [
-  { title: 'FREE ROAM', text: 'Explore the city, test the handling and find your own shortcuts.' },
-  { title: 'MODES', text: 'Cargo runs pay pesos for on-time deliveries with the cargo in one piece.' },
-  { title: 'CARS', text: 'Save up your pesos for faster cars.' },
-  { title: 'WHERE', text: 'MODES / CARS is at the top right and in the pause menu.' },
-];

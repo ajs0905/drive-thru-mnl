@@ -1,6 +1,7 @@
 /**
- * Car pictures for the CARS tab: each car's model drawn from the front quarter into a small
- * PNG, so the menu shows a picture without a second WebGL canvas (`npm run thumbs`).
+ * Car pictures for the tablet: each car's model drawn from the front quarter into a small
+ * PNG for the home screen, and bigger and from lower down for the Showroom, so neither
+ * needs a second WebGL canvas (`npm run thumbs`).
  *
  * A tiny software renderer for the binary glTF files our model tools write (tools/cars,
  * tools/cops: vertex colors and shine, indexed or not, parts placed by their nodes). Flat
@@ -19,16 +20,26 @@ import { writePng } from './png';
 
 type V3 = [number, number, number];
 
-/** Which model each car in the CARS tab uses (the player's cars, tools/cars/build.py). */
+/** Which model each car in the Showroom uses (the player's cars, tools/cars/build.py). */
 const MODELS: Record<string, string> = {
   'hot-hatch': 'public/models/cars/hot-hatch.glb',
   'compact-coupe': 'public/models/cars/compact-coupe.glb',
   supercar: 'public/models/cars/supercar.glb',
 };
 
-const [W, H, SS] = [320, 160, 3];
-/** View from the front-left quarter, a little above. */
-const [YAW, PITCH] = [(38 * Math.PI) / 180, (16 * Math.PI) / 180];
+interface View {
+  /** The picture's size (px); it's drawn at 3x and filtered down. */
+  w: number;
+  h: number;
+  /** Where it's seen from: degrees round from the front, and up. */
+  yaw: number;
+  pitch: number;
+}
+const SS = 3;
+/** The home screen's: from the front quarter, a little above. */
+const SMALL: View = { w: 320, h: 160, yaw: 38, pitch: 16 };
+/** The Showroom's: from lower down, a little more side on. */
+const SHOWROOM: View = { w: 640, h: 300, yaw: 42, pitch: 9 };
 const SUN = norm([0.45, 0.8, 0.55]);
 const [AMBIENT, DIFFUSE] = [0.52, 0.62];
 
@@ -126,7 +137,8 @@ function faceColor(t: Tri, n: V3, toCam: V3): V3 {
 /** glTF vertex colors are linear; the PNG is sRGB. */
 const toSrgb = (c: number) => Math.round(255 * Math.min(1, c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
 
-export function render(tris: Tri[]): { width: number; height: number; data: Uint8Array } {
+export function render(tris: Tri[], { w: W, h: H, yaw, pitch }: View = SMALL): { width: number; height: number; data: Uint8Array } {
+  const [YAW, PITCH] = [(yaw * Math.PI) / 180, (pitch * Math.PI) / 180];
   const toCam: V3 = [Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH)];
   const right = norm(cross([0, 1, 0], toCam));
   const up = cross(toCam, right);
@@ -256,8 +268,14 @@ export function render(tris: Tri[]): { width: number; height: number; data: Uint
 if (process.argv[1]?.endsWith('car-thumbs.ts')) {
   mkdirSync('public/models/cars', { recursive: true });
   for (const [id, file] of Object.entries(MODELS)) {
-    const png = writePng(render(readTriangles(file)));
-    writeFileSync(`public/models/cars/${id}.png`, png);
-    console.log(`public/models/cars/${id}.png: ${(png.length / 1024).toFixed(1)} KB`);
+    const tris = readTriangles(file);
+    for (const [name, view] of [
+      [id, SMALL],
+      [`${id}-showroom`, SHOWROOM],
+    ] as const) {
+      const png = writePng(render(tris, view));
+      writeFileSync(`public/models/cars/${name}.png`, png);
+      console.log(`public/models/cars/${name}.png: ${(png.length / 1024).toFixed(1)} KB`);
+    }
   }
 }

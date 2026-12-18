@@ -10,13 +10,14 @@ Related: [README](../README.md), [ARCHITECTURE.md](ARCHITECTURE.md) (how each pa
 | --- | --- | --- |
 | Drive | W A S D or the arrow keys (hold the brake to stop, keep holding to reverse) | Steering arrows bottom left, brake and gas bottom right |
 | Handbrake and drift | Space (tap it mid-turn, stay on the gas to hold the slide; held going straight it stops the car about as fast as the brake) | Handbrake button beside the pedals |
-| Look back | Hold C | Hold the BACK button above the gas |
-| Reset the car | R (also after two seconds stuck upside down) | Reset button top right |
+| Look back | Hold L | Hold the BACK button above the gas |
+| Reset the car | R (also after two seconds stuck upside down) | Reset Car on the tablet's home screen |
 | Map | M | Tap the minimap |
-| Pause | Esc (also when you leave the tab) | Pause button top right |
-| Modes and cars | MODES / CARS button top right, or the pause menu | Same |
+| Tablet: runs, chases, cars and settings | Esc, or its button top right (also when you leave the tab). It pauses the game | Its button top right |
+| Straight to an app | P for LalaDrop, C for KamoteCam, B for the Showroom (again to put the tablet down), or their icons top right | Their icons top right |
+| In the apps | Up and down arrows pick a run in LalaDrop, left and right turn KamoteCam's guide and the Showroom's cars | Tap |
 
-On a phone held upright, the drive turns sideways to fill the screen; the menus stay upright. The How to play card opens on the first drive and any time from the pause menu.
+On a phone held upright, the drive turns sideways to fill the screen; the menus stay upright. When the loading bar is full, press any key, click or tap anywhere to start (on a phone, turn it sideways first). On the first drive the tablet opens by itself on How To Play; after that it's one of its apps.
 
 ## Free roam
 
@@ -28,18 +29,18 @@ Drive BGC's real streets as they're mapped in OpenStreetMap, with less traffic t
 
 ## Cargo runs
 
-Seven runs between curbside loading bays and landmarks, picked from MODES / CARS (each shows its route on the map, distance and target time first).
+Twelve runs between curbside loading bays and landmarks, six packages and six food orders, picked in LalaDrop on the tablet (each shows its route on the map, pay, distance and target time first). Drive there puts you at the pickup and the countdown starts.
 
-- **Courier runs:** parcels, bread and pastries, store stock, fruit and vegetables, phones and laptops.
+- **Courier runs:** parcels, documents, store stock, phones and laptops, and all the food orders.
 - **Vault runs:** sealed cash boxes and framed paintings. They pay more, and the cargo minds rough driving 1.5 times as much.
-- **How a run goes:** drive to the pickup bay and stop inside it, watch the countdown, then follow the GPS route on the minimap and the full map to the drop-off and stop in its bay. Checkpoints every 400 m along the route; leave it for long and the route is planned again from where you are.
+- **How a run goes:** start from the pickup bay when the countdown ends, then follow the GPS route on the minimap and the full map to the drop-off and stop in its bay. Checkpoints every 400 m along the route; leave it for long and the route is planned again from where you are.
 - **Cargo integrity:** starts at 100%. Crashes cost the most (by how hard you hit); hard braking from above about 65 km/h and drifting above about 43 km/h cost a little. Normal cornering and firm braking are free.
 - **Pay:** a delivery receipt with the base and distance fee, a bonus for integrity, 12% VAT and 5% withholding tax, paid into your peso wallet. Over twice the target time, or cargo destroyed, and the run fails.
 - **Best times** are kept per run, in your browser.
 
 ## Kamote Mode
 
-Patrol cars cruise the streets around you and a few more wait parked on side streets, lights off. The ones near you show on the minimap and the full map as gray arrows; the ones with their lights on flash, wherever they are. Break the rules where one can see you (a red light, counterflow, over 80 km/h, rolling a stop sign, wrecking street furniture, driving into traffic or a parked car, hitting a cop car) and the chase is on. You can also start one from MODES / CARS, KAMOTE.
+Patrol cars cruise the streets around you and a few more wait parked on side streets, lights off. The ones near you show on the minimap and the full map as gray arrows; the ones with their lights on flash, wherever they are. Break the rules where one can see you (a red light, counterflow, over 80 km/h, rolling a stop sign, wrecking street furniture, driving into traffic or a parked car, hitting a cop car) and the chase is on. You can also start one from KamoteCam on the tablet: Go live puts a patrol car right behind you. KamoteCam also has the rules, the way to the nearest parking deck, and your last chases.
 
 - **Alert levels:** the violations the cops see, and time in their sight, slowly raise the alert level, 1 to 4 (the four bars by the minimap); the same violation again soon after adds nothing more. Each level brings more cops and faster cars: Patrol Sedans, then Tuners, then Tuners with Light SUVs coming at you head on from the road ahead, then Interceptors with SUVs. The old cars keep chasing until the new ones reach you. Cops spread out round you (behind, beside the doors, ahead) instead of queueing behind, and ones left far behind drop out, with backup coming a few seconds later.
 - **Tactics:** at every level the cops try to box you in, with cops behind, at your doors and ahead of you; one that gets ahead in your way blocks you: at speed it rolls on just slower than you (a rolling roadblock, holding you up while the others close in), under 50 km/h it stops dead, and it may back into you as you come up behind it. To get ahead, cops follow your road round its bends and pull out to pass you, like a player would; they brake for corners in time and slide the tight ones on the handbrake, spin round on it to turn back, and cut across plazas and lots. Up close they PIT your rear corner to spin you, shunt your back bumper, side swipe you toward walls and traffic (from level 2 sometimes both doors at once, a squeeze), ram your side (the SUVs hardest, which can roll you over), come out of side streets aiming for your front (from level 2 one may wait on a side street ahead, lights off, and charge out as you arrive), and from level 2 push into you when you're stopped to keep you there. Higher levels send more cops ahead and hit harder and more often, but only a couple go for you at once and you get a moment after each hit. Ones going for the spot ahead head for where you'll be, often down a parallel street.
@@ -57,7 +58,7 @@ Patrol cars cruise the streets around you and a few more wait parked on side str
 
 ## Cars
 
-The Hot Hatch is yours from the start: light, nimble and easy to drive, though not fast. Save up for the others in the CARS tab:
+The Hot Hatch is yours from the start: light, nimble and easy to drive, though not fast. Save up for the others in the Showroom on the tablet:
 
 - **Compact Coupe** (₱20,000): quicker, with its power in the back wheels; floor it in a turn and the tail swings out.
 - **Supercar** (₱50,000): the fastest car in the city, low and planted, about as quick as the fastest cops.
@@ -70,7 +71,7 @@ Pesos, cars, best times and settings are saved in your browser (one local storag
 
 ## Graphics quality
 
-Settings (from the menu or the pause menu) has three presets, and a row for each thing they change if you want to mix your own (the preset then says Custom). The game picks one on the first visit: Low on touch screens, Medium on machines with 4 GB of memory or 4 CPU cores or fewer, High otherwise. Your choice is remembered.
+Settings (on the main menu and on the tablet) has three presets, and a row for each thing they change if you want to mix your own (the preset then says Custom). The game picks one on the first visit: Low on touch screens, Medium on machines with 4 GB of memory or 4 CPU cores or fewer, High otherwise. Your choice is remembered.
 
 | | Low (phones) | Medium (most) | High (fast GPU) |
 | --- | --- | --- | --- |
@@ -95,5 +96,5 @@ Added to the address, for development and bug reports:
 | `?cam=x,y,z,tx,ty,tz` | Put the camera at a spot looking at another (three.js coordinates); include it with bug screenshots |
 | `?render=always` | Draw every frame, even when nothing changes |
 | `?drive=supercar` | Drive another car than the one picked, for testing (owned or not, nothing is bought): `hot-hatch`, `compact-coupe` or `supercar`, or a Kamote Mode cop car: `patrol-sedan`, `tuner`, `light-suv`, `suv` or `interceptor` |
-| `?chase` | Start a Kamote Mode chase a moment after driving starts (as KAMOTE in the modes menu does): a patrol car comes after you from behind |
+| `?chase` | Start a Kamote Mode chase a moment after driving starts (as Go live in KamoteCam does): a patrol car comes after you from behind |
 | `?cops` | Park the five cop cars in a row behind the start, light bars on; drive about 60 m away to see them switch to their lighter far models |

@@ -15,6 +15,24 @@ import raw from './events.json';
 export type PlaceKind = 'bay' | 'landmark';
 export type RunKind = 'courier' | 'vault';
 
+/** What a run carries, as LalaDrop sorts them: six kinds of package and six of food. */
+export const CARGO_TYPES = {
+  document: { name: 'Documents', mode: 'package' },
+  parcel: { name: 'Small parcel', mode: 'package' },
+  large: { name: 'Large box', mode: 'package' },
+  fragile: { name: 'Fragile', mode: 'package' },
+  electronics: { name: 'Electronics', mode: 'package' },
+  valuables: { name: 'Valuables', mode: 'package' },
+  burger: { name: 'Burgers', mode: 'food' },
+  pizza: { name: 'Pizza', mode: 'food' },
+  drinks: { name: 'Milk tea and drinks', mode: 'food' },
+  rice: { name: 'Rice meals', mode: 'food' },
+  dessert: { name: 'Cakes and pastries', mode: 'food' },
+  groceries: { name: 'Groceries', mode: 'food' },
+} as const;
+export type CargoType = keyof typeof CARGO_TYPES;
+export type RunMode = (typeof CARGO_TYPES)[CargoType]['mode'];
+
 export interface PlaceDef {
   id: string;
   name: string;
@@ -28,6 +46,7 @@ export interface RunDef {
   id: string;
   name: string;
   kind: RunKind;
+  type: CargoType;
   cargo: string;
   from: string;
   to: string;
@@ -51,7 +70,7 @@ export function parseEvents(data: unknown): Events {
   }
   const runs = new Set<string>();
   for (const r of o.runs) {
-    if (typeof r.id !== 'string' || typeof r.name !== 'string' || typeof r.cargo !== 'string' || !(r.kind === 'courier' || r.kind === 'vault')) throw new Error(`events: bad run ${JSON.stringify(r)}`);
+    if (typeof r.id !== 'string' || typeof r.name !== 'string' || typeof r.cargo !== 'string' || !(r.kind === 'courier' || r.kind === 'vault') || !Object.hasOwn(CARGO_TYPES, r.type)) throw new Error(`events: bad run ${JSON.stringify(r)}`);
     if (!ids.has(r.from) || !ids.has(r.to) || r.from === r.to) throw new Error(`events: run ${r.id} needs two different known places`);
     if (runs.has(r.id)) throw new Error(`events: run ${r.id} twice`);
     runs.add(r.id);

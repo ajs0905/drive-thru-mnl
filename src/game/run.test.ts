@@ -3,7 +3,7 @@ import { CARE, crashLoss, PAY, receipt, targetTime } from './cargo';
 import type { RunDef } from './events';
 import { ARRIVE, inBay, newRun, startCountdown, stepRun, type CarSignals, type RunState } from './run';
 
-const courier: RunDef = { id: 'r', name: 'R', kind: 'courier', cargo: 'Parcels', from: 'a', to: 'b' };
+const courier: RunDef = { id: 'r', name: 'R', kind: 'courier', type: 'parcel', cargo: 'Parcels', from: 'a', to: 'b' };
 const vault: RunDef = { ...courier, kind: 'vault' };
 const still = (p: [number, number], extra: Partial<CarSignals> = {}): CarSignals => ({ p, speed: 0, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false, ...extra });
 

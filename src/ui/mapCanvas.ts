@@ -26,6 +26,20 @@ export const MAP_COLORS = {
   road: { service: '#4f5964', minor: '#87929e', major: '#c9d1d9' } as Record<MapRoadKind, string>,
 };
 
+/** Plain colors for the apps' maps: the whole map, no drivable edge, roads with a thin line along both sides. */
+export interface MapPalette {
+  ground: string;
+  building: string;
+  casing: string;
+  road: string;
+  major: string;
+}
+/** LalaDrop's map, by day and in dark mode. */
+export const APP_MAPS: Record<'light' | 'dark', MapPalette> = {
+  light: { ground: '#e8edf2', building: '#d8dfe8', casing: '#c9d2de', road: '#ffffff', major: '#fff6e0' },
+  dark: { ground: '#12161c', building: '#1b212a', casing: '#0e1217', road: '#2c333d', major: '#3d4552' },
+};
+
 export interface MapViewport {
   /** Map point at the canvas center. */
   center: Point;
@@ -40,6 +54,8 @@ export interface DrawOptions {
   labels?: boolean;
   /** Smallest drawn road width (px), so thin streets stay visible zoomed out. */
   minRoadPx?: number;
+  /** Drawn plainly in these colors instead of the HUD's. */
+  palette?: MapPalette;
 }
 
 /** Canvas pixel of a map point, for a canvas `w` x `h` (device pixels). */
@@ -59,8 +75,9 @@ export function toMap(q: Point, view: MapViewport, w: number, h: number): Point 
 
 export function drawMap(ctx: CanvasRenderingContext2D, data: MapViewData, view: MapViewport, opts: DrawOptions = {}) {
   const { width: w, height: h } = ctx.canvas;
-  const hasEdge = data.edge.length >= 3;
-  ctx.fillStyle = hasEdge ? MAP_COLORS.outside : MAP_COLORS.ground;
+  const { palette } = opts;
+  const hasEdge = !palette && data.edge.length >= 3;
+  ctx.fillStyle = palette?.ground ?? (hasEdge ? MAP_COLORS.outside : MAP_COLORS.ground);
   ctx.fillRect(0, 0, w, h);
   // The box of map space the canvas shows (its corners, whatever the rotation).
   const corners = [toMap([0, 0], view, w, h), toMap([w, 0], view, w, h), toMap([0, h], view, w, h), toMap([w, h], view, w, h)];
@@ -92,7 +109,7 @@ export function drawMap(ctx: CanvasRenderingContext2D, data: MapViewData, view: 
   }
 
   if (opts.buildings !== false) {
-    ctx.fillStyle = MAP_COLORS.building;
+    ctx.fillStyle = palette?.building ?? MAP_COLORS.building;
     ctx.beginPath();
     for (const i of near.buildings) {
       const ring = data.buildings[i];
@@ -103,9 +120,19 @@ export function drawMap(ctx: CanvasRenderingContext2D, data: MapViewData, view: 
   }
 
   const minWidth = (opts.minRoadPx ?? 1.5) / view.scale;
+  if (palette) {
+    ctx.strokeStyle = palette.casing;
+    for (const i of near.roads) {
+      const r = data.roads[i];
+      ctx.lineWidth = Math.max(minWidth, r.w * 0.9) + 2.5 / view.scale;
+      ctx.beginPath();
+      r.points.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+      ctx.stroke();
+    }
+  }
   for (const i of near.roads) {
     const r = data.roads[i];
-    ctx.strokeStyle = MAP_COLORS.road[r.kind];
+    ctx.strokeStyle = palette ? (r.kind === 'major' ? palette.major : palette.road) : MAP_COLORS.road[r.kind];
     ctx.lineWidth = Math.max(minWidth, r.w * 0.9);
     ctx.beginPath();
     r.points.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));

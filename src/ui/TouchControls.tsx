@@ -1,16 +1,15 @@
 /**
  * On-screen controls for touch screens, laid out for a phone held sideways: steering on the
- * left, handbrake, brake and gas on the right (look back above the gas), reset and pause at
- * the top right. Each
- * button holds its control while a finger is on it (several at once), writing to the drive
+ * left, handbrake, brake and gas on the right (look back above the gas). The
+ * tablet and its apps are the HUD's, at the top right. Each button holds its control while a finger is on it (several at once), writing to the drive
  * session the car reads every physics step.
  */
 import { useEffect, type ReactNode } from 'react';
 import type { DriveKeys } from '../car/controls';
 import type { DriveSession } from '../scene/driveSession';
-import { Chevron, Handbrake, LookBack, Pause, Reset } from './icons';
+import { Chevron, Handbrake, LookBack } from './icons';
 
-export function TouchControls({ session, onPause }: { session: DriveSession; onPause: () => void }) {
+export function TouchControls({ session }: { session: DriveSession }) {
   // Let go of everything when the controls go away (pause, big map, leaving).
   useEffect(() => {
     const release = () => session.releaseTouch();
@@ -23,14 +22,6 @@ export function TouchControls({ session, onPause }: { session: DriveSession; onP
 
   return (
     <div className="touch-controls" onContextMenu={(e) => e.preventDefault()}>
-      <div className="top">
-        <button type="button" className="pad small" aria-label="Reset the car" onClick={() => session.requestReset()}>
-          <Reset />
-        </button>
-        <button type="button" className="pad small" aria-label="Pause" onClick={onPause}>
-          <Pause />
-        </button>
-      </div>
       <div className="steer">
         <Hold session={session} control="left" label="Steer left" className="round">
           <Chevron dir="left" />

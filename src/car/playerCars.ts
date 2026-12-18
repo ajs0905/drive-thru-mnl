@@ -1,5 +1,5 @@
 /**
- * The player's cars, the ones in the CARS tab (game/cars.ts): three of IceMaan's free low
+ * The player's cars, the ones in the Showroom (game/cars.ts): three of IceMaan's free low
  * poly cars, converted by tools/cars/build.py (public/models/cars). Sizes, wheel spots and
  * the reverse lamps are measured from the model files (tests/playerModels.test.ts checks
  * they still match).

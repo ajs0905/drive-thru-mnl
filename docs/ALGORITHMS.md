@@ -76,7 +76,7 @@ Kamote Mode, in `src/kamote/`: plain TypeScript with no rendering, stepped by th
 - **Per-frame sun shadows** for anything moving (the shadow map itself re-renders only every few frames).
 - **LRU tile caching** for the minimap and the full map.
 - **Baked light maps** for the parking decks: lamp pools, daylight from the open sides and entrances, and shade under parked cars and round columns, worked out once per building into a small texture that everything under the decks is lit by.
-- **A small software rasterizer** (`tools/car-thumbs.ts`) that draws the CARS tab's pictures from the models, with the game's sky reflections.
+- **A small software rasterizer** (`tools/car-thumbs.ts`) that draws the Showroom's pictures from the models, with the game's sky reflections.
 
 ## Map QA and determinism
 

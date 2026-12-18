@@ -8,50 +8,6 @@ import type { CSSProperties } from 'react';
  */
 const WHITE = '#ffffff';
 
-export function ArrowRight({ size = 24, color = WHITE }: { size?: number; color?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M5 12h14" />
-      <path d="M13 6l6 6-6 6" />
-    </svg>
-  );
-}
-
-export function ArrowUp({ size = 24, color = WHITE }: { size?: number; color?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 20V5" />
-      <path d="M6 11l6-6 6 6" />
-    </svg>
-  );
-}
-
-export function Check({ size = 20, color = WHITE }: { size?: number; color?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M5 12l5 5 9-10" />
-    </svg>
-  );
-}
-
-export function Busy({ size = 20, color = WHITE }: { size?: number; color?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={3} aria-hidden="true">
-      <circle cx="12" cy="12" r="7" strokeDasharray="30 14">
-        <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="1s" repeatCount="indefinite" />
-      </circle>
-    </svg>
-  );
-}
-
-export function Todo({ size = 20, color = WHITE }: { size?: number; color?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.5} aria-hidden="true">
-      <circle cx="12" cy="12" r="6" />
-    </svg>
-  );
-}
-
 export function Handbrake({ size = 24, color = WHITE }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -73,24 +29,6 @@ export function LookBack({ size = 26, color = WHITE }: { size?: number; color?: 
   );
 }
 
-export function Pause({ size = 18, color = WHITE }: { size?: number; color?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill={color} aria-hidden="true">
-      <rect x="5" y="4" width="5" height="16" rx="1.5" />
-      <rect x="14" y="4" width="5" height="16" rx="1.5" />
-    </svg>
-  );
-}
-
-export function Reset({ size = 20, color = WHITE }: { size?: number; color?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 12a8 8 0 1 0 2.4-5.7" />
-      <path d="M4 4v5h5" />
-    </svg>
-  );
-}
-
 export function Close({ size = 20, color = WHITE }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" aria-hidden="true">
@@ -100,19 +38,55 @@ export function Close({ size = 20, color = WHITE }: { size?: number; color?: str
   );
 }
 
-export function Lock({ size = 14, color = WHITE }: { size?: number; color?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="5" y="11" width="14" height="10" rx="2" />
-      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-    </svg>
-  );
-}
-
 export function Chevron({ dir, size = 32, color = WHITE }: { dir: 'left' | 'right'; size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={dir === 'left' ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'} />
+    </svg>
+  );
+}
+
+/**
+ * The HUD's buttons at the top right, drawn as one set: each fills the same 32 x 24 box and
+ * stands on its bottom edge, so they line up and look the same size. White, with the second
+ * list cut out of the first (a part with a width is a stroke).
+ */
+const CIRCLE = (x: number, y: number, r: number) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+const GLYPHS: Record<'laladrop' | 'kamotecam' | 'showroom' | 'tablet', { fill: [d: string, width?: number][]; cut: [d: string, width?: number][]; over?: string; scale?: number }> = {
+  laladrop: {
+    fill: [['M16 .5 27.5 6V18L16 23.5 4.5 18V6Z']],
+    cut: [['M4.5 6 16 11.6 27.5 6M16 11.6V24M10.2 3.2 21.8 8.8', 1.8]],
+  },
+  kamotecam: {
+    fill: [['M4 18.4H28V23.5H4Z'], ['M7.6 17V15.8a8.4 8.4 0 0 1 16.8 0V17Z'], ['M16 1.7V4.3M5.4 5 7.4 7M26.6 5 24.6 7', 2.4]],
+    cut: [['M11.4 14.8a5 5 0 0 1 3.4-4.2', 1.8]],
+  },
+  showroom: {
+    fill: [['M.5 19.6V14.4C.5 13.2 1.3 12.3 2.5 12L7.4 10.9 11.1 4.9C11.7 3.9 12.5 3.4 13.6 3.4H20.4C21.5 3.4 22.3 3.8 22.9 4.7L27 10.4 29.5 11.1C30.8 11.4 31.5 12.3 31.5 13.5V19.6Z']],
+    cut: [['M10.6 10.4 13.2 6.1H16.2V10.4ZM18 6.1H20.5L23.5 10.4H18Z'], [CIRCLE(8, 19.4, 5.4)], [CIRCLE(24, 19.4, 5.4)]],
+    over: CIRCLE(8, 19.4, 4.1) + CIRCLE(24, 19.4, 4.1),
+    // The widest by its shape: a little smaller, so it doesn't look bigger than the rest.
+    scale: 0.92,
+  },
+  tablet: {
+    fill: [['M5 1.5H27A3 3 0 0 1 30 4.5V20.5A3 3 0 0 1 27 23.5H5A3 3 0 0 1 2 20.5V4.5A3 3 0 0 1 5 1.5Z']],
+    cut: [['M5 4.5H24V20.5H5Z'], [CIRCLE(27, 12.5, 1.4)]],
+  },
+};
+
+export function HudGlyph({ name }: { name: keyof typeof GLYPHS }) {
+  const { fill, cut, over, scale = 1 } = GLYPHS[name];
+  const parts = (list: [d: string, width?: number][], color: string) => list.map(([d, width]) => <path key={d} d={d} fill={width ? 'none' : color} stroke={width ? color : 'none'} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />);
+  return (
+    <svg viewBox="0 0 32 24" aria-hidden="true">
+      <mask id={`hud-${name}`} maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="24">
+        <g transform={`translate(${16 * (1 - scale)} ${23.5 * (1 - scale)}) scale(${scale})`}>
+          {parts(fill, '#fff')}
+          {parts(cut, '#000')}
+          {over && <path d={over} fill="#fff" />}
+        </g>
+      </mask>
+      <path d="M0 0h32v24H0z" fill={WHITE} mask={`url(#hud-${name})`} />
     </svg>
   );
 }

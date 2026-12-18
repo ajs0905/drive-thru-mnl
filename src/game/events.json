@@ -12,15 +12,25 @@
     { "id": "seventh-arcade", "name": "Seventh Avenue Arcade", "kind": "landmark", "road": "way/617111195", "s": 120 },
     { "id": "c5-hub", "name": "C5 Logistics Hub", "kind": "bay", "road": "way/238981582/1", "s": 90 },
     { "id": "reserve-bank", "name": "Fort Reserve Bank", "kind": "landmark", "road": "way/27443032", "s": 38 },
-    { "id": "mckinley-gallery", "name": "McKinley Gallery", "kind": "landmark", "road": "way/29127361", "s": 35 }
+    { "id": "mckinley-gallery", "name": "McKinley Gallery", "kind": "landmark", "road": "way/29127361", "s": 35 },
+    { "id": "fifth-office", "name": "Office tower, 5th Avenue", "kind": "landmark", "road": "way/425382118", "s": 55 },
+    { "id": "condo-38th", "name": "Condo, 38th Street", "kind": "landmark", "road": "way/96489259", "s": 68 },
+    { "id": "dorm-university", "name": "Dorm, University Parkway", "kind": "landmark", "road": "way/749508465", "s": 21 },
+    { "id": "office-26th", "name": "Office, 26th Street", "kind": "landmark", "road": "way/897494051", "s": 95 },
+    { "id": "garage", "name": "Garage", "kind": "bay", "road": "way/750563082", "s": 65 }
   ],
   "runs": [
-    { "id": "morning-parcels", "name": "Morning Parcels", "kind": "courier", "cargo": "Parcels", "from": "bay-26th", "to": "science-dome" },
-    { "id": "bakery-run", "name": "Bakery Run", "kind": "courier", "cargo": "Bread and pastries", "from": "bay-forbes", "to": "circle-park" },
-    { "id": "mall-restock", "name": "Mall Restock", "kind": "courier", "cargo": "Store stock", "from": "bay-kalayaan", "to": "uptown-atrium" },
-    { "id": "fresh-produce", "name": "Fresh Produce", "kind": "courier", "cargo": "Fruit and vegetables", "from": "bay-santos", "to": "market-hall" },
-    { "id": "gadget-drop", "name": "Gadget Drop", "kind": "courier", "cargo": "Phones and laptops", "from": "c5-hub", "to": "seventh-arcade" },
-    { "id": "cash-transfer", "name": "Cash Transfer", "kind": "vault", "cargo": "Sealed cash boxes", "from": "bay-forbes", "to": "reserve-bank" },
-    { "id": "gallery-pieces", "name": "Gallery Pieces", "kind": "vault", "cargo": "Framed paintings", "from": "reserve-bank", "to": "mckinley-gallery" }
+    { "id": "morning-parcels", "name": "Morning Parcels", "kind": "courier", "type": "parcel", "cargo": "Parcels", "from": "bay-26th", "to": "science-dome" },
+    { "id": "office-papers", "name": "Office Papers", "kind": "courier", "type": "document", "cargo": "Documents", "from": "bay-26th", "to": "fifth-office" },
+    { "id": "mall-restock", "name": "Mall Restock", "kind": "courier", "type": "large", "cargo": "Store stock", "from": "bay-kalayaan", "to": "uptown-atrium" },
+    { "id": "gadget-drop", "name": "Gadget Drop", "kind": "courier", "type": "electronics", "cargo": "Phones and laptops", "from": "c5-hub", "to": "seventh-arcade" },
+    { "id": "gallery-pieces", "name": "Gallery Pieces", "kind": "vault", "type": "fragile", "cargo": "Framed paintings", "from": "reserve-bank", "to": "mckinley-gallery" },
+    { "id": "cash-transfer", "name": "Cash Transfer", "kind": "vault", "type": "valuables", "cargo": "Sealed cash boxes", "from": "bay-forbes", "to": "reserve-bank" },
+    { "id": "burger-combo", "name": "Burger Combo", "kind": "courier", "type": "burger", "cargo": "Burgers and fries", "from": "circle-park", "to": "condo-38th" },
+    { "id": "pizza-night", "name": "Pizza Night", "kind": "courier", "type": "pizza", "cargo": "Pizzas", "from": "uptown-atrium", "to": "fifth-office" },
+    { "id": "milk-tea-run", "name": "Milk Tea Run", "kind": "courier", "type": "drinks", "cargo": "Milk tea", "from": "seventh-arcade", "to": "dorm-university" },
+    { "id": "rice-meals", "name": "Rice Meals", "kind": "courier", "type": "rice", "cargo": "Rice meals", "from": "market-hall", "to": "office-26th" },
+    { "id": "bakery-run", "name": "Bakery Run", "kind": "courier", "type": "dessert", "cargo": "Bread and pastries", "from": "bay-forbes", "to": "circle-park" },
+    { "id": "fresh-produce", "name": "Fresh Produce", "kind": "courier", "type": "groceries", "cargo": "Fruit and vegetables", "from": "bay-santos", "to": "market-hall" }
   ]
 }

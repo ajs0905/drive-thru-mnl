@@ -5,7 +5,7 @@
  *
  * The car appears at `start` (Play starts at High Street), or, without one (the debug map
  * view), on the road nearest to where the camera was looking, facing roughly the way the
- * camera faced. `paused` stops the physics (loading screen, pause menu, big map). The ground is flat; everything else solid or drivable is
+ * camera faced. `paused` stops the physics (loading screen, tablet, big map). The ground is flat; everything else solid or drivable is
  * built from the map when driving starts (geometry/collision.ts) as two static triangle
  * meshes: walls (buildings, walls and fences, the playable edge), which the chase camera
  * keeps in front of, and structures (flyover decks and ramps, footbridge sides, posts).
@@ -24,7 +24,7 @@
  * cars, `car` swaps the player's car (`?drive=` a cop or any player's car) and `lineup` parks the five cops
  * behind the start (`?cops`, CopLineup.tsx).
  *
- * The player's car is the one picked in the CARS tab (`playerCar`, car/playerCars.ts).
+ * The player's car is the one picked in the Showroom (`playerCar`, car/playerCars.ts).
  * Picking another mid-drive (the menu pauses the game) puts it where the old one was.
  */
 import { useThree } from '@react-three/fiber';
@@ -146,7 +146,7 @@ export default function Drive({
     const s = spawnOnRoad(map, [target.x, -target.z], facing) ?? { p: [target.x, -target.z], heading: facing };
     return { position: [s.p[0], GROUND_Y + restLift(firstSpec), -s.p[1]] as [number, number, number], yaw: yawForHeading(s.heading) };
   }, [map, get, start, firstSpec]);
-  // Another car picked in the CARS tab: it takes the old one's place (where it was last drawn, facing the same way).
+  // Another car picked in the Showroom: it takes the old one's place (where it was last drawn, facing the same way).
   const [swap, setSwap] = useState<{ spec: CarSpec; spawn: CarSpawn } | null>(null);
   if (spec !== (swap?.spec ?? firstSpec)) {
     const c = session?.car;

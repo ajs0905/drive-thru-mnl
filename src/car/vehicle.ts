@@ -258,7 +258,7 @@ function settle(body: RAPIER.RigidBody, rot: { x: number; y: number; z: number; 
   body.setLinvel({ x: x * k, y, z: z * k }, true);
 }
 
-/** Reset (R, the reset button, or upside down for a while): how often, and where the ground is looked for. */
+/** Reset (R, the tablet's Reset Car, or upside down for a while): how often, and where the ground is looked for. */
 export const RESET = {
   /** Presses closer together than this (seconds) are ignored, so spamming reset can't stack anything. */
   cooldown: 0.5,

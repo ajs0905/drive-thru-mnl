@@ -51,7 +51,7 @@ function read(path: string): Map<string, Part> {
 
 const world = (p: Part) => ({ min: p.min.map((v, k) => v + p.at[k]), max: p.max.map((v, k) => v + p.at[k]) });
 
-it('has a model and a spec for every car in the CARS tab, and the same starter', () => {
+it('has a model and a spec for every car in the Showroom, and the same starter', () => {
   expect(CARS.map((c) => c.id).sort()).toEqual([...PLAYER_CAR_IDS].sort());
   expect(STARTER_CAR).toBe(STARTER);
   expect(CARS.find((c) => c.id === STARTER_CAR)?.price).toBe(0);

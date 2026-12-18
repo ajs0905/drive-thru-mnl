@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buyCar, creditGetaway, creditRun, loadSave, MAX_PESOS, NEW_SAVE, parseSave, payFine, SAVE_KEY, writeSave, type SaveStorage } from './save';
+import { buyCar, creditGetaway, creditRun, loadSave, MAX_PESOS, NEW_SAVE, parseSave, payFine, recordChase, SAVE_KEY, writeSave, type ChaseRecord, type Save, type SaveStorage } from './save';
 import { CARS } from './cars';
 
 const memory = (): SaveStorage & { data: Map<string, string> } => {
@@ -129,5 +129,15 @@ describe("Kamote Mode's fines and payouts", () => {
   it('reads the counts back, and drops impossible ones', () => {
     expect(parseSave(JSON.stringify({ busted: 4, escaped: 2, bestGetaway: 3 }))).toMatchObject({ busted: 4, escaped: 2, bestGetaway: 3 });
     expect(parseSave(JSON.stringify({ busted: -1, escaped: 'x', bestGetaway: 9 }))).toMatchObject({ busted: 0, escaped: 0, bestGetaway: 0 });
+  });
+
+  it('keeps the last four chases, newest first, and the records over all of them', () => {
+    const chase = (n: number, away = true): ChaseRecord => ({ away, level: 2, time: n * 10, violations: n, disabled: 1, pesos: 100 });
+    let s: Save = NEW_SAVE;
+    for (let n = 1; n <= 5; n++) s = recordChase(s, chase(n, n !== 3));
+    expect(s.chases.map((c) => c.violations)).toEqual([5, 4, 3, 2]);
+    expect([s.longestChase, s.copsDisabled, s.chaseEarnings]).toEqual([50, 5, 400]);
+    expect(parseSave(JSON.stringify(s))).toEqual(s);
+    expect(parseSave(JSON.stringify({ chases: [{ level: 9 }, null, chase(1)], longestChase: -2 }))).toMatchObject({ chases: [chase(1)], longestChase: 0 });
   });
 });

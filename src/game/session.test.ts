@@ -10,7 +10,7 @@ import { COOLDOWN, EVADE, FINES } from '../kamote/chase';
 import { LAY_LOW } from '../kamote/layLow';
 import { anchorPose } from '../routing/graph';
 import { pointOnRoute } from '../routing/route';
-import { EVENTS, parseEvents } from './events';
+import { CARGO_TYPES, EVENTS, parseEvents } from './events';
 import { ARRIVE } from './run';
 import { GameSession, type CarState, type Pose } from './session';
 import type { SaveStorage } from './save';
@@ -288,5 +288,45 @@ describe("a cop's route to the player", () => {
     const cop = pose(x.trimStart + 90, back);
     const player = pose(x.trimStart + 30, back);
     expect(game.copRoute(cop, player)!.length).toBeLessThan(80);
+  });
+});
+
+describe('the tablet', () => {
+  it('sorts twelve runs into six packages and six food orders', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    const modes = game.runs.map((r) => CARGO_TYPES[r.type].mode);
+    expect([modes.filter((m) => m === 'package').length, modes.filter((m) => m === 'food').length]).toEqual([6, 6]);
+    expect(new Set(game.runs.map((r) => r.type)).size).toBe(12);
+    for (const r of game.runs) expect(game.plan(r.id)?.route.length, r.id).toBeGreaterThan(400);
+  });
+
+  it('puts the car at the garage, but not during a run', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    const poses: unknown[] = [];
+    game.setTeleport((p) => poses.push(p));
+    expect(game.toGarage()).toBe(true);
+    expect(poses).toHaveLength(1);
+    game.teleportStart('morning-parcels');
+    expect(game.toGarage()).toBe(false);
+  });
+
+  it('holds the car while a trip loads', () => {
+    const game = new GameSession(memory());
+    expect(game.holding).toBe(false);
+    game.park(true);
+    expect(game.holding).toBe(true);
+  });
+
+  it('lists the five hideouts nearest first, with a way to each', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    const a = game.place('bay-26th')!;
+    game.tick(car(a.p, a.heading), 1 / 60);
+    const list = game.hideoutList();
+    expect(list).toHaveLength(5);
+    expect(list.every((h) => h.route !== null)).toBe(true);
+    expect(list.map((h) => h.meters)).toEqual(list.map((h) => h.meters).sort((x, y) => x - y));
   });
 });

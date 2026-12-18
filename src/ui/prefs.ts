@@ -8,7 +8,7 @@
  * The stats switch was renamed once (`.v2`): a phone that had it on from testing an earlier
  * build starts with it off again.
  */
-const KEYS = { stats: 'drive-thru-mnl.show-stats.v2', flashing: 'drive-thru-mnl.reduce-flashing' };
+const KEYS = { stats: 'drive-thru-mnl.show-stats.v2', flashing: 'drive-thru-mnl.reduce-flashing', dark: 'drive-thru-mnl.tablet-dark' };
 
 function read(key: string): string | null {
   try {
@@ -52,4 +52,13 @@ export function loadReduceFlashing(): boolean {
 
 export function saveReduceFlashing(on: boolean) {
   write(KEYS.flashing, on ? 'on' : 'off');
+}
+
+/** Dark mode for the tablet's apps (off unless turned on). */
+export function loadDark(): boolean {
+  return read(KEYS.dark) === 'on';
+}
+
+export function saveDark(on: boolean) {
+  write(KEYS.dark, on ? 'on' : 'off');
 }

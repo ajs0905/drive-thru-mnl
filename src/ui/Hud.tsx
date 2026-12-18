@@ -12,12 +12,20 @@ import type { GameSession } from '../game/session';
 import { headingUpRotation, type MapViewData } from '../geometry/mapView';
 import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
-import { CarArrow } from './icons';
+import { CarArrow, HudGlyph } from './icons';
+import type { AppId } from './tablet/icons';
 import { COOLDOWN } from '../kamote/chase';
 import { copArrowColors, drawCopArrow, drawHideout, drawRoute, drawSearchRing, drawStop, hideoutSpots, nearestSpot, MAP_ARROW, MAP_COLORS, QUIET_COP, QUIET_COP_NEAR, ROUTE_COLORS, toCanvas, type MapViewport } from './mapCanvas';
 import { MapTiles } from './mapTiles';
 import { RunHud } from './RunHud';
 import { StreetSign } from './streetSign';
+
+/** The apps beside the tablet button, and the key that opens each. */
+const SHORTCUTS: [app: 'laladrop' | 'kamotecam' | 'showroom', name: string, key: string][] = [
+  ['laladrop', 'LalaDrop', 'P'],
+  ['kamotecam', 'KamoteCam', 'C'],
+  ['showroom', 'the Showroom', 'B'],
+];
 
 /** Minimap: meters across, redraws per second; street sign: seconds between lookups (when it shows: streetSign.ts). */
 const HUD = { minimapMeters: 300, minimapFps: 20, streetEvery: 0.25 };
@@ -27,7 +35,7 @@ export function Hud({
   view,
   streetAt,
   onMap,
-  onModes,
+  onTablet,
   game,
   touch,
   active = true,
@@ -39,8 +47,8 @@ export function Hud({
   view: MapViewData;
   streetAt: (p: Point, raised?: boolean, heading?: number) => string | undefined;
   onMap: () => void;
-  /** Opens the modes and cars menu. */
-  onModes: () => void;
+  /** Picks up the tablet, which pauses the game: on its home screen, or straight on an app. */
+  onTablet: (on: 'home' | AppId) => void;
   /** The run in play and the GPS route, drawn on the minimap. */
   game: GameSession;
   touch: boolean;
@@ -94,14 +102,16 @@ export function Hud({
         <div className="face">{street.name}</div>
       </div>
       <div className="hud-top-right">
-        <button type="button" className="sign modes-btn" onClick={onModes}>
-          <span className="face">MODES / CARS</span>
+        {SHORTCUTS.map(([app, name, key]) => (
+          <button key={app} type="button" aria-label={`Open ${name} (pauses)`} onClick={() => onTablet(app)}>
+            <HudGlyph name={app} />
+            {!touch && <kbd>{key}</kbd>}
+          </button>
+        ))}
+        <button type="button" aria-label="Open the tablet (pauses)" onClick={() => onTablet('home')}>
+          <HudGlyph name="tablet" />
+          {!touch && <kbd>ESC</kbd>}
         </button>
-        {!touch && (
-          <div className="pause-hint">
-            <kbd>ESC</kbd> Pause
-          </div>
-        )}
       </div>
       <RunHud game={game} />
       <button type="button" className="minimap" aria-label="Open the big map" onClick={onMap}>

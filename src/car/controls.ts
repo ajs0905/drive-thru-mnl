@@ -50,7 +50,7 @@ export interface DriveCommand {
 
 export const NO_KEYS: DriveKeys = { up: false, down: false, left: false, right: false, handbrake: false, lookBack: false };
 
-/** Keyboard code -> the control it drives (WASD and the arrow keys, space for the handbrake, C to look back). */
+/** Keyboard code -> the control it drives (WASD and the arrow keys, space for the handbrake, L to look back). */
 export const KEY_BINDINGS: Record<string, keyof DriveKeys> = {
   KeyW: 'up',
   ArrowUp: 'up',
@@ -61,7 +61,7 @@ export const KEY_BINDINGS: Record<string, keyof DriveKeys> = {
   KeyD: 'right',
   ArrowRight: 'right',
   Space: 'handbrake',
-  KeyC: 'lookBack',
+  KeyL: 'lookBack',
 };
 
 export function inputFromKeys(k: DriveKeys): DriveInput {

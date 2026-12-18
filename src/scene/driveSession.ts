@@ -89,7 +89,7 @@ export class DriveSession {
     return t;
   }
 
-  /** Asks for a reset (the reset button, the pause menu). */
+  /** Asks for a reset (the tablet's Reset Car). */
   requestReset() {
     this.resetAsked = true;
   }

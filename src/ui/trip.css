@@ -1,0 +1,215 @@
+/* The trip loading screens (TripLoading.tsx). Their moments are TRIP's in trip.ts. */
+.trip {
+  --s: max(1px, 100cqh / 514);
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  color: #fff;
+  font-family: var(--sign-font);
+  font-style: italic;
+  font-weight: 900;
+}
+.touch .trip {
+  --s: 1px;
+}
+.trip-back,
+.trip-lines,
+.trip-green {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.trip-lines i {
+  position: absolute;
+  left: 0;
+  border-radius: 8px;
+  animation: trip-line linear infinite;
+}
+@keyframes trip-line {
+  from {
+    transform: translateX(105cqw);
+  }
+  to {
+    transform: translateX(-35cqw);
+  }
+}
+.trip-text {
+  position: absolute;
+  left: calc(48 * var(--s));
+  top: 50%;
+  translate: 0 -50%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(8 * var(--s));
+  white-space: nowrap;
+  letter-spacing: -0.5px;
+  line-height: 1;
+}
+.trip-to {
+  font-size: calc(15 * var(--s));
+  letter-spacing: 4px;
+}
+.trip-by {
+  font-size: calc(13 * var(--s));
+  letter-spacing: 1.5px;
+}
+
+.trip-app {
+  margin-left: 0.8em;
+}
+
+/* Speed lines. */
+.trip.lines .trip-back {
+  background: #0f1217;
+}
+.trip.lines.leaving .trip-back {
+  animation: trip-out 600ms cubic-bezier(0.22, 0.61, 0.36, 1) 450ms both;
+}
+.trip.lines .trip-lines {
+  opacity: 0.6;
+}
+.trip.lines.leaving .trip-lines {
+  animation: trip-out 800ms ease-out 600ms both;
+}
+.trip.lines .trip-text {
+  text-shadow: 0 0 10px rgba(15, 18, 23, 0.95), 0 0 22px rgba(15, 18, 23, 0.9), 0 2px 4px rgba(0, 0, 0, 0.85);
+  animation: trip-text-in 300ms ease-out both;
+}
+.trip.lines.leaving .trip-text {
+  animation: trip-text-back 300ms ease-in 150ms both;
+}
+.trip.lines .trip-to {
+  color: #ffd23f;
+}
+.trip.lines .trip-by {
+  color: #c9d2de;
+}
+.trip.lines .trip-by span {
+  color: #3ccf6e;
+}
+.trip-bar {
+  width: calc(220 * var(--s));
+  height: calc(6 * var(--s));
+  margin-top: 4px;
+  background: #ffd23f;
+  transform-origin: 0 50%;
+  animation: trip-fill 2400ms linear 300ms both;
+}
+@keyframes trip-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes trip-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes trip-text-in {
+  from {
+    transform: translateX(-120px);
+    opacity: 0;
+  }
+}
+@keyframes trip-text-back {
+  to {
+    transform: translateX(-120px);
+    opacity: 0;
+  }
+}
+
+/* Yellow in, green out. */
+.trip.wipe {
+  color: #12161c;
+}
+.trip.wipe .trip-back {
+  background: #ffd23f;
+  animation: trip-wipe 260ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.trip.wipe.leaving .trip-back {
+  animation: trip-gone 1ms linear 550ms forwards;
+}
+.trip-ghost {
+  position: absolute;
+  right: calc(-250 * var(--s));
+  bottom: calc(-34 * var(--s));
+  font-size: calc(170 * var(--s));
+  line-height: 1;
+  color: #f2c21f;
+  animation: trip-drift 3400ms linear both;
+}
+.trip.wipe .trip-text {
+  left: calc(56 * var(--s));
+  animation: trip-text-right 250ms ease-out 200ms both;
+}
+.trip.wipe.leaving .trip-text {
+  animation: trip-text-left 200ms ease-in both;
+}
+.trip-green {
+  background: #1f9d55;
+  transform: translateX(-101%);
+}
+.trip.wipe.leaving .trip-green {
+  animation: trip-green-in 450ms cubic-bezier(0.55, 0, 0.45, 1) 50ms forwards, trip-green-out 550ms cubic-bezier(0.55, 0, 0.45, 1) 600ms forwards;
+}
+@keyframes trip-wipe {
+  from {
+    transform: translateX(-101%);
+  }
+}
+@keyframes trip-gone {
+  to {
+    visibility: hidden;
+  }
+}
+@keyframes trip-drift {
+  from {
+    transform: translateX(60px);
+  }
+  to {
+    transform: translateX(-60px);
+  }
+}
+@keyframes trip-text-right {
+  from {
+    transform: translateX(140px);
+    opacity: 0;
+  }
+}
+@keyframes trip-text-left {
+  to {
+    transform: translateX(-80px);
+    opacity: 0;
+  }
+}
+@keyframes trip-green-in {
+  to {
+    transform: none;
+  }
+}
+@keyframes trip-green-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(101%);
+  }
+}
+
+/* The game easing back in under it. */
+.app.arriving canvas[data-engine] {
+  animation: trip-arrive 800ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes trip-arrive {
+  from {
+    transform: scale(1.14);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trip-lines i,
+  .app.arriving canvas[data-engine] {
+    animation: none;
+  }
+}

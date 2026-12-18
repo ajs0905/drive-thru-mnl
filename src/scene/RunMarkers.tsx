@@ -21,6 +21,9 @@ const BAY = { curtain: 7, line: 0.28, fill: 0.22 };
 /** The outline and the fill sit just above the highest road surface (avenues). */
 const LIFT = { line: ROAD_Y.major + 0.05, fill: ROAD_Y.major + 0.04 };
 
+/** Drawn (at no brightness) for this many frames at first, under the loading screen: its shaders are compiled there, not at a run's GO!. */
+const WARM_FRAMES = 3;
+
 function glowMaterial(look: 'curtain' | 'line' | 'fill'): ShaderMaterial {
   const alpha = look === 'curtain' ? 'pow(1.0 - vUv.y, 1.8) * 0.5' : look === 'line' ? '0.85' : BAY.fill.toFixed(2);
   return new ShaderMaterial({
@@ -90,7 +93,7 @@ export function RunMarkers({ game }: { game: GameSession }) {
       group.add(m);
     }
     group.visible = false;
-    return { group, meshes, materials };
+    return { group, meshes, materials, warm: WARM_FRAMES };
   }, []);
   useEffect(
     () => () => {
@@ -104,12 +107,16 @@ export function RunMarkers({ game }: { game: GameSession }) {
 }
 
 /** Shows the bay at the run's current stop (the pickup, then the drop-off), pulsing. */
-function place(built: { group: Group; materials: ShaderMaterial[] }, game: GameSession, time: number) {
+function place(built: { group: Group; materials: ShaderMaterial[]; warm: number }, game: GameSession, time: number) {
   const run = game.run;
   const phase = run?.phase;
   // Not at the pickup once there (the intro and countdown): the car stands in it.
   const kind = phase === 'to-pickup' ? 'pickup' : phase === 'running' ? 'dropoff' : null;
-  built.group.visible = kind !== null;
+  built.group.visible = kind !== null || built.warm > 0;
+  if (!kind && built.warm > 0) {
+    built.warm--;
+    for (const m of built.materials) m.uniforms.strength.value = 0;
+  }
   if (!run || !kind) return;
   const [p, heading] = kind === 'pickup' ? [run.pickup, run.pickupHeading] : [run.dropoff, run.dropoffHeading];
   built.group.position.set(p[0], 0, -p[1]);

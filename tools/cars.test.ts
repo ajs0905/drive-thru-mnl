@@ -37,7 +37,7 @@ it('finds four wheels and both pairs of lamps on every traffic model in public/m
   }
 });
 
-it('has a picture for every car in the CARS tab (tools/car-thumbs.ts)', () => {
+it('has a picture for every car in the Showroom (tools/car-thumbs.ts)', () => {
   for (const car of CARS) {
     const png = readPng(readFileSync(`public/${car.picture}`));
     expect([png.width, png.height]).toEqual([320, 160]);

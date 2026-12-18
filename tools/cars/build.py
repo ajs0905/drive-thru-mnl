@@ -1,4 +1,4 @@
-"""The player's cars (the CARS tab): converts IceMaan's free low poly cars (CC0, itch.io,
+"""The player's cars (the Showroom): converts IceMaan's free low poly cars (CC0, itch.io,
 binary FBX, see public/models/CREDITS.md) into the game's car format.
 
     python3 tools/cars/build.py "<folder with the unzipped packs>" public/models/cars
