@@ -1,0 +1,624 @@
+/*
+ * The main menu, its pages (Settings, How it's built), the loading screen after PLAY and
+ * the popups. Sizes are the design's own pixels times --u, one design pixel on this
+ * screen: each shape of screen (phone upright, tablet upright, everything wide) has one
+ * fixed design, scaled to fit and never stretched.
+ */
+.menu,
+.page,
+.load {
+  --u: calc(100cqh / 768);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: #fff;
+  background: #0e1217;
+  font-family: var(--sign-font);
+}
+.menu-items text,
+.page h1,
+.page-back,
+.page-tabs button,
+.page-row b,
+.load-status,
+.load-turn,
+.popup b,
+.popup button {
+  font-family: 'Montserrat', var(--sign-font);
+  font-weight: 900;
+  font-style: italic;
+}
+.menu button,
+.page button,
+.popup button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* ---------- Main menu ---------- */
+.menu {
+  z-index: 20;
+  /* The words never get too small to tap on a short screen. */
+  --i: max(var(--u), 0.66px);
+}
+/* The photo covers the screen; the logo sits on it at a fixed spot over the car. */
+.menu-photo {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  height: max(100cqh, 100cqw * 9 / 16);
+  aspect-ratio: 16 / 9;
+  transform: translateX(-50%);
+}
+.menu-photo picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.menu-logo {
+  position: absolute;
+  left: 30%;
+  top: 9.3%;
+  width: 39.2%;
+}
+.menu-items {
+  position: absolute;
+  right: calc(34 * var(--i));
+  top: calc(100cqh - 250 * var(--i));
+  display: flex;
+  flex-direction: column;
+  gap: calc(5 * var(--i));
+}
+.menu-item {
+  --size: 50;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  height: calc(var(--size) * var(--i));
+  transition: height 160ms ease-out;
+}
+.menu-item.on {
+  --size: 64;
+}
+.menu-item button {
+  flex: none;
+  transform-origin: 100% 100%;
+  transform: perspective(calc(700 * var(--i))) rotateY(-20deg) rotate(3deg) scale(0.78125);
+  transition: transform 160ms ease-out;
+}
+.menu-item.on button {
+  transform: perspective(calc(700 * var(--i))) rotateY(-20deg) rotate(3deg) scale(1);
+}
+.menu-items svg {
+  display: block;
+  height: calc(64 * var(--i));
+  overflow: visible;
+}
+.menu-items text {
+  font-size: 64px;
+  fill: #fff;
+  stroke: #15171a;
+  stroke-width: 8;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.menu-items .on text {
+  fill: #f2c21f;
+}
+.menu-items text.edge {
+  fill: #15171a;
+}
+.menu-foot {
+  position: absolute;
+  inset: auto max(10px, 18 * var(--u)) max(8px, 12 * var(--u));
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  font-size: max(10px, 12 * var(--u));
+  font-weight: 700;
+  line-height: 1.35;
+  text-shadow: 0 1px 2px rgba(8, 10, 14, 0.9);
+  pointer-events: none;
+}
+.menu-foot > span {
+  display: flex;
+  flex-direction: column;
+}
+.menu-foot a {
+  color: inherit;
+  pointer-events: auto;
+}
+
+/* ---------- Settings and How it's built ---------- */
+.page {
+  z-index: 40;
+  --p: max(var(--u), 0.8px);
+  animation: fade-in 180ms ease-out;
+}
+.page.out {
+  opacity: 0;
+  transition: opacity 150ms ease-in;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.page-in {
+  box-sizing: border-box;
+  height: 100%;
+  max-width: calc(1024 * var(--p));
+  margin: 0 auto;
+  padding: calc(40 * var(--p)) calc(72 * var(--p));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.page button {
+  color: #9aa6b8;
+  transition: color 150ms ease-out;
+}
+.page button:hover,
+.page button:focus-visible {
+  color: #fff;
+}
+.page .page-back {
+  align-self: flex-start;
+  flex: none;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(17 * var(--p));
+  letter-spacing: 1px;
+}
+.page svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.4;
+  stroke-linecap: square;
+}
+.page h1 {
+  flex: none;
+  margin: calc(10 * var(--p)) 0 calc(22 * var(--p));
+  font-size: calc(60 * var(--p));
+  line-height: 1;
+  text-shadow: 3px 4px 0 #000;
+}
+.page-tabs {
+  flex: none;
+  display: flex;
+  gap: 26px;
+  margin-bottom: calc(10 * var(--p));
+}
+.page .page-tabs button {
+  height: 40px;
+  font-size: calc(24 * var(--p));
+  letter-spacing: 1px;
+  color: #4b5563;
+}
+.page .page-tabs button[aria-selected='true'],
+.page .page-row.on button:hover,
+.page-row.on b {
+  color: #f2c21f;
+}
+.page-rows {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  border-top: 1px solid #1c2129;
+}
+.page-row {
+  box-sizing: border-box;
+  height: max(36px, 40 * var(--p));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px 0 12px;
+  border-bottom: 1px solid #1c2129;
+  font-size: calc(16.5 * var(--p));
+  transition: background-color 150ms ease-out;
+}
+.page-row.on {
+  background: #161b22;
+}
+.page-row > span {
+  flex: 1;
+  min-width: 0;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #9aa6b8;
+}
+.page-row.on > span,
+.page .page-row.on button {
+  color: #fff;
+}
+.page .page-row button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  color: #4b5563;
+}
+.page-row b {
+  flex: none;
+  min-width: calc(150 * var(--p));
+  text-align: center;
+  font-size: calc(18 * var(--p));
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  color: #e8ecf3;
+}
+.page-help {
+  flex: none;
+  margin: auto 0 0;
+  padding-top: 8px;
+  font-size: calc(15 * var(--p));
+  line-height: 1.4;
+  color: #9aa6b8;
+}
+.page-help.dim,
+.page-help.dim a {
+  color: #6b7686;
+}
+.page-text {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  max-width: calc(640 * var(--p));
+  font-size: calc(19 * var(--p));
+  line-height: 1.6;
+  color: #c9d2de;
+}
+.page-text p {
+  margin: 0 0 calc(16 * var(--p));
+}
+.page-text b {
+  font-weight: 800;
+  color: #fff;
+}
+.page-text a {
+  color: #f2c21f;
+}
+
+/* ---------- Loading after PLAY ---------- */
+.load {
+  --u: calc(100cqh / 720);
+  z-index: 30;
+  background: #0b0e12;
+  animation: fade-in 200ms ease-out;
+}
+.load-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.load-logo {
+  position: absolute;
+  left: calc(52 * var(--u));
+  top: calc(56 * var(--u));
+  width: calc(320 * var(--u));
+}
+.load-status {
+  position: absolute;
+  right: calc(56 * var(--u));
+  bottom: calc(70 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(10 * var(--u));
+}
+.load-status b,
+.load-turn span {
+  line-height: 0.9;
+  color: #f2c21f;
+  -webkit-text-stroke: 5px #15171a;
+  paint-order: stroke fill;
+  text-shadow: 3px 3px 0 #15171a;
+}
+.load-status b {
+  font-size: calc(40 * var(--u));
+}
+.load-bar {
+  box-sizing: border-box;
+  width: calc(300 * var(--u));
+  height: calc(20 * var(--u));
+  background: #15171a;
+  border: 3px solid #15171a;
+  transform: skewX(-14deg);
+  box-shadow: 4px 4px 0 #15171a;
+}
+.load-bar i {
+  display: block;
+  height: 100%;
+  background: #f2c21f;
+  transition: width 150ms linear;
+}
+.load-step {
+  margin-top: 2px;
+  font-size: calc(16 * var(--u));
+  line-height: 1.25;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 -1px 0 #000, 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+.load-credit {
+  position: absolute;
+  left: calc(56 * var(--u));
+  bottom: max(10px, 14 * var(--u));
+  font-size: max(10px, 12 * var(--u));
+  font-weight: 700;
+  color: #9aa6b8;
+}
+.load-turn {
+  position: absolute;
+  inset: auto 0 calc(120 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  font-size: calc(26 * var(--u));
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+.load-turn span {
+  color: #fff;
+}
+.load-turn svg {
+  width: 2.5em;
+  overflow: visible;
+  animation: load-turn 1800ms ease-in-out infinite;
+}
+@keyframes load-turn {
+  0%,
+  25%,
+  100% {
+    transform: none;
+  }
+  55%,
+  85% {
+    transform: rotate(-90deg);
+  }
+}
+
+/* Tablets get their own sizes; a wide one fills its height. */
+.touch .load {
+  --u: calc(100cqh / 768);
+}
+.touch .load-logo {
+  left: calc(44 * var(--u));
+  top: calc(48 * var(--u));
+  width: calc(300 * var(--u));
+}
+.touch .load-status {
+  right: calc(48 * var(--u));
+  bottom: calc(62 * var(--u));
+}
+.touch .load-status b {
+  font-size: calc(38 * var(--u));
+}
+.touch .load-bar {
+  width: calc(280 * var(--u));
+  height: calc(18 * var(--u));
+}
+.touch .load-credit {
+  left: calc(48 * var(--u));
+}
+
+/* ---------- Upright: a tablet (or a tall window) ---------- */
+@container app (max-aspect-ratio: 1/1) {
+  .menu,
+  .page,
+  .load,
+  .touch .load {
+    --u: min(100cqw / 768, 100cqh / 1024);
+  }
+  .menu-logo {
+    left: 35.2%;
+    top: 14.6%;
+    width: 29.7%;
+  }
+  .menu-items {
+    top: calc(100cqh - 274 * var(--i));
+  }
+  .page-in {
+    max-width: none;
+    padding: calc(40 * var(--p)) calc(48 * var(--p));
+  }
+}
+/* ---------- Upright: a phone ---------- */
+@container app (max-aspect-ratio: 2/3) {
+  .menu,
+  .page,
+  .load,
+  .touch .load {
+    --u: min(100cqw / 412, 100cqh / 760);
+  }
+  .menu {
+    --i: calc(var(--u) * 0.8125);
+  }
+  .page {
+    --p: var(--u);
+  }
+  /* The upright photo (9:16), never smaller than the design's, a little more cut off the top than the bottom. */
+  .menu-photo {
+    --h: max(960 * var(--u), 100cqh);
+    top: calc((100cqh - var(--h)) * 0.6);
+    height: var(--h);
+    aspect-ratio: 9 / 16;
+  }
+  .menu-logo {
+    left: 18.5%;
+    top: 30%;
+    width: 63%;
+  }
+  .menu-items {
+    right: calc(12 * var(--u));
+    top: calc(100cqh - 220 * var(--u));
+  }
+  .page-in {
+    padding: calc(18 * var(--p)) calc(18 * var(--p)) calc(22 * var(--p));
+  }
+  .page .page-back {
+    font-size: calc(15 * var(--p));
+  }
+  .page h1 {
+    margin: calc(8 * var(--p)) 0 calc(16 * var(--p));
+    font-size: calc(40 * var(--p));
+  }
+  .page .page-tabs button {
+    font-size: calc(19 * var(--p));
+  }
+  .page-row {
+    height: calc(42 * var(--p));
+    font-size: calc(14.5 * var(--p));
+  }
+  .page-row b {
+    min-width: calc(104 * var(--p));
+    font-size: calc(15 * var(--p));
+  }
+  .page-help {
+    font-size: calc(13.5 * var(--p));
+  }
+  .page-text {
+    font-size: calc(16 * var(--p));
+  }
+  .load-turn {
+    bottom: calc(76 * var(--u));
+    font-size: calc(19 * var(--u));
+  }
+}
+/* The loading screen's phone sizes, upright or sideways. */
+@container app (max-aspect-ratio: 2/3) or (max-height: 480px) {
+  .load-logo,
+  .touch .load-logo {
+    left: calc(16 * var(--u));
+    top: calc(42 * var(--u));
+    width: calc(210 * var(--u));
+  }
+  .load-status,
+  .touch .load-status {
+    right: calc(20 * var(--u));
+    bottom: calc(50 * var(--u));
+    gap: calc(8 * var(--u));
+  }
+  .load-status b,
+  .touch .load-status b {
+    font-size: calc(28 * var(--u));
+  }
+  .load-status b,
+  .load-turn span {
+    -webkit-text-stroke-width: 4px;
+  }
+  .load-bar,
+  .touch .load-bar {
+    width: calc(200 * var(--u));
+    height: calc(14 * var(--u));
+  }
+  .load-step {
+    font-size: calc(13 * var(--u));
+  }
+  .load-credit,
+  .touch .load-credit {
+    left: calc(20 * var(--u));
+  }
+}
+/* ---------- Short: a phone sideways ---------- */
+@container app (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  /* A little lower, clear of the car. */
+  .menu-items {
+    top: calc(100cqh - 225 * var(--i));
+  }
+  .load,
+  .touch .load {
+    --u: 1px;
+  }
+  .load-logo,
+  .touch .load-logo {
+    top: 24px;
+  }
+  .page-in {
+    padding: 8px 24px 12px;
+  }
+  .page h1 {
+    margin: -38px 0 4px;
+    align-self: center;
+    font-size: 28px;
+  }
+  .page-tabs {
+    margin-bottom: 4px;
+  }
+}
+
+/* ---------- Popups: one size on every screen ---------- */
+.popup-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgba(6, 10, 16, 0.6);
+  animation: fade-in 200ms ease-out;
+}
+.popup {
+  box-sizing: border-box;
+  width: min(380px, 100cqw - 16px);
+  padding: 20px 22px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #12161c;
+  border: 2px solid #000;
+  box-shadow: 6px 6px 0 #000;
+  font-family: var(--sign-font);
+  color: #fff;
+}
+.popup b {
+  font-size: 23px;
+  line-height: 1.05;
+  text-shadow: 2px 3px 0 #000;
+  white-space: nowrap;
+}
+.popup p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #c9d2de;
+}
+.popup button {
+  letter-spacing: 1px;
+}
+.popup .popup-go {
+  margin-top: 6px;
+  height: 46px;
+  border: 2px solid #000;
+  background: #f2c21f;
+  color: #15171a;
+  box-shadow: 4px 4px 0 #000;
+  font-size: 18px;
+  transition: filter 150ms ease-out;
+}
+.popup .popup-go:hover {
+  filter: brightness(1.08);
+}
+.popup .popup-back {
+  height: 34px;
+  font-size: 14px;
+  color: #9aa6b8;
+  transition: color 150ms ease-out;
+}
+.popup .popup-back:hover,
+.popup .popup-back:focus-visible {
+  color: #fff;
+}

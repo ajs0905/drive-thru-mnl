@@ -1,14 +1,44 @@
 /**
  * How to play: what there is to do and the controls (the keys, or a sketch of the phone's
  * driving screen with every button where it is), on its own orange board with cream panels
- * (ui.css, "howto"). It opens by itself on the very first drive, once the car has landed
- * (instead of the loading screen's "press any key"), and from the pause menu any time.
+ * (ui.css, "howto"). It opens by itself on the very first drive, once the car has landed,
+ * and from the pause menu any time.
  */
 import { WELCOME_ROWS } from './drive';
-import { Keys } from './DriveLoading';
 import { Chevron, Handbrake, Pause, Reset } from './icons';
 
 const PEACH = '#ffb07a';
+
+/** The keys, for a keyboard. */
+function Keys() {
+  return (
+    <div className="keys">
+      <span className="caps">
+        <kbd>W</kbd>
+        <kbd>A</kbd>
+        <kbd>S</kbd>
+        <kbd>D</kbd>
+      </span>
+      <span>Drive (arrow keys work too)</span>
+      <span className="caps">
+        <kbd className="wide">SPACE</kbd>
+      </span>
+      <span>Handbrake and drift</span>
+      <span className="caps">
+        <kbd>R</kbd>
+      </span>
+      <span>Reset the car</span>
+      <span className="caps">
+        <kbd>M</kbd>
+      </span>
+      <span>Map</span>
+      <span className="caps">
+        <kbd>ESC</kbd>
+      </span>
+      <span>Pause</span>
+    </div>
+  );
+}
 
 /** The phone's driving screen: minimap and street sign at the top, reset and pause at the top right, steering bottom left, the speed sign in the middle, handbrake, brake and gas bottom right. */
 function TouchMap() {

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { readWithProgress } from './loadMap';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import bgc from '../../public/data/bgc.json?raw';
+import { downloadShare, loadMap, readWithProgress } from './loadMap';
 
 const streamed = (chunks: string[], headers: Record<string, string>) => {
   const enc = new TextEncoder();
@@ -30,5 +31,34 @@ describe('readWithProgress', () => {
   });
   it('reads normally without a progress callback', async () => {
     expect(await readWithProgress(streamed(['hi'], {}))).toBe('hi');
+  });
+});
+
+describe('downloadShare', () => {
+  it('uses the server\'s share, or the bytes against the shipped map when the download is compressed', () => {
+    const size = new TextEncoder().encode(bgc).length;
+    expect(downloadShare(0.3, 1)).toBe(0.3);
+    expect(downloadShare(undefined, size / 2)).toBeCloseTo(0.5);
+    expect(downloadShare(undefined, size * 2)).toBe(1);
+  });
+});
+
+describe('loadMap', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('fails when the connection does, instead of falling back to the sample', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(loadMap()).rejects.toThrow('Failed to fetch');
+    expect(asked.map((u) => u.split('/').pop())).toEqual(['bgc.json']);
+  });
+
+  it('uses the sample when the real map has not been built', async () => {
+    const sample = JSON.stringify({ version: 7, roads: [] });
+    vi.stubGlobal('fetch', async (url: string) => (url.endsWith('sample.json') ? new Response(sample) : new Response('<!doctype html>')));
+    expect((await loadMap()).source).toBe('sample');
   });
 });

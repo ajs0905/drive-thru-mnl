@@ -70,7 +70,7 @@ Pesos, cars, best times and settings are saved in your browser (one local storag
 
 ## Graphics quality
 
-Settings (from the menu or the pause menu) has three tiers. The game picks one on the first visit: Low on touch screens, Medium on machines with 4 GB of memory or 4 CPU cores or fewer, High otherwise. Your choice is remembered.
+Settings (from the menu or the pause menu) has three presets, and a row for each thing they change if you want to mix your own (the preset then says Custom). The game picks one on the first visit: Low on touch screens, Medium on machines with 4 GB of memory or 4 CPU cores or fewer, High otherwise. Your choice is remembered.
 
 | | Low (phones) | Medium (most) | High (fast GPU) |
 | --- | --- | --- | --- |
@@ -81,7 +81,7 @@ Settings (from the menu or the pause menu) has three tiers. The game picks one o
 | Cop cars on the road at once | 4 | 6 | 8 |
 | Resolution | 60 to 100% | 75 to 125% | 100 to 125% |
 
-The resolution moves within its range with the frame rate. Settings also has "Show FPS & render stats" (frame rate, draw calls and triangles while driving) and "Reduce flashing": police light bars glow steady instead of flashing, and the car doesn't blink after a reset. It starts on if the device is set to reduce motion.
+The resolution moves within its range with the frame rate. Traffic and cop cars come with the preset and don't have a row. The Display tab has "Show FPS" (frame rate, draw calls and triangles while driving) and "Reduce flashing": police light bars glow steady instead of flashing, and the car doesn't blink after a reset. It starts on if the device is set to reduce motion.
 
 ## Options for testing
 

@@ -24,11 +24,14 @@ export interface Budget {
  *
  * Main raised 2026-12-12 from 430 to 470 kB at 443.1 kB: Kamote Mode's cop logic, chase, violations and parking
  * deck layouts run in the game session, which is in the main chunk. Moving them into the drive's chunk is v0.3 work.
+ *
+ * CSS raised 2026-12-18 from 9 to 11 kB at 9.6 kB: the new menu, settings, loading and popup screens (v0.3) ship next
+ * to the old sign-style sheets until the tablet replaces those.
  */
 export const BUDGETS: Budget[] = [
   { name: 'index', ext: 'js', kb: 470, why: 'three.js, React, React Three Fiber, drei, the menus, map building and the game session, Kamote Mode included' },
   { name: 'Drive', ext: 'js', kb: 900, why: 'the drive: about 836 kB of it is Rapier (its compat build packs the WebAssembly into the JavaScript), plus the car, traffic and props' },
-  { name: 'index', ext: 'css', kb: 9, why: 'all the UI styles' },
+  { name: 'index', ext: 'css', kb: 11, why: 'all the UI styles' },
 ];
 export const OTHER_KB = 25;
 

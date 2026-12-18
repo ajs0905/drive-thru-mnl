@@ -4,8 +4,8 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { curbStart } from './car/curbSpot';
 import { GameSession } from './game/session';
 import { mapViewData, streetNameLookup } from './geometry/mapView';
-import { loadMap, type MapSource } from './map/loadMap';
-import { BACKDROP, backdropReady } from './ui/backdrop';
+import { downloadShare, loadMap, type MapSource } from './map/loadMap';
+import { LOADING_MAP, backdropReady } from './ui/backdrop';
 import type { MapData } from './map/types';
 import { City } from './scene/City';
 import { Dressing } from './scene/Dressing';
@@ -20,28 +20,21 @@ import { ParkedPoses } from './scene/parkedPoses';
 import { Roadblocks } from './scene/Roadblocks';
 import { roadblocksFor } from './geometry/roadblocks';
 import { PALETTE, ROAD_Y, type CityMeshes } from './scene/cityGeometry';
-import {
-  alwaysRender,
-  dprFor,
-  initialQuality,
-  nextFactor,
-  QUALITIES,
-  QUALITY,
-  saveQuality,
-  supportsReversedDepth,
-  type Quality,
-} from './scene/quality';
+import { initialGraphics, graphicsName, presetGraphics, presetOf, saveGraphics, settingsOf, type Graphics } from './scene/graphics';
+import { alwaysRender, dprFor, nextFactor, QUALITIES, supportsReversedDepth, supportsWebgl, type Quality } from './scene/quality';
 import { Sky } from './scene/Sky';
 import { Sun } from './scene/Sun';
 import { Surroundings } from './scene/Surroundings';
 import { SKY } from './scene/skyConfig';
 import { DriveSession } from './scene/driveSession';
 import { BigMap } from './ui/BigMap';
-import { STEP, tipFor } from './ui/drive';
-import { DriveLoading } from './ui/DriveLoading';
+import { loadProgress, STEP } from './ui/drive';
 import { Hud } from './ui/Hud';
-import { Menu, type LoadStatus } from './ui/Menu';
-import { AboutPanel, PauseMenu, SettingsPanel } from './ui/Panels';
+import { LoadScreen } from './ui/LoadScreen';
+import { Menu } from './ui/Menu';
+import { AboutPage, SettingsPage } from './ui/MenuPanel';
+import { PauseMenu } from './ui/Panels';
+import { Popup } from './ui/Popup';
 import { loadReduceFlashing, loadShowStats, saveReduceFlashing, saveShowStats } from './ui/prefs';
 import { useSideways } from './ui/sideways';
 import { TouchControls } from './ui/TouchControls';
@@ -49,6 +42,7 @@ import { ModesMenu } from './ui/ModesMenu';
 import { ChaseResult, RunIntro, RunResult } from './ui/RunPanels';
 import { Welcome } from './ui/Welcome';
 import './ui/ui.css';
+import './ui/menu.css';
 
 // Drive mode and the physics engine load only when the player starts driving.
 const loadDrive = () => import('./scene/Drive');
@@ -71,6 +65,9 @@ const COP_LINEUP = PARAMS.has('cops');
 const AUTO_CHASE = PARAMS.has('chase');
 /** Seconds of driving physics before the first welcome card opens: the car has landed and the camera has settled. */
 const WELCOME_AFTER = 0.9;
+
+/** How long the loading screen waits for an upright phone to be turned (ms). With rotation lock on the page never hears about it, so the drive then starts anyway, drawn sideways. */
+const TURN_WAIT = 5000;
 
 /** A phone or tablet: touch controls, and the touch version of the help. */
 const TOUCH = window.matchMedia?.('(pointer: coarse)').matches ?? false;
@@ -207,11 +204,13 @@ type Panel = 'settings' | 'about' | null;
 
 export default function App() {
   const [state, setState] = useState<State>({ status: 'loading' });
-  const [download, setDownload] = useState<{ done: number | undefined; bytes: number }>({ done: 0, bytes: 0 });
+  // The map is downloaded when PLAY is pressed, not behind the menu (the debug map view needs it at once). Each try counts one up.
+  const [attempt, setAttempt] = useState(MAP_VIEW ? 1 : 0);
+  const [downloaded, setDownloaded] = useState(0);
   const [perf, setPerf] = useState<Perf | null>(null);
   const [built, setBuilt] = useState<CityMeshes | null>(null);
   const onBuilt = useCallback((m: CityMeshes) => setBuilt(m), []);
-  // The city is built only after the menu has shown "Building ...": the build blocks the page.
+  // The city is built only after the loading screen has shown "Building ...": the build blocks the page.
   const [buildNow, setBuildNow] = useState(false);
   // Where moved parked cars and roadblock pieces are: written by the physics while driving, read by the renderer.
   const [poses] = useState(() => new ParkedPoses());
@@ -225,7 +224,9 @@ export default function App() {
   const [roofPoses] = useState(() => new ParkedPoses());
   const [debris] = useState(() => new DebrisStore());
   const [session] = useState(() => new DriveSession());
-  const [quality, setQuality] = useState<Quality>(initialQuality);
+  // What Settings shows, and what's drawn: changes are drawn when Settings closes, since most of them build the city again.
+  const [graphics, setGraphics] = useState<Graphics>(initialGraphics);
+  const [drawn, setDrawn] = useState(graphics);
   const [showStats, setShowStats] = useState(loadShowStats);
   const statsOn = DEBUG || showStats;
   const pickStats = (on: boolean) => {
@@ -237,14 +238,20 @@ export default function App() {
     saveReduceFlashing(on);
     setReduceFlashing(on);
   };
-  const settings = QUALITY[quality];
+  const settings = useMemo(() => settingsOf(drawn), [drawn]);
   // Performance factor: 1 = full resolution for the tier, lower when FPS drops.
   const [factor, setFactor] = useState(1);
   const dpr = dprFor(settings.dpr, factor, window.devicePixelRatio || 1);
-  const pickQuality = (q: Quality) => {
-    saveQuality(q);
+  const pickGraphics = (g: Graphics) => {
+    saveGraphics(g);
+    setGraphics(g);
+  };
+  /** The debug map view's switch: drawn at once. */
+  const pickPreset = (q: Quality) => {
+    const g = presetGraphics(q);
+    pickGraphics(g);
     setFactor(1);
-    setQuality(q);
+    setDrawn(g);
   };
 
   // Frame times and the latest stats, written every frame, read twice a second for the overlay.
@@ -272,33 +279,61 @@ export default function App() {
   }, [statsOn]);
 
   useEffect(() => {
-    loadMap((done, bytes) => setDownload({ done, bytes }))
+    if (attempt === 0) return;
+    let stale = false;
+    loadMap((done, bytes) => {
+      if (!stale) setDownloaded(downloadShare(done, bytes));
+    })
       .then(({ map, source }) => {
+        if (stale) return;
         // Kamote Mode: nothing in the way of the parking decks' entrances.
         setState({ status: 'ready', map: clearEntrances(map), source });
-        // The backdrop first: the build keeps the page too busy to paint for a while.
-        void backdropReady().then(() => afterPaint(() => setBuildNow(true)));
+        if (source === 'sample') console.warn('Sample data. Run `npm run pipeline` for the real map.');
+        // The loading screen first: the build keeps the page too busy to paint for a while.
+        void backdropReady(LOADING_MAP).then(() => afterPaint(() => setBuildNow(true)));
       })
-      .catch((err: Error) => setState({ status: 'error', message: err.message }));
+      .catch((err: Error) => {
+        if (stale) return;
+        console.error(err);
+        setState({ status: 'error', message: err.message });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [attempt]);
+  const tryLoading = useCallback(() => {
+    setDownloaded(0);
+    setState({ status: 'loading' });
+    setAttempt((n) => n + 1);
   }, []);
 
   const ready = state.status === 'ready';
   const map = state.status === 'ready' ? state.map : null;
   const cityReady = ready && built !== null;
-  const status: LoadStatus = useMemo(() => {
-    if (state.status === 'error') return { step: 'Could not load the map', done: 0, ready: false, error: state.message };
-    if (state.status === 'loading') {
-      const mb = (download.bytes / 1e6).toFixed(1);
-      return { step: download.done === undefined ? `Downloading the map (${mb} MB)` : 'Downloading the map', done: download.done === undefined ? undefined : download.done * 0.7, ready: false };
-    }
-    if (!built) return { step: `Building ${fmt(state.map.buildings.length)} buildings and ${fmt(state.map.roads.length)} roads`, done: 0.8, ready: false };
-    return { step: 'Ready', done: 1, ready: true };
-  }, [state, download, built]);
+  const needsMap = attempt === 0 || state.status === 'error';
 
   // Screens: the menu (or the debug map view), and driving with its loading screen, pause menu and big map.
   const [screen, setScreen] = useState<Screen>(MAP_VIEW ? 'map' : 'menu');
   const [panel, setPanel] = useState<Panel>(null);
-  const [drive, setDrive] = useState({ step: STEP.engine as number, mounted: false, waiting: false, loaderShown: false, count: 0 });
+  // A page (Settings, How it's built) fading out.
+  const [panelOut, setPanelOut] = useState(false);
+  const closePanel = useCallback(() => setPanelOut(true), []);
+  useEffect(() => {
+    if (!panelOut) return;
+    const t = setTimeout(() => {
+      setPanel(null);
+      setPanelOut(false);
+      if (drawn === graphics) return;
+      setFactor(1);
+      setDrawn(graphics);
+    }, 150);
+    return () => clearTimeout(t);
+  }, [panelOut, drawn, graphics]);
+  // `waiting`: all loaded, and asking for an upright phone to be turned. `again`: the city was already up when PLAY was pressed.
+  const [drive, setDrive] = useState({ step: STEP.engine as number, mounted: false, waiting: false, loaderShown: false, again: false });
+  // What stopped PLAY: the browser has no WebGL, or the drive's own code didn't download.
+  const [noWebgl, setNoWebgl] = useState(false);
+  const [driveFailed, setDriveFailed] = useState(false);
   const [paused, setPaused] = useState(false);
   const [bigMap, setBigMap] = useState(false);
   // The GPU dropped the page's WebGL context (a driver reset, or the phone reclaiming memory from a background tab):
@@ -363,23 +398,42 @@ export default function App() {
   const startDriving = useCallback(() => {
     // A focused button would be pressed again by the space bar (the handbrake).
     (document.activeElement as HTMLElement | null)?.blur();
+    const webgl = supportsWebgl();
+    setNoWebgl(!webgl);
+    if (!webgl) return;
     Object.assign(session.car, { placed: false, speed: 0 });
     session.releaseTouch();
     setPanel(null);
     setPaused(false);
     setBigMap(false);
-    setDrive((d) => ({ step: STEP.engine, mounted: false, waiting: false, loaderShown: true, count: d.count + 1 }));
+    setDriveFailed(false);
+    setDrive({ step: STEP.engine, mounted: false, waiting: false, loaderShown: true, again: cityReady });
     setScreen('drive');
-    // The loading screen painted first (with its backdrop), then the physics engine's
-    // chunk, then the collisions (built when Drive mounts), then the car.
-    void backdropReady(BACKDROP)
+    if (needsMap) tryLoading();
+  }, [session, cityReady, needsMap, tryLoading]);
+
+  // Once the city is up: the loading screen painted first, then the physics engine's chunk,
+  // then the collisions (built when Drive mounts), then the car.
+  useEffect(() => {
+    if (!driving || drive.step !== STEP.engine || !cityReady) return;
+    let stale = false;
+    void backdropReady(LOADING_MAP)
       .then(() => new Promise<void>((r) => afterPaint(r)))
       .then(loadDrive)
       .then(() => {
+        if (stale) return;
         setDrive((d) => ({ ...d, step: STEP.solid }));
         afterPaint(() => setDrive((d) => ({ ...d, mounted: true })));
+      })
+      .catch((err: unknown) => {
+        if (stale) return;
+        console.error(err);
+        setDriveFailed(true);
       });
-  }, [session]);
+    return () => {
+      stale = true;
+    };
+  }, [driving, drive.step, cityReady]);
 
   const leaveDriving = useCallback(() => {
     session.releaseTouch();
@@ -391,21 +445,22 @@ export default function App() {
     setPaused(false);
     setBigMap(false);
     setPanel(null);
+    setDriveFailed(false);
     setDrive((d) => ({ ...d, mounted: false, loaderShown: false, waiting: false }));
     setScreen(MAP_VIEW ? 'map' : 'menu');
   }, [session, game]);
 
-  // The car is placed once its first frame has run: then the loading screen waits for a
-  // key or a tap (so there's time to read the controls) before it fades out. The very first
-  // drive goes straight in instead, and the welcome card opens once the car has landed.
+  // The car is placed once its first frame has run, and the drive starts. A phone or tablet
+  // held upright is asked to turn first. On the very first drive the welcome card opens once
+  // the car has landed.
   useEffect(() => {
     if (!driving || drive.step !== STEP.solid || !drive.mounted) return;
     let frame = 0;
     const watch = () => {
       if (session.car.placed) {
-        const first = !game.save.seenWelcome;
-        setDrive((d) => ({ ...d, step: STEP.done, waiting: !first, loaderShown: !first }));
-        if (first) setWelcomeDue(true);
+        const upright = TOUCH && window.innerHeight > window.innerWidth;
+        setDrive((d) => ({ ...d, step: STEP.done, waiting: upright, loaderShown: upright }));
+        if (!game.save.seenWelcome) setWelcomeDue(true);
         return;
       }
       frame = requestAnimationFrame(watch);
@@ -416,7 +471,7 @@ export default function App() {
 
   // The first welcome: after the car has had WELCOME_AFTER of running physics to land and settle.
   useEffect(() => {
-    if (!welcomeDue || !driving || loading) return;
+    if (!welcomeDue || !driving || loading || drive.waiting) return;
     let frame = 0;
     let ran = 0;
     let last = performance.now();
@@ -432,11 +487,24 @@ export default function App() {
     };
     frame = requestAnimationFrame(watch);
     return () => cancelAnimationFrame(frame);
-  }, [welcomeDue, driving, loading]);
+  }, [welcomeDue, driving, loading, drive.waiting]);
 
   const startPlaying = useCallback(() => {
     setDrive((d) => ({ ...d, waiting: false, loaderShown: false }));
   }, []);
+  // Waiting for the turn: it starts once the screen is wider than tall, on a tap, or after a while.
+  useEffect(() => {
+    if (!drive.waiting) return;
+    const turned = () => {
+      if (window.innerWidth > window.innerHeight) startPlaying();
+    };
+    window.addEventListener('resize', turned);
+    const t = setTimeout(startPlaying, TURN_WAIT);
+    return () => {
+      window.removeEventListener('resize', turned);
+      clearTimeout(t);
+    };
+  }, [drive.waiting, startPlaying]);
 
   const closeHelp = useCallback(() => {
     setHelp(null);
@@ -447,7 +515,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (screen === 'map' && e.code === 'Enter' && cityReady) return startDriving();
       if (!driving) {
-        if (e.code === 'Escape') setPanel(null);
+        if (e.code === 'Escape') closePanel();
         return;
       }
       if (drive.waiting) {
@@ -464,13 +532,13 @@ export default function App() {
       if (loading) return;
       if (e.code === 'Escape') {
         if (bigMap) setBigMap(false);
-        else if (panel) setPanel(null);
+        else if (panel) closePanel();
         else setPaused((p) => !p);
       } else if (e.code === 'KeyM' && !paused && !panel) setBigMap((m) => !m);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [screen, driving, loading, drive.waiting, help, closeHelp, modes, runCard, chaseOver, bigMap, panel, paused, cityReady, startDriving, startPlaying]);
+  }, [screen, driving, loading, drive.waiting, help, closeHelp, modes, runCard, chaseOver, bigMap, panel, closePanel, paused, cityReady, startDriving, startPlaying]);
 
   // Leaving the tab (another app, the home screen) while driving pauses the game, so it's waiting on the pause menu
   // when you come back instead of catching up on the time away.
@@ -515,8 +583,9 @@ export default function App() {
     [map, buildNow, onBuilt, settings, mapView, built, roadblocks, blockPoses, moved, debris, poses, decks, deckCars, roofCars, game, deckPropPoses, stallPoses, roofPoses],
   );
 
-  // Phones held upright: the drive is drawn turned a quarter (it's played sideways); the main menu stays upright.
-  const sideways = useSideways(driving && TOUCH);
+  // Phones held upright: the drive is drawn turned a quarter (it's played sideways); the main menu and the loading screen stay upright.
+  const sideways = useSideways(driving && !drive.loaderShown && TOUCH);
+  const progress = loadProgress({ downloaded, counts: map ? { buildings: map.buildings.length, roads: map.roads.length } : undefined, built: built !== null, step: drive.step, again: drive.again });
   const view = map ? initialView(map) : null;
   const stats = map?.stats ?? null;
   const estimated = map ? map.buildings.filter((b) => b.hSrc === 'estimate').length : 0;
@@ -526,7 +595,7 @@ export default function App() {
       {view && (
         <Canvas
           // A new canvas per quality: shadows and buffers are set up once, at creation.
-          key={quality}
+          key={JSON.stringify(drawn)}
           camera={{ position: view.position, fov: 50, near: 0.1, far: 12000 }}
           // Driving draws every frame; otherwise only when something changes.
           frameloop={ALWAYS_RENDER || (driving && !paused && !bigMap) ? 'always' : 'demand'}
@@ -634,7 +703,7 @@ export default function App() {
               <div className="quality" role="group" aria-label="Graphics quality">
                 Quality
                 {QUALITIES.map((q) => (
-                  <button key={q} type="button" className={q === quality ? 'on' : ''} onClick={() => pickQuality(q)}>
+                  <button key={q} type="button" className={q === presetOf(graphics) ? 'on' : ''} onClick={() => pickPreset(q)}>
                     {q}
                   </button>
                 ))}
@@ -645,7 +714,7 @@ export default function App() {
       )}
 
       {screen === 'menu' && (
-        <Menu status={state.status === 'ready' && state.source === 'sample' && status.ready ? { ...status, error: 'Sample data. Run npm run pipeline for the real map.' } : status} background={BACKDROP} quality={quality} onPlay={startDriving} onSettings={() => setPanel('settings')} onAbout={() => setPanel('about')} />
+        <Menu touch={TOUCH} quality={graphicsName(graphics)} onPlay={startDriving} onSettings={() => setPanel('settings')} onAbout={() => setPanel('about')} />
       )}
 
       {driving && viewData && streetAt && drive.step === STEP.done && !drive.waiting && (
@@ -655,9 +724,12 @@ export default function App() {
       )}
 
       {driving && drive.loaderShown && (
-        <div onPointerDown={drive.waiting ? startPlaying : undefined}>
-          <DriveLoading step={drive.step} waiting={drive.waiting} hidden={false} touch={TOUCH} background={BACKDROP} place="High Street" tip={tipFor(TOUCH, drive.count - 1)} />
-        </div>
+        <LoadScreen
+          done={progress.done}
+          text={progress.text}
+          turn={drive.waiting ? (Math.min(window.innerWidth, window.innerHeight) < 600 ? 'phone' : 'tablet') : null}
+          onGo={startPlaying}
+        />
       )}
 
       {/* Mounted once the drive has started, then only shown and hidden (opening it while driving mustn't cost frames). */}
@@ -699,9 +771,14 @@ export default function App() {
       {driving && help && <Welcome touch={TOUCH} first={help === 'first'} onClose={closeHelp} />}
 
       {panel === 'settings' && (
-        <SettingsPanel quality={quality} onQuality={pickQuality} stats={showStats} onStats={pickStats} reduceFlashing={reduceFlashing} onReduceFlashing={pickReduceFlashing} onClose={() => setPanel(null)} />
+        <SettingsPage graphics={graphics} onGraphics={pickGraphics} stats={showStats} onStats={pickStats} reduceFlashing={reduceFlashing} onReduceFlashing={pickReduceFlashing} closing={panelOut} onClose={closePanel} />
       )}
-      {panel === 'about' && <AboutPanel map={map} onClose={() => setPanel(null)} />}
+      {panel === 'about' && <AboutPage closing={panelOut} onClose={closePanel} />}
+
+      {driving && state.status === 'error' && <Popup kind="load" onRetry={tryLoading} onBack={leaveDriving} />}
+      {/* A browser can remember that a script didn't download, so this one starts the page over. */}
+      {driving && driveFailed && <Popup kind="load" onRetry={() => window.location.reload()} onBack={leaveDriving} />}
+      {screen === 'menu' && noWebgl && <Popup kind="webgl" onRetry={startDriving} onBack={() => setNoWebgl(false)} />}
 
       {gpuLost && (
         <div className="overlay gpu-lost" role="alertdialog" aria-modal="true" aria-label="Graphics reset">
@@ -727,7 +804,7 @@ export default function App() {
         </div>
       )}
 
-      {screen !== 'menu' && (
+      {screen !== 'menu' && !drive.loaderShown && (
         <a className="attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           © OpenStreetMap contributors
         </a>

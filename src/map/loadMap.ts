@@ -4,12 +4,16 @@ export type MapSource = 'bgc' | 'sample';
 
 export const MAP_VERSION = 7;
 
+/** bgc.json's size when this was built (`define` in vite.config.ts). */
+declare const __MAP_BYTES__: number;
+const MAP_BYTES: number = __MAP_BYTES__;
+
 type FetchResult = { ok: true; map: MapData } | { ok: false; outdated: boolean };
 
 /**
  * Download progress: the share done (0..1) when the size is known, and the bytes so far.
  * The share is unknown (undefined) when the server compresses the file on the way: then
- * the size it announces isn't the size that arrives.
+ * the size it announces isn't the size that arrives (see downloadShare).
  */
 export type LoadProgress = (done: number | undefined, bytes: number) => void;
 
@@ -37,12 +41,22 @@ export async function readWithProgress(res: Response, onProgress?: LoadProgress)
   return new TextDecoder().decode(all);
 }
 
+/** The share of the map downloaded: the server's when it's known, otherwise the bytes so far against the map's size. */
+export function downloadShare(done: number | undefined, bytes: number): number {
+  return done ?? Math.min(1, bytes / MAP_BYTES);
+}
+
+/**
+ * A file that isn't there, or isn't a map, gives `ok: false`. A download that fails on the
+ * way (no connection, or cut off halfway) throws, so it's never mistaken for a missing map.
+ */
 async function tryFetch(url: string, onProgress?: LoadProgress): Promise<FetchResult> {
+  const res = await fetch(url);
+  if (!res.ok) return { ok: false, outdated: false };
+  const text = await readWithProgress(res, onProgress);
   try {
-    const res = await fetch(url);
-    if (!res.ok) return { ok: false, outdated: false };
     // Vite's dev server answers missing files with index.html, so parse defensively.
-    const data = JSON.parse(await readWithProgress(res, onProgress)) as Partial<MapData> & { version?: number };
+    const data = JSON.parse(text) as Partial<MapData> & { version?: number };
     if (!data || !Array.isArray(data.roads)) return { ok: false, outdated: false };
     if (data.version !== MAP_VERSION) return { ok: false, outdated: true };
     return { ok: true, map: data as MapData };

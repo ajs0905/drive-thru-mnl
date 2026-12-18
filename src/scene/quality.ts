@@ -133,3 +133,14 @@ export function supportsReversedDepth(): boolean {
     return false;
   }
 }
+
+/** Whether the browser can draw 3D at all (WebGL 2, which three.js needs). Checked when PLAY is pressed, before anything loads. */
+export function supportsWebgl(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return !!gl;
+  } catch {
+    return false;
+  }
+}
