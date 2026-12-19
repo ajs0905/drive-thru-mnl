@@ -10,6 +10,33 @@
   --sign-font: 'Overpass Variable', 'Helvetica Neue', Arial, sans-serif;
 }
 
+/*
+ * Words and icons on one line. Overpass draws its capitals 0.1 em above the middle of their
+ * line (ascent 0.883, descent 0.383, capitals 0.7), so an icon centered beside them always
+ * looks low. In a row with `align-items: center`, every icon or dot beside words gets one of
+ * these instead of a nudge by eye: `caps` on the words (their box becomes the capitals
+ * themselves, or they move down 0.1 em where the browser can't trim it), or, where the words
+ * are already centered by their button's padding, `by-caps` on the icon. The em is the
+ * words' size, so both work at any size. An icon's drawing has to be in the middle of its
+ * viewBox.
+ */
+.caps {
+  position: relative;
+  top: 0.1em;
+}
+@supports (text-box: trim-both cap alphabetic) {
+  .caps {
+    top: 0;
+    /* The margins give back the line's height that the trim takes. */
+    margin-block: 0.28em;
+    text-box: trim-both cap alphabetic;
+  }
+}
+.by-caps {
+  position: relative;
+  top: -0.1em;
+}
+
 /* A road sign: colored plate, white inner border. Buttons use it too. */
 .sign {
   all: unset;

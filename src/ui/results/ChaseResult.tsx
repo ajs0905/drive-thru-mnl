@@ -106,7 +106,7 @@ function Ticket({ game, busted }: { game: GameSession; busted: boolean }) {
       <div className="ended-words">
         <span className="ended-off">
           <i />
-          STREAM ENDED
+          <span className="caps">STREAM ENDED</span>
         </span>
         <h2>{busted ? 'BUSTED' : 'GOT AWAY'}</h2>
         <p>
@@ -152,7 +152,7 @@ function Ticket({ game, busted }: { game: GameSession; busted: boolean }) {
             <header>
               <b>
                 <i />
-                KamoteCam
+                <span className="caps">KamoteCam</span>
               </b>
               CREATOR PAYOUT
               <em>

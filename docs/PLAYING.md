@@ -13,8 +13,8 @@ Related: [README](../README.md), [ARCHITECTURE.md](ARCHITECTURE.md) (how each pa
 | Look back | Hold L | Hold the BACK button above the gas |
 | Reset the car | R (also after two seconds stuck upside down) | Reset Car on the tablet's home screen |
 | Map | M | Tap the minimap |
-| Tablet: runs, chases, cars and settings | Esc, or its button top right (also when you leave the tab). It pauses the game. In a chase its main menu key is locked | Its button top right |
-| Straight to an app | P for LalaDrop, C for KamoteCam, B for the Showroom (again to put the tablet down), or their icons top right. Locked in a chase | Their icons top right |
+| Tablet: runs, chases, cars and settings | Esc, or its button top right (also when you leave the tab). It pauses the game. In a chase it stays on its lock screen | Its button top right |
+| Straight to an app | P for LalaDrop, C for KamoteCam, B for the Showroom (again to put the tablet down), or their icons top right | Their icons top right |
 | In the apps | Up and down arrows pick a run in LalaDrop, left and right turn KamoteCam's guide and the Showroom's cars | Tap |
 
 On a phone held upright, the drive turns sideways to fill the screen; the menus stay upright. When the loading bar is full, press any key, click or tap anywhere to start (on a phone, turn it sideways first). On the first drive the tablet opens by itself on How To Play; after that it's one of its apps.

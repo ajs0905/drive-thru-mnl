@@ -298,6 +298,9 @@
   letter-spacing: -0.5px;
   line-height: 1.3;
 }
+.away .ended-words > b {
+  color: var(--ink);
+}
 .ended-words small {
   color: #9aa6b8;
   font-size: calc(10 * var(--r));
@@ -322,7 +325,7 @@
   opacity: 1;
 }
 
-/* The paper on the right, stamped down: the citation a little askew, the payout receipt straight. */
+/* The paper on the right, stamped down a little askew. */
 .ticket-spot {
   position: absolute;
   right: max(calc(40 * var(--r)), env(safe-area-inset-right));
@@ -467,7 +470,6 @@
   padding: calc(12 * var(--r2)) calc(16 * var(--r2));
   gap: calc(4 * var(--r2));
   box-shadow: none;
-  transform: none;
   font-family: 'Overpass Mono', ui-monospace, monospace;
   font-weight: 700;
 }
@@ -497,6 +499,10 @@
   gap: calc(5 * var(--r2));
   font-size: calc(14 * var(--r2));
   font-weight: 900;
+  letter-spacing: 0;
+}
+.away .ticket header .caps {
+  font-size: inherit;
   letter-spacing: 0;
 }
 .away .ticket header i {

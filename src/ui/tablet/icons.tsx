@@ -166,7 +166,7 @@ export function Arrow({ dir, size = 10 }: { dir: 'left' | 'right' | 'up' | 'down
 
 export function Padlock({ size = 10 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 -0.25 24 24" aria-hidden="true">
       <path d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" strokeWidth="3" />
       <rect x="4" y="11" width="16" height="11" rx="2" fill="currentColor" />
     </svg>

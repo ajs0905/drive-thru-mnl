@@ -114,8 +114,8 @@ function Live({ game, view, full, onFull, onChase, onAbandon }: { game: GameSess
         <div className="kc-card">
           <div className="kc-state">
             <i className={chase || game.layLow ? 'kc-dot' : 'kc-dot ok'} />
-            <b>{chase ? 'LIVE' : game.layLow ? 'COPS ALERTED' : 'ALL QUIET'}</b>
-            <span>ALERT {chase?.level ?? 0}</span>
+            <b className="caps">{chase ? 'LIVE' : game.layLow ? 'COPS ALERTED' : 'ALL QUIET'}</b>
+            <span className="caps">ALERT {chase?.level ?? 0}</span>
           </div>
           <small>{chase ? `The cops have been after you for ${clock(chase.time)}.` : game.layLow ? `Lay low for ${clock(Math.ceil(game.layLow.left))} more.` : 'No cops after you right now.'}</small>
           <Bars level={chase?.level ?? 0} />
@@ -199,8 +199,8 @@ const CARDS: { title: string; body: ReactNode }[] = [
                   <path key={d} d={d} fill={fill} stroke={line} />
                 ))}
               </svg>
-              <span>{sentence(VIOLATIONS[k].label)}</span>
-              <b>+{VIOLATIONS[k].points}</b>
+              <span className="caps">{sentence(VIOLATIONS[k].label)}</span>
+              <b className="caps">+{VIOLATIONS[k].points}</b>
             </div>
           ))}
         </div>

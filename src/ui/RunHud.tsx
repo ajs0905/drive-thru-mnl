@@ -62,8 +62,8 @@ function ChaseHud({ game, chase }: { game: GameSession; chase: ChaseState }) {
       <div className="live" role="status" aria-label={`Alert level ${chase.level}, ${units} ${units === 1 ? 'unit' : 'units'}`}>
         <div className="live-top">
           <i />
-          LIVE
-          <span>{clock(chase.time)}</span>
+          <b className="caps">LIVE</b>
+          <span className="caps">{clock(chase.time)}</span>
         </div>
         <b>ALERT {chase.level}</b>
         {/* The levels reached are full; the next one fills with the heat toward it. */}
@@ -98,7 +98,7 @@ function RunStrip({ game, run, onEnd }: { game: GameSession; run: RunState; onEn
       <div className="strip">
         <span className="strip-tag">
           <TypeIcon type={run.def.type} size={16} />
-          DROP-OFF
+          <b className="caps">DROP-OFF</b>
         </span>
         <b className="strip-place">{game.place(run.def.to)?.name}</b>
         <span className={run.time > run.target ? 'strip-time late' : 'strip-time'}>

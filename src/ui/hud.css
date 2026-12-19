@@ -246,31 +246,6 @@
   font: 900 10px/13px var(--sign-font);
   text-align: center;
 }
-/* Locked in a chase: the icon and its key dimmed, a padlock on a dark badge at the icon's corner. */
-.hud-top-right button:disabled {
-  position: relative;
-  color: #fff;
-  cursor: default;
-}
-.hud-top-right button:disabled > :not(.hud-lock) {
-  opacity: 0.4;
-}
-.hud-lock {
-  position: absolute;
-  left: calc(50% + 4px);
-  top: 18px;
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: #12161c;
-}
-.hud2 .hud-top-right .hud-lock svg {
-  width: 11px;
-  height: 11px;
-  filter: none;
-}
 .touch .hud-top-right {
   top: 8px;
   right: 10px;
@@ -350,8 +325,9 @@
 .strip b {
   font-weight: 900;
 }
-.strip-tag {
+.strip > .strip-tag {
   align-self: stretch;
+  padding-top: 0;
   gap: calc(4 * var(--k));
   border-radius: calc(5 * var(--k)) 0 0 calc(5 * var(--k));
   background: #1f9d55;
@@ -363,7 +339,6 @@
 .strip-tag svg {
   width: calc(14 * var(--k));
   height: calc(14 * var(--k));
-  margin-top: calc(-1.5 * var(--k));
 }
 /* Clear of the minimap beside it. */
 .touch .strip-place {
@@ -594,8 +569,6 @@
   letter-spacing: 1px;
 }
 .live-top i {
-  position: relative;
-  top: calc(-1 * var(--h));
   width: calc(7 * var(--h));
   height: calc(7 * var(--h));
   border-radius: 50%;

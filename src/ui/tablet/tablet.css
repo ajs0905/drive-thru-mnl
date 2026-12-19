@@ -203,13 +203,6 @@
 .tb-power:disabled i {
   background: #989fa8;
 }
-/* The font's capitals sit high in their line: nudged to the middle of the frame, level with the mark. */
-.tb-power span {
-  padding-top: 1px;
-}
-.tb-power svg {
-  margin-bottom: 0.1px;
-}
 .tb button.tb-home {
   position: absolute;
   right: 0;
@@ -348,7 +341,6 @@
 .tb-status span {
   flex: 1;
   text-align: left;
-  padding-top: 2px;
 }
 .tb-status.in-app {
   background: var(--bg);
@@ -367,8 +359,19 @@
   padding-top: 38px;
   color: #fff;
 }
-.tb button.tb-lock:hover {
+.tb button.tb-lock:hover,
+.tb button.tb-lock:disabled {
   filter: none;
+  opacity: 1;
+  cursor: default;
+}
+.tb button.tb-lock:not(:disabled) {
+  cursor: pointer;
+}
+/* In a chase: what to do instead of opening it. */
+.tb-lock:disabled > small {
+  margin-bottom: 14px;
+  font-size: 10px;
 }
 .tb-lock.away {
   transform: translateY(-100%);
@@ -1783,7 +1786,7 @@
 }
 .tb button.sr-btn {
   height: 30px;
-  padding: 2px 14px 0;
+  padding: 0 14px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -1825,6 +1828,9 @@
   font-weight: 900;
   letter-spacing: 0.8px;
   color: #9aa3af;
+}
+.sr-soon i {
+  font-style: normal;
 }
 .sr-soon b {
   font-size: 16px;

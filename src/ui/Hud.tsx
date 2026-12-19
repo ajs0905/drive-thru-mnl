@@ -13,7 +13,7 @@ import { headingUpRotation, type MapViewData } from '../geometry/mapView';
 import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
 import { CarArrow, HudGlyph } from './icons';
-import { Padlock, type AppId } from './tablet/icons';
+import type { AppId } from './tablet/icons';
 import { COOLDOWN } from '../kamote/chase';
 import { copArrowColors, drawCopArrow, drawHideout, drawRoute, drawSearchRing, drawStop, hideoutSpots, nearestSpot, MAP_ARROW, MAP_COLORS, QUIET_COP, QUIET_COP_NEAR, ROUTE_COLORS, toCanvas, type MapViewport } from './mapCanvas';
 import { MapTiles } from './mapTiles';
@@ -38,7 +38,6 @@ export function Hud({
   streetAt,
   onMap,
   onTablet,
-  locked,
   onEndRun,
   game,
   touch,
@@ -53,8 +52,6 @@ export function Hud({
   onMap: () => void;
   /** Picks up the tablet, which pauses the game: on its home screen, or straight on an app. */
   onTablet: (on: 'home' | AppId) => void;
-  /** In a chase: the apps' buttons are locked (the tablet's isn't: it pauses the game). */
-  locked: boolean;
   /** The X on a run's strip. */
   onEndRun: () => void;
   /** The run in play and the GPS route, drawn on the minimap. */
@@ -123,13 +120,8 @@ export function Hud({
       </div>
       <div className="hud-top-right">
         {SHORTCUTS.map(([app, name, key]) => (
-          <button key={app} type="button" disabled={locked} aria-label={locked ? `${name} (locked in a chase)` : `Open ${name} (pauses)`} onClick={() => onTablet(app)}>
+          <button key={app} type="button" aria-label={`Open ${name} (pauses)`} onClick={() => onTablet(app)}>
             <HudGlyph name={app} />
-            {locked && (
-              <span className="hud-lock">
-                <Padlock size={11} />
-              </span>
-            )}
             {!touch && <kbd>{key}</kbd>}
           </button>
         ))}

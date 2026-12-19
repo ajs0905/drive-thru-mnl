@@ -56,8 +56,11 @@ export interface TabletProps {
   onQuit: () => void;
 }
 
-export default function Tablet({ game, view, touch, start, settings, onClose, onTrip, onReset, onQuit }: TabletProps) {
+export default function Tablet({ game, view, touch, start: asked, settings, onClose, onTrip, onReset, onQuit }: TabletProps) {
   useSyncExternalStore(game.subscribe, game.getVersion);
+  // In a chase it only pauses the game: it stays on its lock screen, whatever it was opened on.
+  const locked = game.chase !== null;
+  const start = locked ? 'home' : asked;
   // Still below the screen while it's made and first drawn, so that doesn't eat into the pick-up; then up, and down again.
   const [move, setMove] = useState<'wait' | 'up' | 'down'>('wait');
   const down = move === 'down';
@@ -124,9 +127,10 @@ export default function Tablet({ game, view, touch, start, settings, onClose, on
     };
   }, [move, start]);
   const unlock = useCallback(() => {
+    if (locked) return;
     setBoot((b) => (b === 'lock' ? 'unlock' : b));
     later(() => setBoot((b) => (b === 'unlock' ? 'on' : b)), UNLOCK);
-  }, [later]);
+  }, [later, locked]);
 
   /** Puts the tablet down, then does what it was put down for. */
   const putDown = useCallback(
@@ -192,16 +196,16 @@ export default function Tablet({ game, view, touch, start, settings, onClose, on
           <div className="tb-body">
             <i className="tb-camera" />
             {/* Locked in a chase, so there's no leaving to get out of one. */}
-            <button type="button" className="tb-power" disabled={game.chase !== null} aria-label={game.chase ? 'Main menu (locked in a chase)' : 'Power: back to the main menu'} onClick={() => setPower(true)}>
+            <button type="button" className="tb-power" disabled={locked} aria-label={locked ? 'Main menu (locked in a chase)' : 'Power: back to the main menu'} onClick={() => setPower(true)}>
               <i />
-              {game.chase ? (
+              {locked ? (
                 <Padlock size={8} />
               ) : (
                 <svg width="6.8" height="6.8" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 2.5v9M6.2 6.2a8.5 8.5 0 1 0 11.6 0" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" />
                 </svg>
               )}
-              <span>MAIN MENU</span>
+              <span className="caps">MAIN MENU</span>
             </button>
             <button type="button" className="tb-home" aria-label={app ? 'Home' : 'Put the tablet down'} onClick={home}>
               <i />
@@ -227,7 +231,7 @@ export default function Tablet({ game, view, touch, start, settings, onClose, on
               )}
               <StatusBar className={app && !closing ? 'tb-status in-app' : 'tb-status'} time={time} />
               {boot !== 'on' && (
-                <button type="button" className={boot === 'unlock' ? 'tb-lock away' : 'tb-lock'} aria-label="Unlock" onClick={unlock}>
+                <button type="button" className={boot === 'unlock' ? 'tb-lock away' : 'tb-lock'} disabled={locked} aria-label={locked ? 'Locked in a chase' : 'Unlock'} onClick={unlock}>
                   <img className="tb-wall" src={WALLPAPER} alt="" draggable={false} />
                   <StatusBar className="tb-status" time="" />
                   <b>{time}</b>
@@ -241,8 +245,8 @@ export default function Tablet({ game, view, touch, start, settings, onClose, on
                     <small>now</small>
                   </span>
                   <span className="tb-fill" />
-                  <small>{touch ? 'Tap to open' : 'Click or press any key to open'}</small>
-                  <i />
+                  <small>{locked ? 'Focus on getting away first before using the tablet!' : touch ? 'Tap to open' : 'Click or press any key to open'}</small>
+                  {!locked && <i />}
                 </button>
               )}
               {start === 'home' && <div className="tb-black" />}
@@ -279,8 +283,8 @@ export default function Tablet({ game, view, touch, start, settings, onClose, on
 function StatusBar({ className, time }: { className: string; time: string }) {
   return (
     <div className={className} aria-hidden="true">
-      <span>{time}</span>
-      <svg width="14" height="12" viewBox="0 0 14 12">
+      <span className="caps">{time}</span>
+      <svg width="14" height="12" viewBox="0 0.65 14 12">
         <path d="M1.2 4.6a8.4 8.4 0 0 1 11.6 0 M3.4 6.9a5.3 5.3 0 0 1 7.2 0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
         <circle cx="7" cy="9.3" r="1.35" fill="currentColor" />
       </svg>

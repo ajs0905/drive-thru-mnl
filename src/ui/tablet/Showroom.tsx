@@ -76,7 +76,7 @@ export function Showroom({ game, onTrip }: { game: GameSession; onTrip: (t: Trip
               <small>{driving ? 'Your car right now' : owned ? 'In your garage' : short > 0 ? `Need ${price(short)} more` : price(car.price)}</small>
             </span>
             <button type="button" className="sr-view" onClick={() => setView('viewer')}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2fbf6a" strokeWidth="2.4" strokeLinejoin="round" aria-hidden="true">
+              <svg className="by-caps" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2fbf6a" strokeWidth="2.4" strokeLinejoin="round" aria-hidden="true">
                 <path d="M4 12a8 4 0 1 0 16 0a8 4 0 1 0-16 0M17 5l3 3-4 1" />
               </svg>
               View car
@@ -121,21 +121,21 @@ export function Showroom({ game, onTrip }: { game: GameSession; onTrip: (t: Trip
           <span className="sr-note">Driving</span>
         ) : owned ? (
           <button type="button" className="sr-btn go" onClick={() => game.updateSave((v) => ({ ...v, car: car.id }))}>
-            Drive
+            <span className="caps">Drive</span>
           </button>
         ) : (
           <button type="button" className={short > 0 ? 'sr-btn' : 'sr-btn go'} disabled={short > 0 || !car.ready} onClick={() => game.buy(car.id)}>
-            Buy {price(car.price)}
+            <span className="caps">Buy {price(car.price)}</span>
           </button>
         )}
         <span className="sr-note">{busy}</span>
         <button type="button" className={PARTS_OPEN ? 'sr-btn' : 'sr-btn locked'} aria-label={PARTS_OPEN ? 'Parts' : 'Parts (locked)'} onClick={() => (PARTS_OPEN ? setView('parts') : setSoon('parts'))}>
           {!PARTS_OPEN && <Padlock />}
-          Parts
+          <span className="caps">Parts</span>
         </button>
         <button type="button" className={GARAGE_OPEN ? 'sr-btn garage' : 'sr-btn locked'} aria-label={GARAGE_OPEN ? 'Go to garage' : 'Go to garage (locked)'} disabled={busy !== null} onClick={() => (GARAGE_OPEN ? onTrip({ to: 'Garage', meters: game.garageDistance }) : setSoon('garage'))}>
           {!GARAGE_OPEN && <Padlock />}
-          Go to garage
+          <span className="caps">Go to garage</span>
         </button>
       </footer>
       {soon && (
@@ -143,7 +143,7 @@ export function Showroom({ game, onTrip }: { game: GameSession; onTrip: (t: Trip
           <div className="sr-soon" role="dialog" aria-label="Coming soon">
             <span>
               <Padlock size={9} />
-              {SOON[soon].name}
+              <i className="caps">{SOON[soon].name}</i>
             </span>
             <b>COMING SOON</b>
             <p>{SOON[soon].text}</p>

@@ -379,8 +379,6 @@ export default function App() {
   const runPhase = useSyncExternalStore(game.subscribe, () => game.run?.phase ?? null);
   const chasePhase = useSyncExternalStore(game.subscribe, () => game.chase?.phase ?? null);
   const playerCar = useSyncExternalStore(game.subscribe, () => game.save.car);
-  // In a chase the apps are locked, by button and by key. The tablet still opens, to pause.
-  const chased = chasePhase !== null;
   const chaseOver = chasePhase === 'busted' || chasePhase === 'escaped';
   const [welcomeDue, setWelcomeDue] = useState(false);
   const driving = screen === 'drive';
@@ -640,14 +638,14 @@ export default function App() {
         if (bigMap) setBigMap(false);
         else setTablet('home');
       } else if (e.code === 'KeyM') setBigMap((m) => !m);
-      else if (APP_KEYS[e.code] && !shortcut && !chased) {
+      else if (APP_KEYS[e.code] && !shortcut) {
         setBigMap(false);
         setTablet(APP_KEYS[e.code]);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [screen, driving, loading, drive.waiting, toMenu, tablet, trip, askEnd, runCard, chaseOver, chased, bigMap, closePanel, cityReady, startDriving]);
+  }, [screen, driving, loading, drive.waiting, toMenu, tablet, trip, askEnd, runCard, chaseOver, bigMap, closePanel, cityReady, startDriving]);
 
   // Leaving the tab (another app, the home screen) while driving pauses the game, so the tablet is up
   // when you come back instead of catching up on the time away.
@@ -829,7 +827,7 @@ export default function App() {
       )}
 
       {driving && viewData && streetAt && drive.step === STEP.done && !drive.waiting && (
-        <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onTablet={setTablet} locked={chased} onEndRun={() => setAskEnd(true)} game={game} touch={TOUCH} active={!holdPhysics} reduceFlashing={reduceFlashing} debug={DEBUG}>
+        <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onTablet={setTablet} onEndRun={() => setAskEnd(true)} game={game} touch={TOUCH} active={!holdPhysics} reduceFlashing={reduceFlashing} debug={DEBUG}>
           {TOUCH && !tablet && !trip && !bigMap && !askEnd && !runCard && !chaseOver && <TouchControls session={session} />}
         </Hud>
       )}
