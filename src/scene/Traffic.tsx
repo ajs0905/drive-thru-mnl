@@ -21,14 +21,13 @@ import { parkedCarShape } from '../geometry/parkedCarShape';
 import type { GameSession } from '../game/session';
 import type { MapData } from '../map/types';
 import { parkingRoom, TrafficSim, type Agent } from '../traffic/sim';
-import { blobShadowGeometry, SUN_SHADOW_DARKNESS } from './carModel';
-import { blobMaterial, haloMaterial, TRAFFIC_LAMPS, trafficGeometries, trafficMaterial } from './carPaint';
+import { haloMaterial, TRAFFIC_LAMPS, trafficGeometries, trafficMaterial } from './carPaint';
+import { CONTACT, SHADOW_LIFT, shadowQuad, softShadowMaterial, SUN_PATCH } from './contactShadow';
 import { geometryFromArrays } from './meshUtils';
 import { SKY } from './skyConfig';
 import { carRotation, roadY, stepTraffic, trafficBodies, type TrafficBodies } from './trafficBodies';
 import type { DriveSession } from './driveSession';
 
-const BLOB = { grow: 1.06, darkness: 0.4, lift: 0.04 };
 /** Lamp halos (m and brightness): headlights small and steady, tail lights [idle, braking], turn signals (amber, blinking `blink` times a second). Subtle: it's daytime. */
 const HALO = { headSize: 0.55, head: 0.32, tailSize: [0.4, 0.8], tail: [0.18, 0.6], signalSize: 0.5, signal: 0.75, blink: 1.6 };
 /** How fast the front wheels follow the steering (per second), the brake lights fade, and when brake lights are on: slowing harder than `brakeFrom` (m/s²) or under `stopped` (m/s). */
@@ -119,13 +118,13 @@ function buildTraffic(scene: Object3D, count: number) {
   const far = instanced(farBox, material, count);
   far.receiveShadow = true;
   const wheels = instanced(models.wheel, material, count * 4);
-  const blobGeometry = blobShadowGeometry(1, 1, BLOB.darkness);
-  const shadowMaterial = blobMaterial();
-  const blobs = instanced(blobGeometry, shadowMaterial, count);
+  const shadowGeometry = shadowQuad();
+  const contactMaterial = softShadowMaterial(CONTACT);
+  const blobs = instanced(shadowGeometry, contactMaterial, count);
   blobs.renderOrder = 1;
   // Shadows from the sun, drawn every frame beside each near car (car/sunShadow.ts): moving cars stay out of the sun's shadow map, which lags behind them.
-  const sunGeometry = blobShadowGeometry(1, 1, SUN_SHADOW_DARKNESS);
-  const sunShadows = instanced(sunGeometry, shadowMaterial, count);
+  const sunMaterial = softShadowMaterial(SUN_PATCH);
+  const sunShadows = instanced(shadowGeometry, sunMaterial, count);
   sunShadows.renderOrder = 1;
   const haloGeometry = new PlaneGeometry(1, 1);
   const glow = haloMaterial();
@@ -141,10 +140,10 @@ function buildTraffic(scene: Object3D, count: number) {
     farBox,
     far,
     wheels,
-    blobGeometry,
-    shadowMaterial,
+    shadowGeometry,
+    contactMaterial,
     blobs,
-    sunGeometry,
+    sunMaterial,
     sunShadows,
     haloGeometry,
     glow,
@@ -159,8 +158,9 @@ function buildTraffic(scene: Object3D, count: number) {
 
 function disposeTraffic(b: Built) {
   b.material.dispose();
-  for (const g of [...b.models.bodies, b.models.wheel, b.farBox, b.blobGeometry, b.sunGeometry, b.haloGeometry]) g.dispose();
-  b.shadowMaterial.dispose();
+  for (const g of [...b.models.bodies, b.models.wheel, b.farBox, b.shadowGeometry, b.haloGeometry]) g.dispose();
+  b.contactMaterial.dispose();
+  b.sunMaterial.dispose();
   b.glow.dispose();
   for (const m of [...b.meshes, b.far, b.wheels, b.blobs, b.sunShadows, b.halos]) m.dispose();
 }
@@ -278,8 +278,8 @@ function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vect
 
     const yaw = yawForHeading(a.heading);
     flat.setFromAxisAngle(up, yaw);
-    size.set(a.width * BLOB.grow, 1, a.len * BLOB.grow);
-    const ground = (body ? roadY(sim, a) : pos.y) + BLOB.lift;
+    size.set(a.width, 1, a.len);
+    const ground = (body ? roadY(sim, a) : pos.y) + SHADOW_LIFT.contact;
     base.compose(lampAt.set(pos.x, ground, pos.z), flat, size);
     built.blobs.setMatrixAt(blobs++, base);
     if (close) {

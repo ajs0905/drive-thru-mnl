@@ -1,6 +1,6 @@
 /**
  * Helpers for drawing the car: its model ready for the scene (with glowing lamps and
- * shiny paint, glass and rims, see carShine.ts), and a soft blob shadow.
+ * shiny paint, glass and rims, see carShine.ts), and the soft shadow under it.
  *
  * Lamps glow by their material's emissive color, not by real lights: headlights a soft
  * warm white, tail lights a dim red that flares while braking. Real light sources would
@@ -11,8 +11,9 @@
  * Each lamp also gets a halo: a glow on a camera-facing sprite, added on top of the scene
  * (additive), so light seems to spill past the lamp. Headlights get a flare (a round core
  * with a thin horizontal streak, like a camera lens catches a lamp); tail halos are round
- * and grow and brighten while braking; the white reverse lights (built here, the model has
- * none) glow only while backing up. Halos fade out as their lamp turns away from the
+ * and grow and brighten while braking; the white reverse lights show only while backing up
+ * (a lit lens lying over the unlit one in the body). A lamp's glow is tinted by its vertex
+ * colors, so one material lights a tail lamp's red lens and the brighter line in it. Halos fade out as their lamp turns away from the
  * camera, so headlights don't glow through the car seen from behind. A cop's roof light
  * bar (car/sirens.ts) has a red and a blue lamp material whose glow `updateSirens` sets each
  * frame, with a halo over each lamp of the bar, seen from all around. Each halo is drawn
@@ -22,23 +23,23 @@
  *
  * The car doesn't cast into the sun's shadow map: that map is re-rendered at most every
  * few frames while things move (Sun.tsx), so a fast car's shadow would trail behind it.
- * A blob under the car (darkest in the middle, fading out at the edges) follows it every
- * frame, works on Low where shadow maps are off, and costs one draw call. Buildings still
- * shade the car.
+ * A soft dark patch under the car (contactShadow.ts) follows it every frame, works on Low
+ * where shadow maps are off, and costs one draw call. Buildings still shade the car.
  */
 import {
   AdditiveBlending,
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   DataTexture,
   DoubleSide,
   Group,
   LinearFilter,
+  type Material,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
   RGBAFormat,
+  ShaderMaterial,
   Sprite,
   SpriteMaterial,
   Vector3,
@@ -47,6 +48,7 @@ import {
 import type { CarSpec, WheelName } from '../car/spec';
 import { sirenSpots, type SirenGlow } from '../car/sirens';
 import { sunShadowPose, type SunShadowPose } from '../car/sunShadow';
+import { CONTACT, SHADOW_LIFT, shadowQuad, softShadowMaterial, SUN_PATCH } from './contactShadow';
 import { SKY } from './skyConfig';
 import { withCarShine } from './carShine';
 
@@ -55,8 +57,10 @@ export interface CarModel {
   /** The body (with its lamps), posed separately from the wheels for pitch and roll. */
   body: Object3D;
   wheels: Record<WheelName, Object3D>;
-  lamps: { head: MeshLambertMaterial; tail: MeshLambertMaterial; reverse: MeshLambertMaterial };
+  lamps: { head: MeshLambertMaterial; tail: MeshLambertMaterial; reverse: MeshBasicMaterial };
   halos: { head: Sprite[]; tail: Sprite[]; reverse: Sprite[] };
+  /** The lit reverse lenses, shown while backing up (the unlit ones are part of the body). */
+  reverseLens: Mesh | null;
   /** The roof light bar's red and blue lamps, on the cars that have one. */
   sirens: { red: SirenLamp | null; blue: SirenLamp | null };
   /** The painted shell's material (everything but the lamps): its indoor setting (carShine.ts `setCarIndoor`). */
@@ -83,20 +87,14 @@ export const HALO = {
   toward: 0.6,
 };
 
-/** Lamp glow (emissive color and strength): headlights always on, tail lights dim, brighter when braking, reverse lights off unless backing up. */
+/** Lamp glow (its color and strength, times the lamp's vertex colors): headlights always on, tail lights dim, brighter when braking, reverse lights off unless backing up. */
 export const LAMPS = {
-  head: { color: '#fff1d0', intensity: 0.7 },
-  tail: { color: '#ff2414', idle: 0.18, braking: 1.6 },
-  reverse: { color: '#ffffff', lens: '#c9ced6', on: 1.4 },
+  head: { color: '#fff1d0', intensity: 0.85 },
+  tail: { color: '#ffffff', idle: 0.7, braking: 2.6 },
+  reverse: { color: '#ffffff' },
   /** Light bar lamps: a faint glow when off, `on` at full flash. */
-  siren: { red: '#ff1a10', blue: '#2a5cff', off: 0.05, on: 2.4 },
+  siren: { red: '#ff1a10', blue: '#2a5cff', off: 0.06, on: 3 },
 };
-
-/**
- * The reverse lights, in the body's frame (m): a small lens inboard of each tail light, on
- * the flat of the rear panel (the tail lights end at x = 0.49; the panel is at z = -2.143).
- */
-export const REVERSE_LAMP = { x: 0.42, y: 0.4, z: -2.151, size: [0.12, 0.09, 0.014] as [number, number, number] };
 
 /** The headlight flare texture: a round core and a horizontal streak, `aspect` times as wide as tall. */
 export const FLARE = { aspect: 4, streak: { thickness: 0.06, strength: 0.55 } };
@@ -113,23 +111,22 @@ export function restoreShine(geometry: BufferGeometry) {
 
 /**
  * A copy of the loaded model with the city's flat Lambert look (colors are per vertex), plus
- * the shine. Pass the car's spec: `reverseLamps: false` for models that bring their own, and
- * `reverseLamp` for where they go on another body than the Sedan's (REVERSE_LAMP).
+ * the shine.
  */
-export function prepareCarModel(scene: Object3D, { reverseLamps: addReverse = true, reverseLamp }: { reverseLamps?: boolean; reverseLamp?: [number, number, number] } = {}): CarModel {
+export function prepareCarModel(scene: Object3D): CarModel {
   const root = new Group();
   root.add(scene.clone(true));
   // Both sides: the model is a thin shell, and from a camera pressed close to it (backing
   // into a wall) the inside of the far panels would otherwise show through as holes.
   const material = withCarShine(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), 'player');
   const lamp = (color: string, intensity: number) =>
-    new MeshLambertMaterial({ vertexColors: true, emissive: color, emissiveIntensity: intensity, toneMapped: false });
+    tintedGlow(new MeshLambertMaterial({ vertexColors: true, emissive: color, emissiveIntensity: intensity, toneMapped: false }));
   const head = lamp(LAMPS.head.color, LAMPS.head.intensity);
   const tail = lamp(LAMPS.tail.color, LAMPS.tail.idle);
-  const reverse = new MeshLambertMaterial({ color: LAMPS.reverse.lens, emissive: LAMPS.reverse.color, emissiveIntensity: 0, toneMapped: false });
+  const reverse = new MeshBasicMaterial({ color: LAMPS.reverse.color, toneMapped: false });
   const sirenRed = root.getObjectByName('sirenRed') ? lamp(LAMPS.siren.red, LAMPS.siren.off) : null;
   const sirenBlue = root.getObjectByName('sirenBlue') ? lamp(LAMPS.siren.blue, LAMPS.siren.off) : null;
-  const lampMaterials: Record<string, MeshLambertMaterial | null> = { headlights: head, taillights: tail, sirenRed, sirenBlue };
+  const lampMaterials: Record<string, Material | null> = { headlights: head, taillights: tail, reverselights: reverse, sirenRed, sirenBlue };
   root.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
@@ -146,32 +143,14 @@ export function prepareCarModel(scene: Object3D, { reverseLamps: addReverse = tr
   const tailHalo = haloMaterial(HALO.tail.color, glow);
   const headHalo = haloMaterial(HALO.head.color, flare);
   const reverseHalo = haloMaterial(HALO.reverse.color, glow);
-  const taillights = root.getObjectByName('taillights') as Mesh | undefined;
-  const lensGeometry = new BoxGeometry(...REVERSE_LAMP.size);
-  const reverseLamps =
-    taillights && addReverse
-      ? [1, -1].map((side) => {
-          const lens = new Mesh(lensGeometry, reverse);
-          lens.name = 'reverselight';
-          const [x, y, z] = reverseLamp ?? [REVERSE_LAMP.x, REVERSE_LAMP.y, REVERSE_LAMP.z];
-          lens.position.set(side * x, y, z);
-          lens.receiveShadow = true;
-          taillights.add(lens);
-          return lens;
-        })
-      : [];
+  const part = (name: string) => root.getObjectByName(name) as Mesh | undefined;
   const halos = {
-    tail: addHalos(taillights, tailHalo, -HALO.offset),
-    head: addHalos(root.getObjectByName('headlights') as Mesh | undefined, headHalo, HALO.offset),
-    reverse: reverseLamps.map((lens) => {
-      const sprite = new Sprite(reverseHalo);
-      sprite.position.set(lens.position.x, lens.position.y, lens.position.z - HALO.offset);
-      sprite.renderOrder = 2;
-      sprite.visible = false;
-      taillights!.add(sprite);
-      return sprite;
-    }),
+    tail: addHalos(part('taillights'), tailHalo, -HALO.offset),
+    head: addHalos(part('headlights'), headHalo, HALO.offset),
+    reverse: addHalos(part('reverselights'), reverseHalo, -HALO.offset),
   };
+  const reverseLens = part('reverselights') ?? null;
+  if (reverseLens) reverseLens.visible = false;
   const redHalo = sirenRed && haloMaterial(HALO.siren.red, glow);
   const blueHalo = sirenBlue && haloMaterial(HALO.siren.blue, glow);
   const sirenLamp = (name: string, m: MeshLambertMaterial | null, haloMat: SpriteMaterial | null): SirenLamp | null => {
@@ -202,14 +181,23 @@ export function prepareCarModel(scene: Object3D, { reverseLamps: addReverse = tr
     wheels,
     lamps: { head, tail, reverse },
     halos,
+    reverseLens,
     sirens,
     shell: material,
     dispose: () => {
       [material, head, tail, reverse, tailHalo, headHalo, reverseHalo, sirenRed, sirenBlue, redHalo, blueHalo].forEach((m) => m?.dispose());
       [glow, flare].forEach((t) => t.dispose());
-      lensGeometry.dispose();
     },
   };
+}
+
+/** Tints a lamp's glow with its vertex colors. */
+function tintedGlow<M extends MeshLambertMaterial>(material: M): M {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.rgb;');
+  };
+  material.customProgramCacheKey = () => 'lamp-tinted-glow';
+  return material;
 }
 
 /** Brake lights on or off. */
@@ -219,7 +207,7 @@ export function setBrakeLights(model: CarModel, on: boolean) {
 
 /** Reverse lights on (backing up) or off. */
 export function setReverseLights(model: CarModel, on: boolean) {
-  model.lamps.reverse.emissiveIntensity = on ? LAMPS.reverse.on : 0;
+  if (model.reverseLens) model.reverseLens.visible = on;
 }
 
 /** The light bar's glow for this frame (car/sirens.ts `sirenGlow`): lamps and halos. */
@@ -339,91 +327,42 @@ function addHalos(lamp: Mesh | undefined, material: SpriteMaterial, dz: number):
   });
 }
 
-/**
- * Blob shadow geometry on the ground plane (y = 0), centered on the car: a rounded
- * rectangle a bit bigger than the car, opaque in the middle, transparent at the rim.
- * Colors are RGBA per vertex.
- */
-export function blobShadowGeometry(width: number, length: number, darkness = 0.45, segments = 20): BufferGeometry {
-  const ring = (scale: number) =>
-    Array.from({ length: segments }, (_, i) => {
-      const a = (i / segments) * Math.PI * 2;
-      // Superellipse: boxy like a car, with rounded corners.
-      const c = Math.cos(a);
-      const s = Math.sin(a);
-      const x = Math.sign(c) * Math.abs(c) ** 0.5 * (width / 2) * scale;
-      const z = Math.sign(s) * Math.abs(s) ** 0.5 * (length / 2) * scale;
-      return [x, z];
-    });
-  const inner = ring(0.75);
-  const outer = ring(1.15);
-  const pos: number[] = [0, 0, 0];
-  const col: number[] = [0, 0, 0, darkness];
-  for (const [x, z] of inner) {
-    pos.push(x, 0, z);
-    col.push(0, 0, 0, darkness);
-  }
-  for (const [x, z] of outer) {
-    pos.push(x, 0, z);
-    col.push(0, 0, 0, 0);
-  }
-  const index: number[] = [];
-  for (let i = 0; i < segments; i++) {
-    const j = (i + 1) % segments;
-    const [a, b] = [1 + i, 1 + j];
-    const [c, d] = [1 + segments + i, 1 + segments + j];
-    index.push(0, b, a, a, b, d, a, d, c); // counter-clockwise seen from above
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  g.setAttribute('color', new BufferAttribute(new Float32Array(col), 4));
-  g.setIndex(index);
-  return g;
+/** The contact shadow under a car, the size of its footprint. */
+export function contactShadow(spec: CarSpec): Mesh<BufferGeometry, ShaderMaterial> {
+  const mesh = shadowPatch(softShadowMaterial(CONTACT));
+  mesh.scale.set(spec.halfExtents[0] * 2, 1, spec.halfExtents[2] * 2);
+  return mesh;
 }
 
-export function blobShadow(spec: CarSpec): Mesh<BufferGeometry, MeshBasicMaterial> {
-  return shadowPatch(blobShadowGeometry(spec.halfExtents[0] * 2, spec.halfExtents[2] * 2));
-}
-
-function shadowPatch(geometry: BufferGeometry): Mesh<BufferGeometry, MeshBasicMaterial> {
-  const material = new MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-    // Drawn just over the road surface without fighting it.
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const mesh = new Mesh(geometry, material);
+function shadowPatch(material: ShaderMaterial): Mesh<BufferGeometry, ShaderMaterial> {
+  const mesh = new Mesh(shadowQuad(), material);
+  // Its edge is wider than the square three.js would test against the view.
+  mesh.frustumCulled = false;
   mesh.renderOrder = 1;
   return mesh;
 }
 
-/** Puts the blob shadow at a ground height under the car, turned with it; hidden when no wheel touches the ground. */
+/** Puts the contact shadow at a ground height under the car, turned with it; hidden when no wheel touches the ground. */
 export function placeShadow(shadow: Mesh, x: number, groundY: number | null, z: number, yaw: number) {
   shadow.visible = groundY !== null;
   if (groundY === null) return;
-  shadow.position.set(x, groundY + 0.04, z);
+  shadow.position.set(x, groundY + SHADOW_LIFT.contact, z);
   shadow.rotation.set(0, yaw, 0);
 }
 
-/** How dark the sun-cast shadow of a moving car is (car/sunShadow.ts), next to the darker contact blob. */
-export const SUN_SHADOW_DARKNESS = 0.3;
-
 /** The car's shadow from the sun, drawn every frame (a unit patch, scaled by `placeSunShadow`). */
-export function sunShadowMesh(): Mesh<BufferGeometry, MeshBasicMaterial> {
-  return shadowPatch(blobShadowGeometry(1, 1, SUN_SHADOW_DARKNESS));
+export function sunShadowMesh(): Mesh<BufferGeometry, ShaderMaterial> {
+  return shadowPatch(softShadowMaterial(SUN_PATCH));
 }
 
 const sunPose: SunShadowPose = { dx: 0, dz: 0, width: 0, length: 0 };
 
-/** Puts the sun-cast shadow beside the car, away from the sun; hidden with the blob (off the ground). */
+/** Puts the sun-cast shadow beside the car, away from the sun; hidden with the contact shadow (off the ground). */
 export function placeSunShadow(shadow: Mesh, x: number, groundY: number | null, z: number, yaw: number, width: number, length: number) {
   shadow.visible = groundY !== null;
   if (groundY === null) return;
   sunShadowPose(SKY.sunDir, yaw, width, length, sunPose);
-  shadow.position.set(x + sunPose.dx, groundY + 0.035, z + sunPose.dz);
+  shadow.position.set(x + sunPose.dx, groundY + SHADOW_LIFT.sun, z + sunPose.dz);
   shadow.rotation.set(0, yaw, 0);
   shadow.scale.set(sunPose.width, 1, sunPose.length);
 }

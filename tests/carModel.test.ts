@@ -8,7 +8,7 @@ import { Box3, type Mesh, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import { SEDAN } from '../src/car/spec';
-import { blobShadowGeometry, HALO, haloTexture, lampCenters, LAMPS, poseBody, prepareCarModel, setBrakeLights, updateHalos } from '../src/scene/carModel';
+import { HALO, haloTexture, lampCenters, LAMPS, poseBody, prepareCarModel, setBrakeLights, updateHalos } from '../src/scene/carModel';
 
 function load(path: string): Promise<Object3D> {
   const buf = readFileSync(path);
@@ -146,36 +146,5 @@ describe('haloTexture and lampCenters', () => {
     const [left, right] = lampCenters(g);
     expect(left.toArray()).toEqual([1, 1, 0]);
     expect(right.toArray()).toEqual([-1, 1, 0]);
-  });
-});
-
-describe('blobShadowGeometry', () => {
-  const g = blobShadowGeometry(2, 4, 0.5, 16);
-  const pos = g.getAttribute('position');
-  const col = g.getAttribute('color');
-
-  it('is dark in the middle and clear at the rim', () => {
-    expect(col.itemSize).toBe(4);
-    expect(col.getW(0)).toBe(0.5);
-    expect(col.getW(pos.count - 1)).toBe(0);
-  });
-
-  it('lies flat, a bit bigger than the car, facing up', () => {
-    let maxX = 0;
-    let maxZ = 0;
-    for (let i = 0; i < pos.count; i++) {
-      expect(pos.getY(i)).toBe(0);
-      maxX = Math.max(maxX, pos.getX(i));
-      maxZ = Math.max(maxZ, pos.getZ(i));
-    }
-    expect(maxX).toBeGreaterThan(1);
-    expect(maxZ).toBeGreaterThan(2);
-    const idx = g.getIndex()!;
-    for (let i = 0; i < idx.count; i += 3) {
-      const [a, b, c] = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
-      // y of the cross product (b - a) x (c - a) is positive for a face seen from above
-      const cross = (pos.getZ(b) - pos.getZ(a)) * (pos.getX(c) - pos.getX(a)) - (pos.getX(b) - pos.getX(a)) * (pos.getZ(c) - pos.getZ(a));
-      expect(cross).toBeGreaterThanOrEqual(0);
-    }
   });
 });

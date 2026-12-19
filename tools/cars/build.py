@@ -48,15 +48,23 @@ GAP = 0.02
 SAG = 9.81 / (4 * 30)
 
 CARS = {
-    'hot-hatch': dict(pack='Gc14_Coupe', body='Body/Gc14_Body_1.fbx', left='Rims/Gc14_Rims_1_L.fbx', right='Rims/Gc14_Rims_1_R.fbx', paint='#1f4f8f'),
+    'hot-hatch': dict(pack='Gc14_Coupe', body='Body/Gc14_Body_1.fbx', left='Rims/Gc14_Rims_1_L.fbx', right='Rims/Gc14_Rims_1_R.fbx', paint='#1f4f8f', one_exhaust=True),
     'compact-coupe': dict(pack='S64Compact_v1_C', body='Body/S64Compact_Body_1.fbx', left='Rims/Rims_3_L.fbx', right='Rims/Rims_3_R.fbx', paint='#c2561b'),
     'supercar': dict(pack='A_R7', body='Body/A_R7_Body_1.fbx', left='Rims/Rims_2_L.fbx', right='Rims/Rims_1_R.fbx', paint='#a8141c'),
 }
+
+# The tail lamps (m, from the lamp's outline in): the smoked edge, then red, a thin light line, red again; the reverse
+# light's share of the lamp (its inner, lower corner) and the dark line round it.
+LENS = dict(edge=0.013, line=(0.026, 0.036), reverse=(0.36, 0.46), divider=0.011)
+HEAD_EDGE = 0.010
 
 GLASS = '#1d1e30'
 BLACK = '#1d1d1d'
 HEAD = '#ece8dc'
 TAIL = '#b31d1d'
+TAIL_LINE = '#ff4a3d'
+SMOKE = '#0e0b0d'
+REVERSE = '#aab1bb'
 RIM = '#b9bec6'
 
 
@@ -129,20 +137,107 @@ def arches(tris, is_paint, px=200):
     return sorted(out, key=lambda a: -a[0])
 
 
-def ray_z(tris, x, y, toward):
-    """Where a ray along z (from far behind, toward +z if `toward` > 0) first meets the triangles at (x, y)."""
-    a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
-    # barycentric in the xy plane
-    d = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
-    ok = np.abs(d) > 1e-12
-    d = np.where(ok, d, 1)
-    l1 = ((b[:, 1] - c[:, 1]) * (x - c[:, 0]) + (c[:, 0] - b[:, 0]) * (y - c[:, 1])) / d
-    l2 = ((c[:, 1] - a[:, 1]) * (x - c[:, 0]) + (a[:, 0] - c[:, 0]) * (y - c[:, 1])) / d
-    l3 = 1 - l1 - l2
-    hit = ok & (l1 >= 0) & (l2 >= 0) & (l3 >= 0)
-    z = l1 * a[:, 2] + l2 * b[:, 2] + l3 * c[:, 2]
-    z = z[hit]
-    return (z.min() if toward > 0 else z.max()) if len(z) else None
+def one_exhaust(tris, is_exhaust):
+    """Which triangles stay, with the two right-hand tips turned into one bigger one in their middle."""
+    e = np.nonzero(is_exhaust)[0]
+    x = tris[e].mean(1)[:, 0]
+    right = e[x < 0]
+    edge = np.median(tris[right][..., 0])
+    inner = right[tris[right].mean(1)[:, 0] > edge]
+    keep = np.ones(len(tris), bool)
+    keep[e] = False
+    keep[inner] = True
+    p = tris[inner].reshape(-1, 3)
+    mid = (p.min(0) + p.max(0)) / 2
+    tris = tris.copy()
+    tris[inner] = (tris[inner] - mid) * [1.3, 1.3, 1.0] + [edge, mid[1], mid[2]]
+    return tris, keep
+
+
+def cut(polys, f):
+    """Splits polygons [(point, flat point)] where f(flat point) = 0: (f >= 0, f < 0)."""
+    yes, no = [], []
+    for poly in polys:
+        a, b = [], []
+        for (p, q), (p2, q2) in zip(poly, poly[1:] + poly[:1]):
+            s, t = f(q), f(q2)
+            (a if s >= 0 else b).append((p, q))
+            if (s >= 0) != (t >= 0):
+                k = s / (s - t)
+                m = (p + (p2 - p) * k, q + (q2 - q) * k)
+                a.append(m)
+                b.append(m)
+        if len(a) > 2:
+            yes.append(a)
+        if len(b) > 2:
+            no.append(b)
+    return yes, no
+
+
+def lens(tris, tail):
+    """A lamp cut into its pieces: [(part, triangles, color)]. Each side's lamp is laid flat and
+    cut along lines that follow its outline, so the pieces stay flush."""
+    out = {}
+
+    def add(part, polys, color):
+        t = [[p[0][0], p[i][0], p[i + 1][0]] for p in polys for i in range(1, len(p) - 1)]
+        if t:
+            out.setdefault((part, color), []).append(np.array(t))
+
+    for side in (1, -1):
+        T = tris[np.sign(tris.mean(1)[:, 0]) == side]
+        n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]).sum(0)
+        n /= np.linalg.norm(n)
+        across = np.cross([0, 1, 0], n)
+        across /= np.linalg.norm(across)
+        across *= np.sign(across[0]) * side  # from the car's middle outward
+        up = np.cross(n, across)
+        up *= np.sign(up[1])
+        flat = np.stack([T @ across, T @ up], -1)
+        polys = [list(zip(a, b)) for a, b in zip(T, flat)]
+        # the outline: a convex hull
+        pts = sorted({tuple(np.round(p, 5)) for p in flat.reshape(-1, 2)})
+
+        def half(ps):
+            h = []
+            for p in ps:
+                while len(h) > 1 and (h[-1][0] - h[-2][0]) * (p[1] - h[-2][1]) - (h[-1][1] - h[-2][1]) * (p[0] - h[-2][0]) <= 1e-7:
+                    h.pop()
+                h.append(p)
+            return h[:-1]
+        hull = np.array(half(pts) + half(pts[::-1]))
+        edges = [(a, np.array([-(b - a)[1], (b - a)[0]]) / np.linalg.norm(b - a)) for a, b in zip(hull, np.roll(hull, -1, 0))]
+
+        def inside(ps, depth):
+            rest = []
+            for a, nrm in edges:
+                ps, off = cut(ps, lambda q, a=a, nrm=nrm: (q - a) @ nrm - depth)
+                rest += off
+            return ps, rest
+        ps, edge = inside(polys, LENS['edge'] if tail else HEAD_EDGE)
+        add('body', edge, SMOKE)
+        if not tail:
+            add('headlights', ps, HEAD)
+            continue
+        lo, hi = hull.min(0), hull.max(0)
+        u1, v1 = lo + (hi - lo) * LENS['reverse']
+        w = LENS['divider']
+        red, corner = cut(ps, lambda q: q[0] - u1)
+        more, corner = cut(corner, lambda q: q[1] - v1)
+        red += more
+        bar, corner = cut(corner, lambda q: q[0] - (u1 - w))
+        bar2, corner = cut(corner, lambda q: q[1] - (v1 - w))
+        add('body', bar + bar2, SMOKE)
+        add('body', corner, REVERSE)
+        # the lit reverse light lies just over its lens
+        add('reverselights', [[(p + n * 0.004, q) for p, q in poly] for poly in corner], '#ffffff')
+        a, b = LENS['line']
+        ps, ring = inside(red, a)
+        add('taillights', ring, TAIL)
+        ps, line = inside(ps, b)
+        add('taillights', line, TAIL_LINE)
+        add('taillights', ps, TAIL)
+    return [(part, np.concatenate(t), color) for (part, color), t in out.items()]
 
 
 def build(name, packs, outdir):
@@ -152,6 +247,9 @@ def build(name, packs, outdir):
     tris = to_game(body)
     roles = [body_role(n, np.array(c), car['paint']) for n, c in body['materials']]
     mat = body['material']
+    if car.get('one_exhaust'):
+        tris, keep = one_exhaust(tris, np.array([body['materials'][m][0].lower() == 'exhaust' for m in mat]))
+        tris, mat = tris[keep], mat[keep]
     is_paint = np.array([body['materials'][m][0].lower() == 'car' for m in mat])
     head = np.array([roles[m][0] == 'headlights' for m in mat])
     if tris[head][..., 2].mean() < 0:
@@ -181,12 +279,17 @@ def build(name, packs, outdir):
     spots = {k: (x, radius * WHEEL_SCALE + SAG, (z + shift[2]) * sz) for k, (x, z) in spots.items()}
 
     parts, children = {}, []
-    for part in ('body', 'headlights', 'taillights'):
-        sel = np.array([roles[m][0] == part for m in mat])
-        t = tris[sel]
-        col = np.array([roles[m][1] for m in mat[sel]])
-        sh = np.array([roles[m][2] for m in mat[sel]], float)
-        parts[part] = (t, col, sh, auto_smooth(t, 30))
+    names = [n.lower() for n, _ in body['materials']]
+    pieces = {p: [] for p in ('body', 'headlights', 'taillights', 'reverselights')}
+    sel = np.array([roles[m][0] == 'body' for m in mat])
+    t = tris[sel]
+    pieces['body'].append((t, np.array([roles[m][1] for m in mat[sel]]), np.array([roles[m][2] for m in mat[sel]], float), auto_smooth(t, 30)))
+    for lamp in ('headlights', 'taillights'):
+        sel = np.array([roles[m][0] == lamp for m in mat])
+        for part, t, color in lens(tris[sel], lamp == 'taillights'):
+            pieces[part].append((t, np.tile(hex_lin(color), (len(t), 1)), np.full(len(t), 2.0 if color == REVERSE else 0.0), auto_smooth(t, 30)))
+    for part, ps in pieces.items():
+        parts[part] = tuple(np.concatenate([p[i] for p in ps]) for i in range(4))
         if part != 'body':
             children.append((part, None, []))
     tree = [('body', None, children)]
@@ -201,18 +304,12 @@ def build(name, packs, outdir):
     # Numbers for the spec (src/car/playerCars.ts).
     allb = tris.reshape(-1, 3)
     glass = tris[np.array([roles[m][2] == 2 for m in mat])].reshape(-1, 3)
-    tail = parts['taillights'][0].reshape(-1, 3)
-    tail_left = tail[tail[:, 0] > 0]
-    rx_ = max(0.1, tail_left[:, 0].min() - 0.08)
-    ry_ = tail_left[:, 1].mean() - 0.03
-    rz_ = ray_z(parts['body'][0], rx_, ry_, 1)
     total = sum(len(v[0]) for v in parts.values())
     print(f'{name}: {total} tris, {size / 1024:.0f} KB')
     print(f'  size: length {np.ptp(allb[:, 2]):.3f}, width {np.ptp(allb[:, 0]):.3f}, height {allb[:, 1].max() - SAG:.3f} (all heights below are in the car\'s frame, the ground at {SAG:.4f})')
     print(f'  body half width at the arches {fhw * sx:.3f} / {rhw * sx:.3f}, bottom of the paint {tris[is_paint][..., 1].min():.3f}')
     print(f'  wheels: radius {radius * WHEEL_SCALE:.4f}, front ({spots["wheelFL"][0]:.4f}, {spots["wheelFL"][2]:.4f}), rear ({spots["wheelRL"][0]:.4f}, {spots["wheelRL"][2]:.4f})')
     print(f'  glass: x {glass[:, 0].max():.3f}, y {glass[:, 1].min():.3f} to {glass[:, 1].max():.3f}, z {glass[:, 2].min():.3f} to {glass[:, 2].max():.3f}; roof {allb[:, 1].max():.3f}')
-    print(f'  reverse lamp: x {rx_:.3f}, y {ry_:.3f}, z {rz_ - 0.008 if rz_ is not None else float("nan"):.3f}')
     return path
 
 

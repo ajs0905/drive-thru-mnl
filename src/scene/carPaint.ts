@@ -3,7 +3,7 @@
  * their materials: shared by the parked cars and the traffic. Traffic also gets the
  * wheels split off (to spin and steer) and lamps that light up (car/carParts.ts).
  */
-import { AdditiveBlending, BufferAttribute, BufferGeometry, InstancedBufferAttribute, MeshBasicMaterial, MeshLambertMaterial, ShaderMaterial, type Mesh, type Object3D } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, InstancedBufferAttribute, MeshLambertMaterial, ShaderMaterial, type Mesh, type Object3D } from 'three';
 import { carParts, type CarParts } from '../car/carParts';
 import { PARKED_MODELS } from '../car/parked';
 import { restoreShine } from './carModel';
@@ -18,12 +18,6 @@ export function paintMaterial(): MeshLambertMaterial {
       // instance color outright, everything else keeps its vertex color.
       .replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\n  vColor.rgb = mix(color.rgb, instanceColor.rgb, paint);\n#endif');
   });
-}
-
-/** The soft blob shadow under each car. */
-export function blobMaterial(): MeshBasicMaterial {
-  // Drawn just over the road surface without fighting it (like the player's blob).
-  return new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 }
 
 /** One geometry per parked-car model (in PARKED_MODELS order), with its paint and shine attributes. */

@@ -86,7 +86,7 @@ function readTriangles(file: string): Tri[] {
     const node = gltf.nodes[n];
     const t = node.translation ?? [0, 0, 0];
     at = [at[0] + t[0], at[1] + t[1], at[2] + t[2]];
-    if (node.mesh !== undefined)
+    if (node.mesh !== undefined && node.name !== 'reverselights') // lit only while backing up
       for (const prim of gltf.meshes[node.mesh].primitives) {
         const pos = read(prim.attributes.POSITION)!;
         const col = read(prim.attributes.COLOR_0);

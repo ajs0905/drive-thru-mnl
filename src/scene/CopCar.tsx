@@ -76,7 +76,7 @@ import { pitSpin, ramRoll, ramShove, swipeShove } from '../kamote/tactics';
 import { COP_HP, copRoll, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, smokeStage, tiltStep, weighted, weightFor, WEIGHT, type HitBy } from '../kamote/takedowns';
 import { PATROL, type Unit } from '../kamote/units';
 import { drivePassing, openGaps, PASSING, passRoadblock, roadblockAhead, sampleAcross, type ChaseRoadblock, type Gap } from '../kamote/roadblocks';
-import { blobShadow, placeShadow, prepareCarModel, setBrakeLights, updateHalos, updateSirens } from './carModel';
+import { contactShadow, placeShadow, prepareCarModel, setBrakeLights, setReverseLights, updateHalos, updateSirens } from './carModel';
 import { setCarIndoor } from './carShine';
 import { underDeck } from '../geometry/parkingDecks';
 import type { CopReport, DriveSession } from './driveSession';
@@ -146,14 +146,14 @@ export function CopCar({
   const spec = COPS[unit.kind];
   const [nearGltf, farGltf] = useLoader(GLTFLoader, [spec.model, spec.farModel ?? spec.model].map((m) => `${import.meta.env.BASE_URL}${m}`));
   const { models, lod } = useMemo(() => {
-    const near = prepareCarModel(nearGltf.scene, spec);
-    const far = prepareCarModel(farGltf.scene, spec);
+    const near = prepareCarModel(nearGltf.scene);
+    const far = prepareCarModel(farGltf.scene);
     const l = new LOD();
     l.addLevel(near.root, 0);
     l.addLevel(far.root, COP_LOD.far);
     return { models: [near, far], lod: l };
-  }, [nearGltf, farGltf, spec]);
-  const shadow = useMemo(() => blobShadow(spec), [spec]);
+  }, [nearGltf, farGltf]);
+  const shadow = useMemo(() => contactShadow(spec), [spec]);
   const smoke = useMemo(() => new CopSmoke(), []);
   useEffect(
     () => () => {
@@ -450,11 +450,14 @@ export function CopCar({
     s.indoor += (inside - s.indoor) * Math.min(1, frameDt * 5);
     // Disabled: every light off (light bar, head and tail lamps, their halos).
     const dark = unit.role === 'disabled';
-    const braking = s.drive.braking && !dark;
+    // Backing up, the brake key is the reverse: white lights, no brake lights.
+    const reversing = vc.currentVehicleSpeed() < -0.3 && !dark;
+    const braking = s.drive.braking && !reversing && !dark;
     for (const m of models) {
       updateSirens(m, glow);
       setBrakeLights(m, braking);
-      updateHalos(m, braking, dark ? 0 : -facing, dark ? 0 : facing);
+      setReverseLights(m, reversing);
+      updateHalos(m, braking, dark ? 0 : -facing, dark ? 0 : facing, reversing);
       if (dark) lampsOff(m);
       setCarIndoor(m.shell, s.indoor);
     }

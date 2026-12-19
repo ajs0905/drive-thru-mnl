@@ -1,7 +1,7 @@
 /**
  * The player's cars, the ones in the Showroom (game/cars.ts): three of IceMaan's free low
- * poly cars, converted by tools/cars/build.py (public/models/cars). Sizes, wheel spots and
- * the reverse lamps are measured from the model files (tests/playerModels.test.ts checks
+ * poly cars, converted by tools/cars/build.py (public/models/cars). Sizes and wheel spots
+ * are measured from the model files (tests/playerModels.test.ts checks
  * they still match).
  *
  * Heights are in the car's frame, where the models are drawn as the cars sit at rest: the
@@ -73,7 +73,6 @@ export const PLAYER_CARS: Record<PlayerCarId, CarSpec> = {
       centerOfMassY: 0.5,
       wheelRadius: 0.3312,
       wheels: wheels([0.7806, 1.2701], [0.7842, -1.4097]),
-      reverseLamp: [0.482, 0.879, -2.082],
     },
     { engineForce: 6400, topSpeed: 33, frictionSlip: 1.35, steerRate: 2.4, upshift: [7, 13, 19, 26] },
   ),
@@ -86,7 +85,6 @@ export const PLAYER_CARS: Record<PlayerCarId, CarSpec> = {
       centerOfMassY: 0.5,
       wheelRadius: 0.3312,
       wheels: wheels([0.7847, 1.3982], [0.7956, -1.3958]),
-      reverseLamp: [0.369, 0.815, -2.076],
     },
     { engineForce: 8100, topSpeed: 40, frictionSlip: 1.35, sustainGrip: 0.3, driftYaw: 2.0, driftPush: 6, upshift: [8, 15, 23, 31] },
   ),
@@ -99,7 +97,6 @@ export const PLAYER_CARS: Record<PlayerCarId, CarSpec> = {
       centerOfMassY: 0.47,
       wheelRadius: 0.345,
       wheels: wheels([0.8052, 1.28], [0.7884, -1.4275]),
-      reverseLamp: [0.274, 0.854, -2.183],
     },
     { engineForce: 12500, topSpeed: 52, frictionSlip: 1.6, sideFriction: 1.15, steerRate: 2.5, downforce: 3, upshift: [10, 19, 28, 37, 45] },
   ),

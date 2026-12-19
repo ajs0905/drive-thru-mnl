@@ -14,11 +14,16 @@ class Mesh:
         self.t = np.zeros((0, 3, 3)) if tris is None else np.asarray(tris, float).reshape(-1, 3, 3)
         self.c = np.zeros((0, 3)) if cols is None else np.asarray(cols, float).reshape(-1, 3)
         self.s = np.zeros(0) if shine is None else np.asarray(shine, float).reshape(-1)
+        # for decals: which way they were projected, and each corner's height over the body
+        self.d = np.zeros((len(self.t), 3))
+        self.o = np.zeros((len(self.t), 3))
 
     def add(self, other):
         self.t = np.concatenate([self.t, other.t])
         self.c = np.concatenate([self.c, other.c])
         self.s = np.concatenate([self.s, other.s])
+        self.d = np.concatenate([self.d, other.d])
+        self.o = np.concatenate([self.o, other.o])
         return self
 
     def __len__(self):
@@ -33,7 +38,9 @@ class Mesh:
     def clean(self):
         n = np.cross(self.t[:, 1] - self.t[:, 0], self.t[:, 2] - self.t[:, 0])
         keep = np.linalg.norm(n, axis=1) > 1e-7
-        return Mesh(self.t[keep], self.c[keep], self.s[keep])
+        m = Mesh(self.t[keep], self.c[keep], self.s[keep])
+        m.d, m.o = self.d[keep], self.o[keep]
+        return m
 
 
 def tri_normals(t):
@@ -222,11 +229,19 @@ def station(spec, z):
     for i in range(1, 6):
         if i in ROUND:
             t, kk, lab = ROUND[i]
-            if i == 3 and 'round_sh' in spec:
+            if i == 3 and spec.get('sculpt'):
+                t, kk = spec['sculpt'].get('shoulder', 0.3), 2
+            elif i == 3 and 'round_sh' in spec:
                 t, kk = spec['round_sh'], 4
             if spec.get('lod'):
                 kk = {2: 1, 3: 1, 5: 1}[i]
             curve = _round_corner(base[i - 1], base[i], base[i + 1], t, kk)
+            if i == 3 and spec.get('sculpt'):
+                # more rows down the doors, so they can be shaped (sculpt below)
+                a0, m = pts[-1], (2 if spec.get('lod') else 4)
+                for q in range(1, m):
+                    labels.append('lower')
+                    pts.append(a0 + (curve[0] - a0) * q / m)
             labels.append(BASE_LABELS[i - 1])
             n = len(curve) - 1
             for j in range(n):
@@ -267,6 +282,44 @@ def make_deform(spec):
         out = p.copy()
         out[..., 2] = z + (end + cab) * (1 - xn * xn)
         return out
+    return f
+
+
+def make_sculpt(spec):
+    """Shapes the finished car, livery and lamps with it: the cabin's height, hollowed doors under a
+    sharp shoulder, sills tucked under, fenders swelling over the wheels, corners pulled round, a
+    nose and tail that aren't flat, and a raised hood."""
+    s = spec['sculpt']
+    zf, zr = ends(spec)
+    belt, roof, arch = s['belt'], s['roof'], s['arch']
+    S = _smoothstep
+
+    def f(p):
+        p = np.array(p, float)
+        x, y, z = p[..., 0].copy(), p[..., 1].copy(), p[..., 2].copy()
+        ax = np.abs(x)
+        near = np.zeros_like(z)
+        for wz, _, R in spec['arches']:
+            near = np.maximum(near, 1 - S(0.95 * R, 1.75 * R, np.abs(z - wz)))
+        mid = 1 - near
+        inner = (z < spec['arches'][0][0]) & (z > spec['arches'][1][0])
+        side = S(0.55, 0.88, ax) * (ax < 1.12)
+        h = s.get('hollow', 0.05) * np.exp(-((y - s['hollow_y']) / s.get('hollow_h', 0.12)) ** 2) * mid * inner
+        t = s.get('tuck', 0.06) * (1 - S(s['sill'], s['hollow_y'], y)) * (0.35 + 0.65 * mid)
+        swell = np.where(z < 0, s.get('swell_r', s.get('swell', 0.02)), s.get('swell', 0.02)) * near * np.exp(-((y - arch) / 0.2) ** 2)
+        x2 = np.sign(x) * (ax - side * (h + t - swell))
+        u = np.where(z > 0, S(0.6, 1.0, z / zf), S(0.66, 1.0, z / zr))
+        k = np.where(z > 0, s.get('nose', 0.07), s.get('tail', 0.05))
+        c = np.where(z > 0, s.get('corner', 0.12), s.get('corner_r', 0.08))
+        yc = np.where(z > 0, s['nose_y'], s['tail_y'])
+        bulge = np.clip(np.abs(y - yc) / 0.42, 0, 1) ** 2
+        z2 = z - np.sign(z) * u * (c * np.clip(ax, 0, 1.05) ** 3 + k * bulge)
+        y2 = y + s['low'] * S(arch, belt, y) + s['cab'] * np.clip((y - belt) / (roof - belt), 0, 1)
+        # cabin: leans in more toward the roof
+        x2 = x2 * (1 - s.get('lean', 0.045) * np.clip((y - belt) / (roof - belt), 0, 1) ** 1.3 * (z < s['cowl'] + 0.1))
+        hood = S(s['cowl'] - 0.4, s['cowl'] + 0.05, z) * (1 - S(0.80, 0.97, z / zf)) * (y > arch)
+        y2 = y2 + hood * s.get('hood', 0.028) * (1 - S(0.34, 0.60, ax))
+        return np.stack([x2, y2, z2], -1)
     return f
 
 
@@ -453,8 +506,10 @@ def decal(target, view, polys, color, shine=1, layer=0, maxlen=0.12, base=0.008,
     `layer` stacks decals 3 mm apart. `cuts` split the polygons along body creases first.
     `thick` raises the decal into a 3D slab with side walls (lamps, grille frames)."""
     d, plane = VIEWS[view] if isinstance(view, str) else view
-    maxlen = maxlen * LOD_K[0]
-    if LOD_K[0] > 1.0:
+    # The nose, tail and corners are curved, so their pieces stay finer than the flat sides'.
+    flat = view in ('left', 'right', 'hood', 'trunk')
+    maxlen = maxlen * (LOD_K[0] if flat or LOD_K[0] > 3.5 else min(LOD_K[0], 2.0))
+    if LOD_K[0] > 3.5:
         thick = 0.0  # far away nobody sees the raised edges
     pieces = cut_polys(polys, cuts)
     tris2d = []
@@ -470,6 +525,7 @@ def decal(target, view, polys, color, shine=1, layer=0, maxlen=0.12, base=0.008,
     t = orient(t, np.tile(-d, (len(t), 1)))
     col = hex_lin(color)
     m = Mesh(t, np.tile(col, (len(t), 1)), np.full(len(t), shine))
+    m.d[:], m.o[:] = d, off + thick
     DECALS.append((GROUP[0], m.clean()))
     if thick > 0:
         # side walls along the outline (edges not shared between pieces)
@@ -483,7 +539,7 @@ def decal(target, view, polys, color, shine=1, layer=0, maxlen=0.12, base=0.008,
         count = {}
         for a, b, c in edges:
             count[key(a, b)] = count.get(key(a, b), 0) + 1
-        walls, outs = [], []
+        walls, outs, offs = [], [], []
         for a, b, c in edges:
             if count[key(a, b)] > 1:
                 continue
@@ -496,11 +552,99 @@ def decal(target, view, polys, color, shine=1, layer=0, maxlen=0.12, base=0.008,
                 walls += [[lo[k], lo[k + 1], hi[k + 1]], [lo[k], hi[k + 1], hi[k]]]
                 o3 = np.array(plane(*(mid2 + (mid2 - c) * 0.01))) - np.array(plane(*mid2))
                 outs += [o3, o3]
+                lo_, hi_ = off, off + thick
+                offs += [[lo_, lo_, hi_], [lo_, hi_, hi_]]
         if walls:
-            wt = orient(np.array(walls), np.array(outs))
+            raw = np.array(walls)
+            wt = orient(raw, np.array(outs))
+            wo = np.array(offs)
+            flipped = np.abs(wt[:, 0] - raw[:, 0]).max(1) > 1e-12
+            wo[flipped] = wo[flipped][:, ::-1]
             wc = hex_lin(side_color or color)
-            m.add(Mesh(wt, np.tile(wc, (len(wt), 1)), np.full(len(wt), shine)))
+            wm = Mesh(wt, np.tile(wc, (len(wt), 1)), np.full(len(wt), shine))
+            wm.d[:], wm.o = d, wo
+            m.add(wm)
     return m.clean()
+
+
+# How far (m) the middle of a livery edge may dip toward the body, or stand off it, before the edge is cut in two
+# (stacked pieces are 3 mm apart), and for the far versions.
+SINK, FLOAT = 0.0025, 0.004
+FAR_SINK, FAR_FLOAT = 0.010, 0.03
+
+
+def snap(m, f, shell):
+    """Shapes a mesh with `f`, then lays its decals back on the shaped shell at the height they had.
+    The decals are cut coarse; an edge whose middle sinks into the body or stands off it is split
+    and its middle laid on the body too, so the livery is only fine where the body bends."""
+    on = np.abs(m.d).sum(1) > 0
+    out = Mesh(f(m.t[~on]), m.c[~on], m.s[~on])
+    if not on.any():
+        m.__dict__.update(out.__dict__)
+        return m
+    normals = tri_normals(shell.t)
+    t, c, s, D, O = f(m.t[on]), m.c[on], m.s[on], np.round(m.d[on], 6), m.o[on]
+    fronts = {tuple(d): shell.t[(normals @ d) < -0.02] for d in np.unique(D, axis=0)}
+
+    def height(P, d):
+        """How far each point stands off the body, looking along `d` (inf: no body there)."""
+        q, inv = np.unique(np.round(P, 5), axis=0, return_inverse=True)
+        tris = fronts[tuple(d)]
+        h = np.concatenate([_ray_hits(q[i:i + 400] - d * 0.25, d, tris) for i in range(0, len(q), 400)]) - 0.25
+        return np.where(np.abs(h) < 0.09, h, np.inf)[inv.reshape(-1)]
+
+    for d in fronts:
+        d = np.array(d)
+        ids = np.nonzero((D == d).all(1))[0]
+        P, o = t[ids].reshape(-1, 3), O[ids].reshape(-1)
+        h = height(P, d)
+        ok = np.isfinite(h)
+        P[ok] += (h[ok] - o[ok])[:, None] * d
+        t[ids] = P.reshape(-1, 3, 3)
+    far = LOD_K[0] > 3.5
+    sink, stand = (FAR_SINK, FAR_FLOAT) if far else (SINK, FLOAT)
+    for _ in range(1 if far else 4):
+        mid, mo = (t + np.roll(t, -1, 1)) / 2, (O + np.roll(O, -1, 1)) / 2  # the middle of edge k -> k + 1
+        cut = np.zeros((len(t), 3), bool)
+        for d in fronts:
+            d = np.array(d)
+            ids = np.nonzero((D == d).all(1))[0]
+            if not len(ids):
+                continue
+            P, o = mid[ids].reshape(-1, 3), mo[ids].reshape(-1)
+            h = height(P, d)
+            ok = np.isfinite(h)
+            long_ = np.linalg.norm(t[ids] - np.roll(t[ids], -1, 1), axis=2).reshape(-1) > 0.03
+            bad = ok & long_ & ((h < o - sink) | (h > o + stand))
+            P[bad] += (h[bad] - o[bad])[:, None] * d
+            mid[ids], cut[ids] = P.reshape(-1, 3, 3), bad.reshape(-1, 3)
+        if not cut.any():
+            break
+        T, K, OO = [], [], []
+        for i in np.nonzero(cut.any(1))[0]:
+            # walk round the triangle with its new middles, and fan it from a middle
+            ring_ = []
+            for k in range(3):
+                ring_.append((t[i, k], O[i, k], False))
+                if cut[i, k]:
+                    ring_.append((mid[i, k], mo[i, k], True))
+            first = next(j for j, r in enumerate(ring_) if r[2])
+            ring_ = ring_[first:] + ring_[:first]
+            if cut[i].all():
+                a, A, b, B, c_, C_ = ring_
+                parts = [(a, b, c_), (a, A, b), (b, B, c_), (c_, C_, a)]
+            else:
+                parts = [(ring_[0], ring_[j], ring_[j + 1]) for j in range(1, len(ring_) - 1)]
+            for q in parts:
+                T.append([v[0] for v in q])
+                OO.append([v[1] for v in q])
+                K.append(i)
+        keep = ~cut.any(1)
+        K = np.array(K)
+        t, O = np.concatenate([t[keep], T]), np.concatenate([O[keep], OO])
+        c, s, D = np.concatenate([c[keep], c[K]]), np.concatenate([s[keep], s[K]]), np.concatenate([D[keep], D[K]])
+    m.__dict__.update(out.add(Mesh(t, c, s)).__dict__)
+    return m
 
 
 def strip(polyline, lo, hi):
@@ -597,7 +741,7 @@ def smooth_path(points, iters=3):
 def swoosh(points, widths, scale=1.0, iters=3, inner=None):
     """Smooth band of varying width: control points (z, y) with a half width at each.
     With `inner`, returns only the two edge strips between inner*w and scale*w."""
-    P = smooth_path(points, iters if LOD_K[0] == 1.0 else 2)
+    P = smooth_path(points, iters if LOD_K[0] < 3.5 else 2)
     cl = np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.asarray(points, float), axis=0), axis=1))]
     pl = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
     W = np.interp(pl / pl[-1], cl / cl[-1], widths) * scale

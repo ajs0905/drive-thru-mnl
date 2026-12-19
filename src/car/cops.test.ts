@@ -63,7 +63,6 @@ describe('cop specs', () => {
       expect(COPS[id].id).toBe(id);
       expect(COPS[id].model).toBe(`models/cops/${id}.glb`);
       expect(COPS[id].farModel).toBe(`models/cops/${id}-far.glb`);
-      expect(COPS[id].reverseLamps).toBe(false);
       expect(COPS[id].sirens).toBe(true);
     }
   });

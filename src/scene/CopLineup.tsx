@@ -6,7 +6,7 @@
  *
  * Each stands on the road surface under it (roads are drawn a few cm above the physics
  * ground, more on big roads; the reset spot search knows how high), its tires just
- * touching, with a blob shadow, and its lamp halos face the camera like the player's.
+ * touching, with a contact shadow, and its lamp halos face the camera like the player's.
  */
 import { useFrame, useLoader } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
@@ -16,7 +16,7 @@ import { COP_IDS, COP_LOD, COPS, lineupSpots } from '../car/cops';
 import { sirenGlow, SIRENS } from '../car/sirens';
 import { headingOfDirection } from '../car/spawn';
 import type { FindReset } from '../car/vehicle';
-import { blobShadow, placeShadow, prepareCarModel, updateHalos, updateSirens, type CarModel } from './carModel';
+import { contactShadow, placeShadow, prepareCarModel, updateHalos, updateSirens, type CarModel } from './carModel';
 
 const URLS = COP_IDS.flatMap((id) => [COPS[id].model, COPS[id].farModel!]).map((path) => `${import.meta.env.BASE_URL}${path}`);
 
@@ -47,8 +47,8 @@ export function CopLineup({
     const spots = lineupSpots(spawn.position[0], spawn.position[2], spawn.yaw, COP_IDS.length);
     return COP_IDS.map((id, i) => {
       const spec = COPS[id];
-      const near = prepareCarModel(gltfs[i * 2].scene, spec);
-      const far = prepareCarModel(gltfs[i * 2 + 1].scene, spec);
+      const near = prepareCarModel(gltfs[i * 2].scene);
+      const far = prepareCarModel(gltfs[i * 2 + 1].scene);
       const [x, z, yaw] = spots[i];
       const pose = findReset?.(x, groundY, z, headingOfDirection(Math.sin(yaw), Math.cos(yaw)));
       const surface = pose && Math.hypot(pose.x - x, pose.z - z) < SURFACE_REACH ? pose.y : groundY;
@@ -58,7 +58,7 @@ export function CopLineup({
       lod.addLevel(far.root, COP_LOD.far);
       lod.position.set(x, surface - wheelBottom(near), z);
       lod.rotation.set(0, yaw, 0);
-      const shadow = blobShadow(spec);
+      const shadow = contactShadow(spec);
       placeShadow(shadow, x, surface, z, yaw);
       return { lod, shadow, models: [near, far], forward: new Vector3(Math.sin(yaw), 0, Math.cos(yaw)) };
     });

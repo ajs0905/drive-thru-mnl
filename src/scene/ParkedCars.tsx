@@ -9,7 +9,7 @@
  * Each car's paint comes from its instance color, applied only where the model is painted
  * (a `paint` vertex attribute), so windows, tires and trim keep their colors. Paint, glass
  * and rims catch the sky like the player's car (carShine.ts). Every drawn car also gets a
- * soft blob shadow under it (one more instanced draw call), so cars sit on the road on
+ * soft contact shadow under it (one more instanced draw call), so cars sit on the road on
  * Low and past the shadow map's reach too. Cars moved by the physics in Drive mode are
  * drawn where the physics put them (`ParkedPoses`).
  */
@@ -20,9 +20,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PARKED_MODELS, PARKED_PAINTS } from '../car/parked';
 import { parkedCarShape } from '../geometry/parkedCarShape';
 import type { ParkedCar } from '../map/types';
-import { blobShadowGeometry } from './carModel';
-import { blobMaterial, paintMaterial, parkedGeometries } from './carPaint';
+import { paintMaterial, parkedGeometries } from './carPaint';
 import { setCarIndoor } from './carShine';
+import { CONTACT, SHADOW_LIFT, shadowQuad, softShadowMaterial } from './contactShadow';
 import { geometryFromArrays } from './meshUtils';
 import { homePose, PARKED_Y, type ParkedPoses } from './parkedPoses';
 
@@ -33,8 +33,6 @@ const TURN = 0.14;
 /** Cars this close to the view's edge still count as in view (m): covers the turn between refreshes. */
 const VIEW_MARGIN = 8;
 
-/** Blob shadow size around a car's footprint, and how dark it is in the middle. */
-const BLOB = { grow: 1.06, darkness: 0.4, lift: 0.04 };
 
 export function ParkedCars({
   cars,
@@ -64,9 +62,9 @@ export function ParkedCars({
     boxGeometry.setAttribute('paint', new BufferAttribute(box.paint, 1));
     boxGeometry.setAttribute('shine', new BufferAttribute(box.shine, 1));
     const farMesh = new InstancedMesh(boxGeometry, material, Math.max(1, cars.length));
-    const blobGeometry = blobShadowGeometry(1, 1, BLOB.darkness);
-    const shadowMaterial = blobMaterial();
-    const blobs = new InstancedMesh(blobGeometry, shadowMaterial, Math.max(1, cars.length));
+    const shadowGeometry = shadowQuad();
+    const shadowMaterial = softShadowMaterial(CONTACT);
+    const blobs = new InstancedMesh(shadowGeometry, shadowMaterial, Math.max(1, cars.length));
     blobs.count = 0;
     blobs.frustumCulled = false;
     blobs.renderOrder = 1;
@@ -84,14 +82,14 @@ export function ParkedCars({
       list.push(i);
       grid.set(k, list);
     });
-    return { material, geometries, boxGeometry, nearMeshes, farMesh, paints, grid, blobGeometry, shadowMaterial, blobs };
+    return { material, geometries, boxGeometry, nearMeshes, farMesh, paints, grid, shadowGeometry, shadowMaterial, blobs };
   }, [gltf, cars, indoor]);
   useEffect(
     () => () => {
       built.material.dispose();
       for (const g of built.geometries) g.dispose();
       built.boxGeometry.dispose();
-      built.blobGeometry.dispose();
+      built.shadowGeometry.dispose();
       built.shadowMaterial.dispose();
       for (const m of [...built.nearMeshes, built.farMesh, built.blobs]) m.dispose();
     },
@@ -161,18 +159,18 @@ const size = new Vector3();
 const euler = new Euler(0, 0, 0, 'YXZ');
 const flat = new Quaternion();
 
-/** The blob shadow under a car: on the road, turned with the car (yaw only), sized to its footprint. */
+/** The contact shadow under a car: on the road, turned with the car (yaw only), sized to its footprint. */
 function blobPose(car: ParkedCar, moved: { x: number; z: number } | undefined, out: Matrix4) {
   const [l, w] = PARKED_MODELS[car.v].size;
-  size.set(w * BLOB.grow, 1, l * BLOB.grow);
+  size.set(w, 1, l);
   if (!moved) {
     homePose(car, out, size);
-    out.elements[13] += BLOB.lift;
+    out.elements[13] += SHADOW_LIFT.contact;
     return;
   }
   euler.setFromQuaternion(q, 'YXZ');
   flat.setFromAxisAngle(v3.set(0, 1, 0), euler.y);
-  out.compose(v3.set(moved.x, (car.y ?? PARKED_Y) + BLOB.lift, moved.z), flat, size);
+  out.compose(v3.set(moved.x, (car.y ?? PARKED_Y) + SHADOW_LIFT.contact, moved.z), flat, size);
 }
 
 /** Puts the cars around `focus` (map space) into the near and far instanced meshes. */

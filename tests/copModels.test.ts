@@ -12,7 +12,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import { COPS, type CopId } from '../src/car/cops';
 import { sirenGlow, SIRENS } from '../src/car/sirens';
-import { LAMPS, prepareCarModel, updateSirens } from '../src/scene/carModel';
+import { restLift } from '../src/car/spec';
+import { LAMPS, prepareCarModel, setReverseLights, updateSirens } from '../src/scene/carModel';
 
 const DIR = join(import.meta.dirname, '..', 'public', 'models', 'cops');
 const NAMES: CopId[] = ['patrol-sedan', 'tuner', 'light-suv', 'suv', 'interceptor'];
@@ -46,7 +47,7 @@ describe.each(NAMES)('%s', async (name) => {
   it('has a body with lamps and sirens split out, and four named wheels, with colors and shine', () => {
     for (const scene of [full, far]) {
       const part = (n: string) => scene.getObjectByName(n) as Mesh | undefined;
-      const parts = ['body', 'headlights', 'taillights', 'sirenRed', 'wheelFL', 'wheelFR', 'wheelRL', 'wheelRR'];
+      const parts = ['body', 'headlights', 'taillights', 'reverselights', 'sirenRed', 'wheelFL', 'wheelFR', 'wheelRL', 'wheelRR'];
       if (!NO_BLUE.has(name)) parts.push('sirenBlue');
       for (const p of parts) {
         const mesh = part(p);
@@ -54,7 +55,7 @@ describe.each(NAMES)('%s', async (name) => {
         expect(mesh!.geometry.getAttribute('color'), p).toBeDefined();
         expect(mesh!.geometry.getAttribute('_shine'), p).toBeDefined();
       }
-      for (const p of ['headlights', 'taillights', 'sirenRed']) expect(part(p)!.parent?.name).toBe('body');
+      for (const p of ['headlights', 'taillights', 'reverselights', 'sirenRed']) expect(part(p)!.parent?.name).toBe('body');
     }
   });
 
@@ -63,7 +64,8 @@ describe.each(NAMES)('%s', async (name) => {
     expect(box.max.z - box.min.z).toBeGreaterThan(4.2); // length (the SUV's bull bar included)
     expect(box.max.z - box.min.z).toBeLessThan(5.4);
     expect(box.max.y - box.min.y).toBeLessThan(2.3); // height, light bar and roof rack included
-    expect(box.min.y).toBeCloseTo(0, 1); // tires on the ground
+    // Drawn as it sits at rest: the ground is where the springs have let the car down to.
+    expect(box.min.y + restLift(COPS[name])).toBeCloseTo(0, 1); // tires on the ground
     const part = (n: string) => new Box3().setFromObject(full.getObjectByName(n)!);
     expect(part('wheelFL').min.z).toBeGreaterThan(0);
     expect(part('wheelRL').max.z).toBeLessThan(0);
@@ -75,10 +77,10 @@ describe.each(NAMES)('%s', async (name) => {
   it('keeps the far version light and both files small', () => {
     const fullTris = triangles(full);
     const farTris = triangles(far);
-    expect(fullTris).toBeLessThan(30_000);
+    expect(fullTris).toBeLessThan(22_000);
     expect(farTris).toBeLessThan(8_000);
     expect(farTris).toBeLessThan(fullTris / 2.5);
-    expect(statSync(join(DIR, `${name}.glb`)).size).toBeLessThan(1_000_000);
+    expect(statSync(join(DIR, `${name}.glb`)).size).toBeLessThan(900_000);
     expect(statSync(join(DIR, `${name}-far.glb`)).size).toBeLessThan(400_000);
   });
 
@@ -99,9 +101,20 @@ describe.each(NAMES)('%s', async (name) => {
     expect(spec.colliderY - hy).toBeGreaterThan(body.min.y);
   });
 
+  it("stands about as tall as the player's cars", () => {
+    const spec = COPS[name];
+    const ground = -restLift(spec);
+    const top = new Box3().setFromObject(full).max.y - ground; // light bar and roof rack included
+    expect(top).toBeGreaterThan(1.35);
+    expect(top).toBeLessThan(2.05);
+    const roof = spec.colliderY + spec.halfExtents[1] - ground;
+    expect(roof).toBeGreaterThan(1.2); // the Supercar's is 1.33
+    expect(roof).toBeLessThan(1.8); // the Hot Hatch's is 1.61
+  });
+
   it('in the game, flashes its light bar from glows on the roof, or keeps it steady', () => {
     for (const scene of [full, far]) {
-      const model = prepareCarModel(scene, { reverseLamps: false });
+      const model = prepareCarModel(scene);
       const { red, blue } = model.sirens;
       expect(red).not.toBeNull();
       expect(blue === null).toBe(NO_BLUE.has(name));
@@ -118,7 +131,9 @@ describe.each(NAMES)('%s', async (name) => {
       updateSirens(model, sirenGlow(0, 'steady'));
       expect(red!.material.emissiveIntensity).toBeGreaterThan(LAMPS.siren.off);
       expect(red!.material.emissiveIntensity).toBeLessThan(LAMPS.siren.on);
-      expect(model.root.getObjectByName('reverselight')).toBeUndefined(); // the cops' tail lights have their own
+      expect(model.reverseLens!.visible).toBe(false);
+      setReverseLights(model, true);
+      expect(model.reverseLens!.visible).toBe(true);
       model.dispose();
     }
   });

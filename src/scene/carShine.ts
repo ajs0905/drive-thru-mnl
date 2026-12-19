@@ -1,32 +1,37 @@
 /**
- * Car paint, glass and rims that catch the sky, on top of the city's flat Lambert look.
+ * Car paint, glass and rims that catch the street, on top of the city's flat Lambert look.
  *
- * Each car vertex has a `shine` value (baked by tools/car-to-glb.ts): 0 matte (tires,
- * trim, lamps), 1 glossy paint, 2 glass, 3 metal. Shiny parts reflect a simple sky:
- * a gradient from the haze color at the horizon up to blue overhead, and a dark ground
- * below, picked by the reflected view direction. No environment map, no extra pass: a
- * few math operations per car pixel, so it's the same on every quality tier.
+ * Each car vertex has a `shine` value (baked by the car converters): 0 matte (tires, trim),
+ * 1 glossy paint, 2 glass, 3 metal. Shiny parts reflect a made-up street, worked out from the
+ * reflected view direction: the sky's gradient from the haze at the horizon to blue overhead,
+ * a rough skyline of gray blocks standing in it, and the dark road below. No environment map,
+ * no texture and no extra pass: a few math operations per car pixel, the same on every tier.
  *
- * - Paint mixes in a little of the sky, much more at grazing angles (Fresnel), plus a
- *   small sharp glint toward the sun: reads as clear coat.
+ * - Paint: the color holds up in the shade (the sky lights it from all sides, where plain
+ *   Lambert let dark paints go black), under a clear coat that mirrors the street a little
+ *   face on and a lot at a glance (Fresnel), with a small sharp sun glint where the sun reaches.
  * - Glass is mostly reflection: dark windows that show the sky on top and the street below.
  * - Metal (rims) reflects a lot, with a softer glint.
  *
  * Under a parking deck (Kamote Mode) a car is lit by the parking's lights, not the sun:
  * `setCarIndoor` takes it `CAR_INDOOR.dim` darker, with a garage ceiling's reflection in
- * place of the sky's and no sun glint (0 out in the daylight, 1 all the way inside).
+ * place of the street's and no sun glint (0 out in the daylight, 1 all the way inside).
  */
 import { Color, type Material, type WebGLProgramParametersWithUniforms } from 'three';
 import { SKY } from './skyConfig';
 
 export const CAR_SHINE = {
-  /** The reflected sky: straight up, and the ground below the horizon (the haze color is in between). */
-  zenith: '#7aa5d6',
-  ground: '#4a4943',
-  /** Paint: reflection facing the camera and at grazing angles, and the sun glint (strength, sharpness). */
-  paint: { base: 0.05, grazing: 0.5, glint: 0.7, sharpness: 120 },
-  glass: { base: 0.4, grazing: 0.5, glint: 1.2, sharpness: 200 },
-  metal: { base: 0.45, grazing: 0.3, glint: 0.5, sharpness: 40 },
+  /** The reflected street: straight up, the skyline's blocks, and the road (the haze color is at the horizon). */
+  zenith: '#6f9fd8',
+  skyline: '#7d8894',
+  ground: '#3c3d42',
+  /** Skyline: blocks round the horizon, and their least and most height (as the sine of the angle up). */
+  blocks: 56,
+  height: [0.04, 0.3],
+  /** Paint: how much of the sky's light it takes in the shade; the clear coat's mirror face on and at a glance; the sun glint (strength, sharpness). */
+  paint: { fill: 0.45, base: 0.075, grazing: 0.6, glint: 0.4, sharpness: 150 },
+  glass: { base: 0.32, grazing: 0.6, glint: 2.6, sharpness: 280 },
+  metal: { base: 0.42, grazing: 0.33, glint: 0.7, sharpness: 36 },
 };
 
 /** A car under a parking deck: how much of its daylight look stays, and what its shiny parts reflect (the ceiling and its lights). */
@@ -41,22 +46,31 @@ const num = (n: number) => n.toFixed(4);
 /** GLSL for the shine, added to the end of a Lambert material's lighting. */
 function shineChunk(): string {
   const s = SKY.sunDir;
-  const [p, g, m] = [CAR_SHINE.paint, CAR_SHINE.glass, CAR_SHINE.metal];
+  const { paint: p, glass: g, metal: m, height, blocks } = CAR_SHINE;
   const pick = (k: 'base' | 'grazing' | 'glint' | 'sharpness') =>
     `(vShine < 1.5 ? ${num(p[k])} : vShine < 2.5 ? ${num(g[k])} : ${num(m[k])})`;
   return `
   if (vShine > 0.5) {
-    vec3 shineN = normalize(normal);
-    vec3 shineV = normalize(vViewPosition);
-    vec3 shineR = transformDirectionByInverseViewMatrix(reflect(-shineV, shineN), viewMatrix);
-    vec3 skyColor = shineR.y > 0.0
-      ? mix(${vec3(SKY.horizon)}, ${vec3(CAR_SHINE.zenith)}, pow(shineR.y, 0.6))
-      : mix(${vec3(SKY.horizon)}, ${vec3(CAR_SHINE.ground)}, min(1.0, -shineR.y * 5.0));
-    skyColor = mix(skyColor, ${vec3(CAR_INDOOR.reflect)} * (shineR.y > 0.0 ? 1.0 : 0.45), carIndoor);
-    float fresnel = pow(1.0 - clamp(dot(shineN, shineV), 0.0, 1.0), 4.0);
+    vec3 shineV = transformDirectionByInverseViewMatrix(normalize(vViewPosition), viewMatrix);
+    vec3 shineN = transformDirectionByInverseViewMatrix(normalize(normal), viewMatrix);
+    vec3 shineR = normalize(reflect(-shineV, shineN));
+    vec3 mirrored = mix(${vec3(SKY.horizon)}, ${vec3(CAR_SHINE.zenith)}, pow(max(shineR.y, 0.0), 0.6));
+    // The skyline: blocks of different heights round the horizon.
+    float around = atan(shineR.z, shineR.x) * ${num(blocks / (2 * Math.PI))};
+    float block = ${num(height[0])} + ${num(height[1] - height[0])} * fract(sin(floor(around) * 12.9898) * 43758.5453);
+    mirrored = mix(mix(mirrored, ${vec3(CAR_SHINE.skyline)}, 0.7), mirrored, smoothstep(block - 0.02, block + 0.02, shineR.y));
+    mirrored = mix(${vec3(CAR_SHINE.ground)}, mirrored, smoothstep(-0.1, 0.0, shineR.y));
+    mirrored = mix(mirrored, ${vec3(CAR_INDOOR.reflect)} * (shineR.y > 0.0 ? 1.0 : 0.45), carIndoor);
+    float outdoor = 1.0 - carIndoor;
+    if (vShine < 1.5) outgoingLight += diffuseColor.rgb * ${vec3(SKY.fillSky)} * ${num(p.fill)} * (0.55 + 0.45 * shineN.y) * outdoor;
+    else if (vShine < 2.5) outgoingLight *= 0.6;
+    float glance = 1.0 - clamp(dot(shineN, shineV), 0.0, 1.0);
+    glance *= glance;
+    outgoingLight = mix(outgoingLight, mirrored, clamp(${pick('base')} + ${pick('grazing')} * glance * glance, 0.0, 1.0));
+    // The sun's glint, only where the sun reaches (its light on this pixel, over what the pixel's color would send back).
+    float sunlit = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(dot(diffuseColor.rgb, vec3(1.0)), 1e-3) * 2.0, 0.0, 1.0);
     float glint = pow(max(dot(shineR, vec3(${num(s.x)}, ${num(s.y)}, ${num(s.z)})), 0.0), ${pick('sharpness')});
-    outgoingLight = mix(outgoingLight, skyColor, clamp(${pick('base')} + ${pick('grazing')} * fresnel, 0.0, 1.0))
-      + ${vec3(SKY.sun)} * glint * ${pick('glint')} * (1.0 - carIndoor);
+    outgoingLight += (vShine < 1.5 ? mix(${vec3(SKY.sun)}, diffuseColor.rgb * 2.0, 0.5) : ${vec3(SKY.sun)}) * glint * ${pick('glint')} * sunlit * outdoor;
   }
   outgoingLight *= mix(1.0, ${num(CAR_INDOOR.dim)}, carIndoor);
 `;

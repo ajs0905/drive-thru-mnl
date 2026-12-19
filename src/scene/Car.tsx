@@ -1,7 +1,7 @@
 /**
  * The player's car: the model on a Rapier rigid body driven by a ray-cast vehicle
  * (src/car/vehicle.ts), keyboard input, the chase camera (turned round while C or the
- * touch BACK button is held), the blob shadow, brake lights and lamp halos, and the body's
+ * touch BACK button is held), the contact shadow, brake lights and lamp halos, and the body's
  * pitch and roll.
  *
  * Physics steps at a fixed 60 Hz (Drive.tsx); before each step `stepVehicle` turns the
@@ -34,7 +34,7 @@ import { crashRollStep, newCrashRoll } from '../kamote/takedowns';
 import { KAMOTE } from '../kamote/violations';
 import { isCarBody, PARKED_BODY } from '../car/parked';
 import { setCarIndoor } from './carShine';
-import { blinkAfterReset, blobShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
+import { blinkAfterReset, contactShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
 import { mergeKeys, type DriveSession } from './driveSession';
 import { knockOver, rollPush } from './takedownBodies';
 import { copBody, notACar, separate, spotFree } from './clearSpot';
@@ -83,9 +83,9 @@ export function Car({
   reduceFlashing?: boolean;
 }) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}${spec.model}`);
-  const model = useMemo(() => prepareCarModel(gltf.scene, spec), [gltf, spec]);
+  const model = useMemo(() => prepareCarModel(gltf.scene), [gltf]);
   const glow = useMemo(() => ({ red: 0, blue: 0 }), []);
-  const shadow = useMemo(() => blobShadow(spec), [spec]);
+  const shadow = useMemo(() => contactShadow(spec), [spec]);
   const sunShadow = useMemo(() => sunShadowMesh(), []);
   useEffect(
     () => () => {
@@ -329,7 +329,7 @@ export function Car({
     const controls = state.controls as unknown as { target?: Vector3 } | null;
     controls?.target?.set(...cam.lookAt);
 
-    // Blob shadow on the ground under the wheels that touch it.
+    // Contact shadow on the ground under the wheels that touch it.
     let y = 0;
     let n = 0;
     for (let i = 0; i < spec.wheels.length; i++) {

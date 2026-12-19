@@ -1,8 +1,7 @@
 /**
  * The player's cars (public/models/cars, made by tools/cars/build.py) have what the game
  * needs: a body with its lamps split out, four named wheels, vertex colors and shine, a real
- * size, and wheels, colliders and reverse lamps where their specs (src/car/playerCars.ts)
- * put them. Read straight from the files' glTF JSON (node translations and the accessors'
+ * size, and wheels and colliders where their specs (src/car/playerCars.ts) put them. Read straight from the files' glTF JSON (node translations and the accessors'
  * bounds), so no 3D loader is needed.
  */
 import { readFileSync, statSync } from 'node:fs';
@@ -70,7 +69,7 @@ describe.each(PLAYER_CAR_IDS)('%s', (id) => {
   const wheels = ['wheelFL', 'wheelFR', 'wheelRL', 'wheelRR'];
 
   it('has a body with its lamps split out, and four named wheels, with colors and shine', () => {
-    for (const name of ['body', 'headlights', 'taillights', ...wheels]) {
+    for (const name of ['body', 'headlights', 'taillights', 'reverselights', ...wheels]) {
       expect(part(name).attributes, name).toContain('COLOR_0');
       expect(part(name).attributes, name).toContain('_SHINE');
     }
@@ -115,15 +114,16 @@ describe.each(PLAYER_CAR_IDS)('%s', (id) => {
     expect(cabin.y - cabin.halfExtents[1]).toBeLessThan(spec.colliderY + hy + 0.05); // no gap between the boxes
   });
 
-  it('puts its reverse lamps on the back, inboard of the tail lights', () => {
-    const [x, y, z] = spec.reverseLamp!;
+  it('has its reverse lights inside the tail lights, not beside them', () => {
     const tail = world(part('taillights'));
-    expect(x).toBeGreaterThan(0);
-    expect(x).toBeLessThan(tail.max[0]);
-    expect(y - ground).toBeGreaterThan(0.4);
-    expect(y - ground).toBeLessThan(1.0);
-    expect(z).toBeLessThan(-1.8);
-    expect(z).toBeGreaterThan(body.min[2] - 0.02);
+    const reverse = world(part('reverselights'));
+    expect(part('reverselights').parent).toBe('body');
+    for (const k of [0, 1]) {
+      expect(reverse.min[k]).toBeGreaterThan(tail.min[k] - 0.02);
+      expect(reverse.max[k]).toBeLessThan(tail.max[k] + 0.02);
+    }
+    expect(reverse.max[2]).toBeLessThan(-1.8);
+    expect(reverse.min[2]).toBeGreaterThan(body.min[2] - 0.02);
   });
 
   it('stays light enough for phones', () => {

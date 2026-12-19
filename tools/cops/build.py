@@ -17,13 +17,16 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geom  # noqa: E402
-from geom import (ball, make_deform, station, _ray_hits, swoosh, Mesh, box, corner_decal, corner_polys, decal, disc, extrude_x, group, interp, loft, orient,  # noqa: E402
+from geom import (ball, make_deform, make_sculpt, snap, station, _ray_hits, swoosh, Mesh, box, corner_decal, corner_polys, decal, disc, extrude_x, group, interp, loft, orient,  # noqa: E402
                   prism, rect, strip, text, tube_path, wheel_wells)
 from glbio import auto_smooth, hex_lin, write_glb  # noqa: E402
 from wheels import caliper, make_wheel  # noqa: E402
 
 # Written at this share of the designed size (the cars looked too big next to the traffic).
 SCALE = 0.95
+
+# How much coarser than drawn the livery is cut (it's laid back on the body afterwards, geom.snap).
+DETAIL = 3.0
 
 # Fleet colors (sRGB hex)
 WHITE = '#f2f3f1'
@@ -42,11 +45,15 @@ PROJ = '#b9c0c9'
 TAIL = '#b3121b'
 TAIL_LED = '#ff4a3d'
 TAIL_DARK = '#5a0a0f'
-REVERSE = '#e9e9e9'
+REVERSE_LENS = '#aab1bb'
 SIREN_RED = '#e3242b'
 SIREN_BLUE = '#1f5bff'
 CHROME = '#c6cad0'
 STEEL = '#9aa0a8'
+
+BEZEL = '#1a1d24'  # lamp housings and the trim that ties them to the grille
+SMOKE = '#1b1216'  # tail lamp borders
+CLAD = '#1f2226'   # side skirts and cladding
 
 SIDE_CUTS = []  # crease heights (y) of the car being built, set by each car
 CUR = {}        # the car being built: its shell and body deformation
@@ -150,7 +157,7 @@ def handles(target, zs, y, color=BLACK):
     return m
 
 
-SEAM = '#8f949b'
+SEAM = '#5b6069'
 
 
 def rear_seams(target, lines, w=0.006):
@@ -164,7 +171,7 @@ def rear_seams(target, lines, w=0.006):
     return m
 
 
-def seams(target, lines, w=0.006):
+def seams(target, lines, w=0.008):
     """Door shut lines: thin dark lines drawn over the livery (polylines in (z, y))."""
     if LOD[0]:
         return Mesh()
@@ -191,13 +198,13 @@ def moved(m, p):
     return Mesh(m.t + np.asarray(p, float), m.c.copy(), m.s.copy())
 
 
-def wheel_set(pos, radius, width, design, caliper_color=None):
+def wheel_set(pos, radius, width, design, caliper_color=None, rear_out=0.0):
     """Four wheel nodes (right ones mirrored) and, optionally, calipers for the body."""
     x, y, zf, zr = pos
     w, info = make_wheel(radius, width, design, lod=LOD[0])
     nodes = {}
     for name, (sx, z) in {'wheelFL': (1, zf), 'wheelFR': (-1, zf), 'wheelRL': (1, zr), 'wheelRR': (-1, zr)}.items():
-        nodes[name] = ((sx * x, y, z), w if sx > 0 else mirror_x(w))
+        nodes[name] = ((sx * (x + (rear_out if z < 0 else 0)), y, z), w if sx > 0 else mirror_x(w))
     body = Mesh()
     if caliper_color:
         cal = caliper(info, radius, caliper_color)
@@ -299,8 +306,8 @@ def stations_for(spec):
         zs |= {z for z, _ in spec[k]}
     zf, zr = max(zs), min(zs)
     lod = spec.get('lod')
-    zs |= set(np.arange(zr, zf, 0.45 if lod else 0.13))
-    for k in ((0.04, 0.12, 0.26) if lod else (0.012, 0.03, 0.055, 0.085, 0.12, 0.165, 0.22, 0.29)):
+    zs |= set(np.arange(zr, zf, 0.45 if lod else 0.21))
+    for k in ((0.04, 0.12, 0.26) if lod else (0.015, 0.045, 0.09, 0.15, 0.23)):
         zs |= {zf - k, zr + k}
     for (wz, wy, R) in spec['arches']:
         zs |= {wz + R * np.cos(a) for a in np.linspace(0, np.pi, 8 if lod else 19)}
@@ -311,7 +318,7 @@ def stations_for(spec):
     if lod:  # keep only the stations that shape the glass and the arches
         gap = 0.06
     else:
-        gap = 0.018
+        gap = 0.03
     out = []
     for z in zs:
         if out and z - out[-1] < gap and z not in must:
@@ -364,10 +371,14 @@ def check_overlaps(name, grid=0.006, allow=()):
     return problems
 
 
+# Pieces that are meant to lie over others: shut lines, trims, skirts, arch lips, the plate recess and dark panels.
+LAID_OVER = ('seams', 'trim', 'skirt', 'skirt-line', 'arch-lip', 'plate', 'rear-panel', 'tailgate')
+
+
 def assemble(name, spec, colorize, wheel_pos, wheel_kw, parts_fn, outdir):
     geom.DECALS.clear()
     spec['lod'] = LOD[0]
-    geom.LOD_K[0] = 3.0 if LOD[0] else 1.0
+    geom.LOD_K[0] = 4.0 if LOD[0] else DETAIL
     if LOD[0]:
         name = name + '-far'
     spec['stations'] = stations_for(spec)
@@ -376,9 +387,18 @@ def assemble(name, spec, colorize, wheel_pos, wheel_kw, parts_fn, outdir):
     CUR.clear()
     CUR.update(shell=shell, deform=spec['_deform'], spec=spec)
     body = Mesh().add(shell)
-    body.add(bend(wheel_wells(spec, spec.get('well_x', 0.64))))
-    lamps = {'headlights': Mesh(), 'taillights': Mesh(), 'sirenRed': Mesh(), 'sirenBlue': Mesh()}
+    body.add(bend(wheel_wells(spec, spec.get('well_x', 0.64), '#07080a')))
+    lamps = {'headlights': Mesh(), 'taillights': Mesh(), 'reverselights': Mesh(), 'sirenRed': Mesh(), 'sirenBlue': Mesh()}
+    CUR['reverse'] = lamps['reverselights']
     parts_fn(shell, body, lamps)
+    if spec.get('sculpt'):
+        f = make_sculpt(spec)
+        shaped = Mesh(f(shell.t), shell.c, shell.s)
+        snap(body, f, shaped)
+        for m in lamps.values():
+            snap(m, f, shaped)
+        for m in (body, *lamps.values()):
+            m.t[..., 1] -= spec.get('drop', 0.0)
     wh, cal = wheel_set(wheel_pos, **wheel_kw)
     body.add(cal)
     parts = {'body': (body.t, body.c, body.s, auto_smooth(body.t))}
@@ -394,15 +414,18 @@ def assemble(name, spec, colorize, wheel_pos, wheel_kw, parts_fn, outdir):
             wn[id(m)] = auto_smooth(m.t, 40)
         parts[wname] = (m.t, m.c, m.s, wn[id(m)])
         tree.append((wname, p, []))
-    parts = {k: (v[0] * SCALE,) + tuple(v[1:]) for k, v in parts.items()}
-    tree = [(n, None if t is None else tuple(np.asarray(t, float) * SCALE), kids) for n, t, kids in tree]
+    # Drawn as it sits at rest in the game: the springs give by SAG under the weight (like tools/cars/build.py).
+    sag = np.array([0, spec.get('sag', 0.0818), 0])
+    wheel_names = set(wh)
+    parts = {k: (v[0] * SCALE + (0 if k in wheel_names else sag),) + tuple(v[1:]) for k, v in parts.items()}
+    tree = [(n, None if t is None else tuple(np.asarray(t, float) * SCALE + sag), kids) for n, t, kids in tree]
     path = os.path.join(outdir, f'{name}.glb')
     size = write_glb(path, parts, tree)
     total = sum(len(v[0]) for v in parts.values())
     print(f'{name}: {total} tris (body {len(body)}, lamps {sum(len(m) for m in lamps.values())}, '
           f'wheels {sum(len(m) for _, m in wh.values())}), {size / 1024:.0f} KB, {len(zs)} stations')
     if not LOD[0]:
-        check_overlaps(name, allow=tuple(spec.get('overlap_ok', ())) + ('seams',))
+        check_overlaps(name, allow=tuple(spec.get('overlap_ok', ())) + LAID_OVER)
     return path
 
 
@@ -470,6 +493,118 @@ def lamp(target, d, outline3d, glow, body, color, housing=BLACK, led=None, led_e
         body.add(decal(target, view, disc(p[0], p[1], r, 12), '#2b2e33', 1, top, maxlen=0.05))
         glow.add(decal(target, view, disc(p[0], p[1], r * 0.7, 12), PROJ, 3, top + 1, maxlen=0.05))
     return uv
+
+
+def framed(target, view, uv, body, color, border):
+    """Raised border round a lamp with a dark floor inside, so the lens sits back in it."""
+    for b in (border, border * 0.6, border * 0.3):
+        try:
+            outer = inset(uv, -b)
+            ring_ = [[outer[i], outer[(i + 1) % len(uv)], uv[(i + 1) % len(uv)], uv[i]] for i in range(len(uv))]
+            m = decal(target, view, ring_, color, 1, 0, maxlen=0.05, thick=0.016)
+            break
+        except ValueError:
+            m = Mesh()
+    body.add(m)
+    body.add(decal(target, view, [uv], '#0c0e11', 0, 0, maxlen=0.05))
+
+
+def lamp_axes(outline3d, uv3):
+    """(inner point, unit vector outward, unit vector up, length, height) of a lamp in its view's plane."""
+    x = np.abs(np.asarray(outline3d, float)[:, 0])
+    Q = np.asarray(uv3, float)
+    inner, outer = Q[x < x.min() + 0.06].mean(0), Q[x > x.max() - 0.09].mean(0)
+    e = outer - inner
+    L = np.linalg.norm(e)
+    e = e / L
+    up = np.array([-e[1], e[0]])
+    if up[1] < 0:
+        up = -up
+    h = (Q - inner) @ up
+    return inner, e, up, L, h
+
+
+def headlamp(target, d, outline3d, glow, body, border=0.018):
+    """Narrow lamp set back in a charcoal housing: smoked lens, a light blade along the bottom, two projectors."""
+    view, polys = corner_polys(d, [outline3d])
+    uv = hull(polys[0])
+    framed(target, view, uv, body, BEZEL, border)
+    lens = [np.array(p) for p in inset(uv, 0.006)]
+    body.add(decal(target, view, [lens], '#39414d', 2, 1, maxlen=0.05))
+    inner, e, up, L, h = lamp_axes(outline3d, polys[0])
+    lo, hi = h.min(), h.max()
+    H = hi - lo
+    blade = _clip_half(lens, inner + up * (lo + 0.36 * H), -up)
+    if len(blade) >= 3:
+        glow.add(decal(target, view, [blade], LED, 0, 3, maxlen=0.05))
+    for t0, t1 in ((0.30, 0.46), (0.54, 0.72)):
+        q = _clip_half(lens, inner + up * (lo + 0.46 * H), up)
+        q = _clip_half(q, inner + e * t0 * L, e) if len(q) >= 3 else q
+        q = _clip_half(q, inner + e * t1 * L, -e) if len(q) >= 3 else q
+        if len(q) >= 3:
+            glow.add(decal(target, view, [q], HEAD, 0, 3, maxlen=0.05))
+
+
+def taillamp(target, d, outline3d, glow, body, border=0.02, reverse=0.30):
+    """Smoked border, red lens with two light lines, and the reverse light flush in the lens's inner lower corner."""
+    view, polys = corner_polys(d, [outline3d])
+    uv = hull(polys[0])
+    framed(target, view, uv, body, SMOKE, border)
+    lens = [np.array(p) for p in inset(uv, 0.006)]
+    inner, e, up, L, h = lamp_axes(outline3d, polys[0])
+    lo, hi = h.min(), h.max()
+    H = hi - lo
+    cut, mid = inner + e * reverse * L, inner + up * (lo + 0.50 * H)
+    outer_, inner_ = _clip_half(lens, cut, e), _clip_half(lens, cut, -e)
+    top_, low_ = _clip_half(inner_, mid, up), _clip_half(inner_, mid, -up)
+    for q in (outer_, top_):
+        if len(q) >= 3:
+            glow.add(decal(target, view, [q], TAIL, 0, 1, maxlen=0.05))
+    if len(low_) >= 3:
+        # the unlit lens is part of the body; the lit one lies over it and only shows while backing up
+        body.add(decal(target, view, [inset(low_, 0.003)], REVERSE_LENS, 2, 1, maxlen=0.05))
+        CUR['reverse'].add(decal(target, view, [inset(low_, 0.003)], '#ffffff', 0, 2, maxlen=0.05))
+    for a, b in ((0.10, 0.24), (0.70, 0.84)):
+        q = _clip_half(outer_ if a < 0.5 else lens, inner + up * (lo + a * H), up)
+        q = _clip_half(q, inner + up * (lo + b * H), -up) if len(q) >= 3 else q
+        if len(q) >= 3:
+            glow.add(decal(target, view, [q], TAIL_LED, 0, 2, maxlen=0.05))
+
+
+def trim(target, body, quads, color=BEZEL, view='front', thick=0.008):
+    group('trim')
+    for q in quads:
+        body.add(decal(target, view, [q], color, 1, 1, maxlen=0.06, thick=thick))
+
+
+def plate_recess(target, body, y0, half=0.27, h=0.115):
+    """Where a license plate would go: an empty dark recess in a raised frame."""
+    group('plate')
+    o = [(-half, y0), (half, y0), (half, y0 + h), (-half, y0 + h)]
+    ring_, inner_ = frame(None, o, 0.016)
+    body.add(decal(target, 'rear', ring_, BEZEL, 1, 1, maxlen=0.1, thick=0.014))
+    body.add(decal(target, 'rear', [inner_], '#0c0e11', 0, 1, maxlen=0.1))
+
+
+def skirts_on(target, body, spec, y0, y1, color=CLAD, thick=0.02):
+    """Thin cladding along the bottom of the doors, between the arches."""
+    group('skirt')
+    (zf, _, R), (zr, _, _) = spec['arches']
+    a, b = zr + R + 0.05, zf - R - 0.05
+    body.add(both_sides(target, [[(a, y0), (b, y0), (b - 0.03, y1), (a + 0.03, y1)]], color, 0, 0, maxlen=0.1, thick=thick, base=0.004))
+
+
+def arch_lips(target, body, spec, color, ymin, r0=0.018, r1=0.048, thick=0.016):
+    """A raised lip round each wheel arch."""
+    if LOD[0]:
+        return
+    group('arch-lip')
+    for wz, wy, Ra in spec['arches']:
+        rm = Ra + (r0 + r1) / 2
+        a0 = np.arcsin(np.clip((ymin - wy) / rm, -0.9, 0.9))
+        angs = np.linspace(a0, np.pi - a0, 9 if LOD[0] else 15)
+        pts = [(wz + rm * np.cos(a), wy + rm * np.sin(a)) for a in angs]
+        body.add(both_sides(target, strip(pts, -(r1 - r0) / 2, (r1 - r0) / 2), color, 0, 1 if color == WHITE else 0, maxlen=0.06, thick=thick, base=0.003))
 
 
 def front_rear_frame(target, view, outer, width, frame_color, fill_color, slats=(), slat_color=SLAT, depth=0.014, body=None):
@@ -557,7 +692,8 @@ def patrol_sedan(outdir):
         wsill=[(zf, 0.70), (2.215, 0.82), (2.17, 0.89), (2.08, 0.935), (1.85, 0.955), (-2.0, 0.955), (-2.12, 0.93), (-2.18, 0.88), (zr, 0.78)],
         bottom=[(zf, 0.25), (2.17, 0.21), (2.0, 0.20), (-2.0, 0.20), (-2.17, 0.23), (zr, 0.27)],
         arches=[(W[2], W[1], R), (W[3], W[1], R)],
-        extra_stations=[-0.30, -0.38], flare=0.026, taper=0.07, bow=0.10,
+        extra_stations=[-0.30, -0.38], flare=0.035, taper=0.07, bow=0.10,
+        sculpt=dict(belt=0.97, roof=1.48, arch=0.76, sill=0.26, hollow_y=0.60, low=0.03, cab=0.075, cowl=1.05, nose_y=0.46, tail_y=0.66, hollow=0.07, tuck=0.07, swell=0.03, corner=0.17, corner_r=0.13, nose=0.09, tail=0.07),
     )
     SIDE_CUTS[:] = []
     colorize = make_colorize(WHITE, glass_top=[(0.25, 1.05), (-1.55, -0.95)], glass_side=[(-1.20, 0.90)], pillars=[(0.90, 1.06), (-0.38, -0.30)])
@@ -567,7 +703,7 @@ def patrol_sedan(outdir):
         # sweeps up the front fender into the headlamp (Manila style), so it never just stops
         group('band')
         body.add(band(shell, [(-1.95, 0.885), (-1.50, 0.885), (-1.20, 0.87), (-1.00, 0.70), (-0.80, 0.60), (-0.30, 0.575), (0.30, 0.59),
-                              (0.80, 0.70), (1.10, 0.80), (1.45, 0.835), (1.75, 0.835), (1.93, 0.815)],
+                              (0.80, 0.70), (1.10, 0.80), (1.45, 0.835), (1.75, 0.835), (1.89, 0.820)],
                       [0.05, 0.065, 0.07, 0.075, 0.075, 0.075, 0.075, 0.07, 0.058, 0.045, 0.038, 0.03]))
         group('door-text')
         body.add(side_text(shell, 'POLICE', -0.62, 0.745, 0.10, BLUE))
@@ -596,16 +732,19 @@ def patrol_sedan(outdir):
             front_rear_frame(shell, 'front', [(s * 0.68, 0.30), (s * 0.81, 0.31), (s * 0.80, 0.52), (s * 0.69, 0.47)][::s], 0.018, BLACK, MESH, body=body)
             lamps['headlights'].add(decal(shell, 'front', [[(s * 0.715, 0.35), (s * 0.745, 0.35), (s * 0.745, 0.46), (s * 0.715, 0.45)][::s]], LED, 0, 5))
             group(f'head{s}')
-            lamp(shell, (-s * 0.62, -0.10, -0.78), [(s * 0.43, 0.655, zf), (s * 0.84, 0.685, 2.15), (s * 0.95, 0.77, 1.97), (s * 0.92, 0.80, 2.02),
-                                                    (s * 0.43, 0.735, zf)], lamps['headlights'], body, HEAD, led=LED, led_edge=0)
+            headlamp(shell, (-s * 0.62, -0.10, -0.78), [(s * 0.46, 0.655, zf), (s * 0.84, 0.712, 2.15), (s * 0.95, 0.785, 1.97), (s * 0.91, 0.80, 2.02),
+                                                        (s * 0.46, 0.708, zf)], lamps['headlights'], body)
+            trim(shell, body, [[(s * 0.385, 0.672), (s * 0.45, 0.672), (s * 0.45, 0.692), (s * 0.385, 0.692)][::s]])
+        skirts_on(shell, body, spec, 0.30, 0.375)
+        arch_lips(shell, body, spec, WHITE, 0.36, r1=0.042)
+        plate_recess(shell, body, 0.475)
         group('lip')
         body.add(bend(extrude_x([(2.13, 0.205), (2.245, 0.205), (2.255, 0.22), (2.13, 0.225)], -0.78, 0.78, BLACK, 0)))
         # rear
         for s in (1, -1):
             group(f'tail{s}')
-            lamp(shell, (-s * 0.62, -0.05, 0.78), [(s * 0.44, 0.80, zr), (s * 0.86, 0.80, -2.15), (s * 0.97, 0.86, -2.03), (s * 0.96, 0.93, -2.04),
-                                                   (s * 0.44, 0.915, zr)], lamps['taillights'], body, TAIL, housing=TAIL_DARK,
-                 led=TAIL_LED, led_edge=0)
+            taillamp(shell, (-s * 0.62, -0.05, 0.78), [(s * 0.44, 0.80, zr), (s * 0.86, 0.80, -2.15), (s * 0.97, 0.86, -2.03), (s * 0.96, 0.93, -2.04),
+                                                       (s * 0.44, 0.915, zr)], lamps['taillights'], body)
         group('garnish')
         body.add(decal(shell, 'rear', [[(-0.42, 0.835), (0.42, 0.835), (0.42, 0.875), (-0.42, 0.875)]], CHROME, 3, 1, thick=0.008))
         body.add(rear_seams(shell, [[(-0.44, 0.80), (-0.44, 0.60), (0.44, 0.60), (0.44, 0.80)]]))
@@ -651,7 +790,8 @@ def tuner(outdir):
                (-2.0, 0.965), (-2.13, 0.93), (-2.19, 0.88), (zr, 0.80)],
         bottom=[(zf, 0.58), (2.25, 0.40), (2.20, 0.22), (2.10, 0.17), (-2.05, 0.18), (-2.17, 0.22), (zr, 0.27)],
         arches=[(W[2], W[1], R), (W[3], W[1], R)],
-        extra_stations=[-0.30, -0.38], flare=0.03, taper=0.07, bow=0.10,
+        extra_stations=[-0.30, -0.38], flare=0.04, taper=0.07, bow=0.10,
+        sculpt=dict(belt=0.98, roof=1.465, arch=0.77, sill=0.26, hollow_y=0.50, hollow_h=0.17, low=0.03, cab=0.07, cowl=1.02, nose_y=0.50, tail_y=0.68, hollow=0.07, tuck=0.045, swell=0.06, nose=0.07, corner=0.15, corner_r=0.12, hood=0.036, tail=0.07),
     )
     SIDE_CUTS[:] = []
     colorize = make_colorize(WHITE, glass_top=[(0.22, 1.02), (-1.50, -0.92)], glass_side=[(-1.20, 0.88)], pillars=[(0.88, 1.03), (-0.38, -0.30)])
@@ -659,7 +799,7 @@ def tuner(outdir):
     def parts(shell, body, lamps):
         # livery: one long band on the shoulder from tail lamp to headlamp, dipping into the headlamp
         group('band')
-        body.add(band(shell, [(-1.99, 0.875), (-1.4, 0.874), (-0.4, 0.870), (0.6, 0.866), (1.40, 0.862), (1.75, 0.845), (1.95, 0.818)],
+        body.add(band(shell, [(-1.93, 0.875), (-1.4, 0.874), (-0.4, 0.870), (0.6, 0.866), (1.40, 0.862), (1.75, 0.845), (1.95, 0.818)],
                       [0.035, 0.05, 0.05, 0.05, 0.045, 0.038, 0.03]))
         group('door-text')
         body.add(side_text(shell, 'POLICE', -0.64, 0.60, 0.105, BLUE))
@@ -694,16 +834,19 @@ def tuner(outdir):
             body.add(decal(shell, 'front', rect(s * 0.74 - 0.065, 0.355, s * 0.74 + 0.065, 0.395), BLACK, 1, 2, thick=0.006))
             lamps['headlights'].add(decal(shell, 'front', rect(s * 0.74 - 0.055, 0.365, s * 0.74 + 0.055, 0.385), LED, 0, 5))
             group(f'head{s}')
-            lamp(shell, (-s * 0.6, -0.15, -0.78), [(s * 0.63, 0.75, zf - 0.01), (s * 0.88, 0.755, 2.17), (s * 0.98, 0.80, 2.03),
-                                                   (s * 0.955, 0.845, 2.04), (s * 0.65, 0.805, zf - 0.01)], lamps['headlights'], body, HEAD,
-                 led=LED, led_edge=0)
+            headlamp(shell, (-s * 0.6, -0.15, -0.78), [(s * 0.68, 0.742, zf - 0.02), (s * 0.88, 0.768, 2.17), (s * 0.98, 0.815, 2.03),
+                                                       (s * 0.955, 0.842, 2.04), (s * 0.69, 0.788, zf - 0.02)], lamps['headlights'], body)
+        trim(shell, body, [[(-0.67, 0.748), (0.67, 0.748), (0.67, 0.766), (-0.67, 0.766)]])
+        skirts_on(shell, body, spec, 0.29, 0.37)
+        arch_lips(shell, body, spec, WHITE, 0.36, r1=0.056, thick=0.022)
+        plate_recess(shell, body, 0.48)
         group('lip')
         body.add(bend(extrude_x([(2.02, 0.17), (2.22, 0.17), (2.24, 0.185), (2.02, 0.195)], -0.82, 0.82, BLACK, 0)))
         # rear
         for s in (1, -1):
             group(f'tail{s}')
-            lamp(shell, (-s * 0.62, -0.05, 0.78), [(s * 0.40, 0.83, zr), (s * 0.86, 0.84, -2.18), (s * 0.98, 0.90, -2.05), (s * 0.96, 0.965, -2.06),
-                                                   (s * 0.40, 0.94, zr)], lamps['taillights'], body, TAIL, housing=TAIL_DARK, led=TAIL_LED, led_edge=0)
+            taillamp(shell, (-s * 0.62, -0.05, 0.78), [(s * 0.40, 0.83, zr), (s * 0.86, 0.84, -2.18), (s * 0.98, 0.90, -2.05), (s * 0.96, 0.965, -2.06),
+                                                       (s * 0.40, 0.94, zr)], lamps['taillights'], body)
         group('garnish')
         body.add(decal(shell, 'rear', [[(-0.38, 0.865), (0.38, 0.865), (0.38, 0.90), (-0.38, 0.90)]], DARK, 1, 1, thick=0.008))
         body.add(rear_seams(shell, [[(-0.40, 0.83), (-0.40, 0.60), (0.40, 0.60), (0.40, 0.83)]]))
@@ -711,8 +854,6 @@ def tuner(outdir):
         body.add(decal(shell, 'rear', [[(-0.82, 0.25), (0.82, 0.25), (0.78, 0.42), (-0.78, 0.42)]], BLACK, 0, 1, thick=0.012))
         body.add(decal(shell, 'rear', rect(-0.05, 0.36, 0.05, 0.39), TAIL, 1, 1))
         for s in (1, -1):
-            body.add(decal(shell, 'rear', rect(s * 0.62 - 0.07, 0.30, s * 0.62 + 0.07, 0.36), BLACK, 1, 5, thick=0.006))
-            lamps['taillights'].add(decal(shell, 'rear', rect(s * 0.62 - 0.06, 0.31, s * 0.62 + 0.06, 0.35), REVERSE, 0, 8))
             body.add(decal(shell, 'rear', rect(s * 0.70 - 0.07, 0.45, s * 0.70 + 0.07, 0.47), TAIL_DARK, 1, 1))
         fins(body, (-0.25, 0.0, 0.25), 0.30, -2.23)
         body.add(exhaust(-0.38, 0.31, rear_z(-0.38, 0.31), 0.052))
@@ -748,7 +889,8 @@ def suv(outdir):
         bottom=[(zf, 0.42), (2.30, 0.34), (2.20, 0.32), (-2.30, 0.32), (-2.40, 0.36), (zr, 0.44)],
         arches=[(W[2], W[1], R), (W[3], W[1], R)],
         extra_stations=[-0.22, -0.30, -1.22, -1.30, -1.95],
-        well_x=0.62, bow=0.035, cabin_bow=0.03,
+        well_x=0.62, bow=0.05, cabin_bow=0.04,
+        sculpt=dict(belt=1.18, roof=1.82, arch=0.88, sill=0.42, hollow_y=0.72, low=0.0, cab=-0.03, cowl=1.15, nose_y=0.66, tail_y=0.82, hollow=0.07, tuck=0.05, swell=0.04, nose=0.06, corner=0.14, corner_r=0.10, hood=0.045, tail=0.05, lean=0.03), sag=0.0943,
     )
     SIDE_CUTS[:] = []
 
@@ -779,16 +921,15 @@ def suv(outdir):
         body.add(seal(shell, 'hood', 0, -1.38, 0.11))
         group('hood-text')
         body.add(decal(shell, 'hood', text('POLICE', 0, -1.78, 0.12), RED_TEXT, 1, 2, cuts=[('u', 0.0)]))
-        group('rear-unit')
-        body.add(decal(shell, 'rear', text('RP-41', 0, 0.64, 0.08), BLUE, 1, 2))
         # front: wide grille with bright bars, wrap-round lamps, dark lower bumper with fog lamps
         group('grille')
         front_rear_frame(shell, 'front', [(-0.56, 0.67), (0.56, 0.67), (0.62, 0.95), (-0.62, 0.95)], 0.03, BLACK, MESH,
                          slats=[(0.72, 0.024), (0.79, 0.024), (0.86, 0.024)], slat_color=STEEL, body=body)
         for s in (1, -1):
             group(f'head{s}')
-            lamp(shell, (-s * 0.6, -0.1, -0.79), [(s * 0.66, 0.875, zf - 0.005), (s * 0.90, 0.89, 2.30), (s * 1.02, 0.95, 2.16), (s * 1.01, 1.03, 2.17),
-                                                  (s * 0.66, 0.99, zf - 0.005)], lamps['headlights'], body, HEAD, led=LED, led_edge=0)
+            headlamp(shell, (-s * 0.6, -0.1, -0.79), [(s * 0.68, 0.888, zf - 0.005), (s * 0.90, 0.915, 2.30), (s * 1.02, 0.965, 2.16), (s * 1.01, 1.02, 2.17),
+                                                      (s * 0.68, 0.955, zf - 0.005)], lamps['headlights'], body)
+            trim(shell, body, [[(s * 0.60, 0.908), (s * 0.67, 0.908), (s * 0.67, 0.93), (s * 0.60, 0.93)][::s]])
         group('lower')
         body.add(decal(shell, 'front', rect(-0.88, 0.43, 0.88, 0.62), '#2b2d30', 0, 0, thick=0.012))
         for s in (1, -1):
@@ -797,8 +938,26 @@ def suv(outdir):
         # rear: tall lamps, dark bumper with step, exhaust, tow hitch
         for s in (1, -1):
             group(f'tail{s}')
-            lamp(shell, (-s * 0.62, 0, 0.78), [(s * 0.70, 0.90, zr), (s * 0.96, 0.90, -2.40), (s * 1.0, 1.17, -2.39), (s * 0.70, 1.16, zr)],
-                 lamps['taillights'], body, TAIL, housing=TAIL_DARK, led=TAIL_LED, led_edge=2)
+            taillamp(shell, (-s * 0.62, 0, 0.78), [(s * 0.70, 0.90, zr), (s * 0.96, 0.90, -2.40), (s * 1.0, 1.17, -2.39), (s * 0.70, 1.16, zr)],
+                     lamps['taillights'], body, reverse=0.5)
+        # tailgate: a dark bar with a bright line between the lamps, the spare wheel under a cover over it
+        group('tailgate')
+        trim(shell, body, [[(-0.67, 1.00), (0.67, 1.00), (0.67, 1.075), (-0.67, 1.075)]], view='rear', thick=0.014)
+        body.add(decal(shell, 'rear', [[(-0.67, 1.030), (0.67, 1.030), (0.67, 1.043), (-0.67, 1.043)]], STEEL, 3, 6, thick=0.003))
+        body.add(rear_seams(shell, [[(-0.66, 1.21), (-0.66, 0.66), (0.66, 0.66), (0.66, 1.21)]]))
+        zs_, yc_ = rear_z(0.0, 0.92), 0.945
+        body.add(box((0, yc_, zs_ + 0.0), (0.22, 0.22, 0.10), BLACK, 0))
+        n_ = 14 if LOD[0] else 26
+        body.add(prism((0, yc_, zs_ - 0.03), (0, yc_, zs_ - 0.19), 0.335, n_, '#17181a', 0))
+        body.add(prism((0, yc_, zs_ - 0.05), (0, yc_, zs_ - 0.17), 0.355, n_, '#17181a', 0))
+        cover = prism((0, yc_, zs_ - 0.15), (0, yc_, zs_ - 0.205), 0.285, n_, WHITE, 1)
+        body.add(cover)
+        ring_c = prism((0, yc_, zs_ - 0.16), (0, yc_, zs_ - 0.198), 0.30, n_, BLUE, 1)
+        body.add(ring_c)
+        body.add(decal(cover, 'rear', text('RP-41', 0, yc_ - 0.04, 0.08), BLUE, 1, 0))
+        plate_recess(shell, body, 0.465)
+        arch_lips(shell, body, spec, '#2b2d30', 0.50, r1=0.064, thick=0.024)
+        skirts_on(shell, body, spec, 0.49, 0.565)
         group('rear-bumper')
         body.add(decal(shell, 'rear', rect(-0.88, 0.45, 0.88, 0.60), '#2b2d30', 0, 0, thick=0.012))
         zt = rear_z(0.0, 0.47)
@@ -904,13 +1063,14 @@ def interceptor(outdir):
                (-1.38, 1.01), (-2.05, 0.99), (-2.20, 0.95), (-2.30, 0.89), (zr, 0.82)],
         bottom=[(zf, 0.17), (2.30, 0.13), (2.0, 0.12), (-2.10, 0.13), (-2.28, 0.17), (zr, 0.21)],
         arches=[(W[2], W[1], R), (W[3], W[1], R)],
-        extra_stations=[-0.34, -0.40, -1.0], flare=0.035, taper=0.07, bow=0.11, cabin_bow=0.07,
+        extra_stations=[-0.34, -0.40, -1.0], flare=0.04, taper=0.07, bow=0.11, cabin_bow=0.07,
+        sculpt=dict(belt=0.93, roof=1.325, arch=0.79, sill=0.18, hollow_y=0.50, low=0.015, cab=0.035, cowl=0.80, nose_y=0.36, tail_y=0.62, hollow=0.08, tuck=0.06, swell=0.055, swell_r=0.065, nose=0.05, corner=0.09, corner_r=0.10, hood=0.03, tail=0.05), drop=0.03,
     )
     SIDE_CUTS[:] = []
 
     def skirts(seg, z, y, deck):
         if seg == 'rocker' and all(abs(z - wz) > R for wz in (W[2], W[3])):
-            return ORANGE, 1
+            return CLAD, 0
         return None
     colorize = make_colorize(WHITE, glass_top=[(0.05, 0.80), (-1.45, -0.60)], glass_side=[(-1.0, 0.66)],
                              pillars=[(0.66, 0.81), (-0.40, -0.34)], extra=skirts)
@@ -933,38 +1093,40 @@ def interceptor(outdir):
         body.add(decal(shell, 'hood', text('POLICE', 0, -2.00, 0.10), RED_TEXT, 1, 2, cuts=[('u', 0.0)]))
         group('trunk-unit')
         body.add(decal(shell, 'trunk', text('RP-51', 0, -2.22, 0.065), BLUE, 1, 2, cuts=[('u', 0.0)]))
-        # front: wide grille, big corner intakes with LED blades, swept boomerang lamps on the corners
+        # front: one wide, flat black intake with two dividers, slim lamps up on the corners tied to it, a thin lip
         group('grille')
-        front_rear_frame(shell, 'front', [(-0.50, 0.19), (0.50, 0.19), (0.55, 0.42), (0.32, 0.52), (-0.32, 0.52), (-0.55, 0.42)], 0.028,
-                         BLACK, MESH, slats=[(0.25, 0.016), (0.31, 0.016), (0.37, 0.016), (0.43, 0.016)], body=body)
+        front_rear_frame(shell, 'front', [(-0.78, 0.20), (0.78, 0.20), (0.84, 0.31), (0.70, 0.435), (-0.70, 0.435), (-0.84, 0.31)], 0.022,
+                         BEZEL, '#0c0e11', slats=[(0.262, 0.013), (0.318, 0.013), (0.374, 0.013)], slat_color='#2c3036', body=body)
         for s in (1, -1):
-            group(f'intake{s}')
-            front_rear_frame(shell, 'front', [(s * 0.59, 0.18), (s * 0.88, 0.20), (s * 0.90, 0.41), (s * 0.63, 0.45)][::s], 0.022, BLACK, MESH, body=body)
-            lamps['headlights'].add(decal(shell, 'front', [[(s * 0.80, 0.24), (s * 0.83, 0.245), (s * 0.84, 0.38), (s * 0.81, 0.385)][::s]], LED, 0, 5))
+            body.add(decal(shell, 'front', [[(s * 0.50, 0.215), (s * 0.525, 0.215), (s * 0.475, 0.42), (s * 0.45, 0.42)][::s]], BEZEL, 1, 3, thick=0.02))
+            lamps['headlights'].add(decal(shell, 'front', [[(s * 0.58, 0.288), (s * 0.76, 0.288), (s * 0.755, 0.302), (s * 0.58, 0.302)][::s]], LED, 0, 6))
             group(f'head{s}')
-            lamp(shell, (-s * 0.50, -0.45, -0.74), [(s * 0.36, 0.575, 2.355), (s * 0.78, 0.625, 2.285), (s * 0.96, 0.75, 2.04),
-                                                    (s * 0.90, 0.79, 1.99), (s * 0.40, 0.635, 2.33)], lamps['headlights'], body, HEAD,
-                 led=LED, led_edges=[0, 2])
+            headlamp(shell, (-s * 0.50, -0.45, -0.74), [(s * 0.50, 0.588, 2.335), (s * 0.80, 0.645, 2.27), (s * 0.96, 0.755, 2.04),
+                                                        (s * 0.92, 0.778, 2.01), (s * 0.53, 0.630, 2.31)], lamps['headlights'], body, border=0.016)
+            trim(shell, body, [[(s * 0.645, 0.43), (s * 0.67, 0.43), (s * 0.64, 0.572), (s * 0.615, 0.572)][::s]])
+        trim(shell, body, [[(-0.50, 0.592), (0.50, 0.592), (0.50, 0.609), (-0.50, 0.609)]])
+        plate_recess(shell, body, 0.50)
+        skirts_on(shell, body, spec, 0.235, 0.30, thick=0.028)
+        group('skirt-line')
+        body.add(both_sides(shell, [[(-0.86, 0.305), (0.88, 0.305), (0.87, 0.320), (-0.85, 0.320)]], ORANGE, 1, 1, maxlen=0.1))
+        arch_lips(shell, body, spec, WHITE, 0.37, r0=0.042, r1=0.076, thick=0.022)
         group('splitter')
         body.add(bend(extrude_x([(2.18, 0.12), (2.375, 0.12), (2.385, 0.132), (2.18, 0.142)], -0.80, 0.80, BLACK, 0)))
         body.add(bend(extrude_x([(2.372, 0.118), (2.388, 0.118), (2.392, 0.134), (2.376, 0.136)], -0.80, 0.80, ORANGE, 1)))
-        # rear: a gloss black panel joins slim twin-bar lamps that wrap the hips, ducktail, wide diffuser
+        # rear: one dark panel across the tail with slim lamps in it
         group('rear-panel')
-        body.add(decal(shell, 'rear', [[(-0.36, 0.785), (0.36, 0.785), (0.36, 0.845), (-0.36, 0.845)]], BLACK, 1, 0, thick=0.008))
-        lamps['taillights'].add(decal(shell, 'rear', rect(-0.34, 0.808, 0.34, 0.822), TAIL_LED, 0, 4))
+        body.add(decal(shell, 'rear', [[(-0.84, 0.735), (0.84, 0.735), (0.84, 0.895), (-0.84, 0.895)]], BEZEL, 1, 0, thick=0.006))
+        lamps['taillights'].add(decal(shell, 'rear', rect(-0.33, 0.812, 0.33, 0.822), TAIL_LED, 0, 5))
         for s in (1, -1):
             group(f'tail{s}')
-            lamp(shell, (-s * 0.62, -0.05, 0.78), [(s * 0.37, 0.775, zr), (s * 0.84, 0.785, -2.29), (s * 0.99, 0.85, -2.13), (s * 0.97, 0.905, -2.14),
-                                                   (s * 0.37, 0.855, zr)], lamps['taillights'], body, TAIL, housing=TAIL_DARK,
-                 led=TAIL_LED, led_edges=[0, 3])
+            taillamp(shell, (-s * 0.62, -0.05, 0.78), [(s * 0.39, 0.780, zr), (s * 0.84, 0.785, -2.29), (s * 0.98, 0.845, -2.13), (s * 0.96, 0.892, -2.14),
+                                                       (s * 0.39, 0.855, zr)], lamps['taillights'], body, border=0.03)
         group('diffuser')
         diff = [(-0.78, 0.21), (0.78, 0.21), (0.74, 0.42), (-0.74, 0.42)]
         body.add(decal(shell, 'rear', [diff], BLACK, 0, 1, thick=0.014))
         ring_, _ = frame(None, diff, 0.022)
         body.add(decal(shell, 'rear', ring_[1:], STEEL, 3, 6, thick=0.008))
         body.add(decal(shell, 'rear', rect(-0.06, 0.35, 0.06, 0.38), TAIL, 1, 6))
-        for s in (1, -1):
-            lamps['taillights'].add(decal(shell, 'rear', rect(s * 0.30 - 0.05, 0.35, s * 0.30 + 0.05, 0.38), REVERSE, 0, 6))
         fins(body, (-0.18, 0.0, 0.18), 0.27, -2.35)
         for s in (1, -1):
             body.add(exhaust(s * 0.60, 0.29, rear_z(s * 0.60, 0.29), 0.055, color='#9a958e'))
@@ -978,7 +1140,7 @@ def interceptor(outdir):
         for k, m in lens.items():
             lamps[k].add(m)
 
-    return assemble('interceptor', spec, colorize, W, dict(radius=0.37, width=0.30, design='interceptor', caliper_color='#f2701d'), parts, outdir)
+    return assemble('interceptor', spec, colorize, W, dict(radius=0.37, width=0.30, design='interceptor', caliper_color='#f2701d', rear_out=0.035), parts, outdir)
 
 
 # ---------------------------------------------------------------- Light SUV: our own mid-size SUV
@@ -1006,7 +1168,8 @@ def light_suv(outdir):
         bottom=[(zf, 0.38), (2.28, 0.30), (2.10, 0.28), (-2.20, 0.28), (-2.32, 0.32), (zr, 0.40)],
         arches=[(W[2], W[1], R), (W[3], W[1], R)],
         extra_stations=[-0.34, -0.42, -1.22, -1.30, -1.95],
-        well_x=0.63, flare=0.035, taper=0.075, bow=0.085, cabin_bow=0.05, round_sh=0.7,
+        well_x=0.63, flare=0.04, taper=0.075, bow=0.085, cabin_bow=0.05, round_sh=0.7,
+        sculpt=dict(belt=1.13, roof=1.71, arch=0.84, sill=0.38, hollow_y=0.68, low=0.015, cab=0.03, cowl=1.25, nose_y=0.62, tail_y=0.80, hollow=0.075, tuck=0.07, swell=0.045, nose=0.07, corner=0.15, corner_r=0.12, hood=0.04, tail=0.06), sag=0.0876,
     )
     SIDE_CUTS[:] = []
     glass_top = [(0.45, 1.25), (-2.30, -2.15)]
@@ -1031,7 +1194,7 @@ def light_suv(outdir):
         # livery: Manila swoosh, tail lamp -> over the rear wheel -> low on the doors -> up into the headlamp
         group('band')
         body.add(band(shell, [(-2.20, 0.995), (-1.60, 0.99), (-1.30, 0.965), (-1.10, 0.935), (-0.86, 0.79), (-0.66, 0.725), (0.20, 0.70), (0.75, 0.79),
-                              (1.05, 0.92), (1.45, 0.975), (1.80, 0.98), (2.02, 0.965)],
+                              (1.05, 0.92), (1.45, 0.975), (1.80, 0.98), (1.97, 0.97)],
                       [0.04, 0.06, 0.065, 0.065, 0.072, 0.075, 0.075, 0.075, 0.07, 0.06, 0.05, 0.035]))
         group('door-text')
         body.add(side_text(shell, 'POLICE', 0.30, 0.86, 0.11, BLUE))
@@ -1063,8 +1226,9 @@ def light_suv(outdir):
             lamps[node].add(decal(shell, 'front', rect(s * 0.30 - 0.05, 0.925, s * 0.30 + 0.05, 0.965), col, 0, 7))
         for s in (1, -1):
             group(f'head{s}')
-            lamp(shell, (-s * 0.6, -0.12, -0.79), [(s * 0.45, 0.915, zf - 0.005), (s * 0.86, 0.945, 2.27), (s * 1.0, 1.0, 2.12), (s * 0.97, 1.04, 2.13),
-                                                   (s * 0.45, 0.99, zf - 0.005)], lamps['headlights'], body, HEAD, led=LED, led_edges=[0, 3])
+            headlamp(shell, (-s * 0.6, -0.12, -0.79), [(s * 0.48, 0.918, zf - 0.005), (s * 0.86, 0.957, 2.27), (s * 1.0, 1.01, 2.12), (s * 0.97, 1.037, 2.13),
+                                                       (s * 0.48, 0.968, zf - 0.005)], lamps['headlights'], body)
+            trim(shell, body, [[(s * 0.415, 0.932), (s * 0.47, 0.932), (s * 0.47, 0.952), (s * 0.415, 0.952)][::s]])
         group('lower-grille')
         front_rear_frame(shell, 'front', [(-0.50, 0.41), (0.50, 0.41), (0.60, 0.62), (0.55, 0.84), (-0.55, 0.84), (-0.60, 0.62)], 0.03,
                          BLACK, MESH, slats=[(0.47, 0.018), (0.54, 0.018), (0.61, 0.018), (0.68, 0.018), (0.75, 0.018)], body=body)
@@ -1087,15 +1251,17 @@ def light_suv(outdir):
         body.add(decal(shell, 'rear', [[(-0.62, 1.222), (0.62, 1.222), (0.62, 1.236), (-0.62, 1.236)]], CHROME, 3, 1, thick=0.006))
         for s in (1, -1):
             group(f'tail{s}')
-            lamp(shell, (-s * 0.62, 0, 0.78), [(s * 0.40, 1.075, zr), (s * 0.92, 1.07, -2.32), (s * 1.0, 1.12, -2.20), (s * 0.95, 1.17, -2.30),
-                                               (s * 0.40, 1.15, zr)], lamps['taillights'], body, TAIL, housing=TAIL_DARK, led=TAIL_LED,
-                 led_edges=[0], depth=0.01, inset_by=0.01)
+            taillamp(shell, (-s * 0.62, 0, 0.78), [(s * 0.40, 1.065, zr), (s * 0.92, 1.06, -2.32), (s * 1.0, 1.11, -2.20), (s * 0.95, 1.175, -2.30),
+                                                   (s * 0.40, 1.155, zr)], lamps['taillights'], body)
         group('tail-bar')
         body.add(decal(shell, 'rear', [[(-0.405, 1.09), (0.405, 1.09), (0.405, 1.135), (-0.405, 1.135)]], BLACK, 1, 0, thick=0.012))
         lamps['taillights'].add(decal(shell, 'rear', [[(-0.39, 1.107), (0.39, 1.107), (0.39, 1.117), (-0.39, 1.117)]], TAIL_LED, 0, 5))
         body.add(rear_seams(shell, [[(-0.62, 1.06), (-0.585, 0.76), (-0.50, 0.685), (0.50, 0.685), (0.585, 0.76), (0.62, 1.06)]]))
         group('recess')
         body.add(decal(shell, 'rear', text('RP-31', 0, 0.80, 0.07), BLUE, 1, 3))
+        trim(shell, body, [[(-0.46, 0.715), (0.46, 0.715), (0.46, 0.735), (-0.46, 0.735)]], STEEL, 'rear')
+        plate_recess(shell, body, 0.525, h=0.125)
+        skirts_on(shell, body, spec, 0.46, 0.555)
         group('rear-bumper')
         body.add(decal(shell, 'rear', rect(-0.84, 0.41, 0.84, 0.48), BLACK, 1, 0, thick=0.014))
         for s in (1, -1):
