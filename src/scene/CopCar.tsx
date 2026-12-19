@@ -50,7 +50,7 @@
  * frame, and a crash of the player's while touching it counts as a hit on a cop (ramming).
  *
  * Drawn like the parked test cops: full model near, the lighter one past COP_LOD.far,
- * light bar flashing (steady with Reduce flashing), lamp halos, brake lights, a blob
+ * light bar flashing (steady with reduced motion), lamp halos, brake lights, a blob
  * shadow. Flipped or lost, a chasing cop is put back behind the player, an idle one where
  * it was parked.
  *

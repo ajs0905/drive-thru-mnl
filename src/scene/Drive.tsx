@@ -125,7 +125,7 @@ export default function Drive({
   playerCar?: string;
   /** Park the cops behind the start, for testing them. */
   lineup?: boolean;
-  /** Settings' Reduce flashing (light bars glow steady). */
+  /** On a device set to reduce motion (light bars glow steady). */
   reduceFlashing?: boolean;
 }) {
   const spec = useMemo(() => copById(car) ?? playerCarById(car) ?? playerSpec(playerCar), [car, playerCar]);

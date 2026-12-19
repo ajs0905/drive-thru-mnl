@@ -21,3 +21,13 @@ export function clock(seconds: number): string {
 export function distance(meters: number): string {
   return meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${(meters / 1000).toFixed(1)} km`;
 }
+
+/** "OVERSPEEDING" as a sentence: "Overspeeding". */
+export function sentence(s: string): string {
+  return s[0] + s.slice(1).toLowerCase();
+}
+
+/** A number on a ticket: "000017". */
+export function serial(n: number): string {
+  return String(n).padStart(6, '0');
+}

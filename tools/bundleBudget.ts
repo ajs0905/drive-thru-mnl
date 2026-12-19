@@ -25,13 +25,13 @@ export interface Budget {
  * Main raised 2026-12-12 from 430 to 470 kB at 443.1 kB: Kamote Mode's cop logic, chase, violations and parking
  * deck layouts run in the game session, which is in the main chunk. Moving them into the drive's chunk is v0.3 work.
  *
- * CSS raised 2026-12-18 from 9 to 11 kB at 9.6 kB: the new menu, settings, loading and popup screens (v0.3) ship next
- * to the old sign-style sheets until the tablet replaces those.
+ * CSS back down 2026-12-19 from 11 to 9.5 kB at 8.4 kB: the old sign-style HUD, sheets and tickets are gone, and the
+ * results' styles are in their own chunk.
  */
 export const BUDGETS: Budget[] = [
   { name: 'index', ext: 'js', kb: 470, why: 'three.js, React, React Three Fiber, drei, the menus, map building and the game session, Kamote Mode included' },
   { name: 'Drive', ext: 'js', kb: 900, why: 'the drive: about 836 kB of it is Rapier (its compat build packs the WebAssembly into the JavaScript), plus the car, traffic and props' },
-  { name: 'index', ext: 'css', kb: 11, why: 'all the UI styles' },
+  { name: 'index', ext: 'css', kb: 9.5, why: 'all the UI styles' },
 ];
 export const OTHER_KB = 25;
 
@@ -41,10 +41,10 @@ export interface Chunk {
   gzip: number;
 }
 
-/** The chunk's name without its hash and extension (`Drive-BpmFMAtp.js` -> `Drive`), and its extension. */
+/** The chunk's name without its hash (8 characters, dashes included) and extension (`Drive-BpmFMAtp.js` -> `Drive`), and its extension. */
 export function chunkName(file: string): { name: string; ext: string } {
   const base = file.split(/[\\/]/).pop() ?? file;
-  const m = /^(.*)-[A-Za-z0-9_-]{6,}\.(js|css)$/.exec(base) ?? /^(.*)\.(js|css)$/.exec(base);
+  const m = /^(.*)-[A-Za-z0-9_-]{8}\.(js|css)$/.exec(base) ?? /^(.*)\.(js|css)$/.exec(base);
   return m ? { name: m[1], ext: m[2] } : { name: base, ext: '' };
 }
 

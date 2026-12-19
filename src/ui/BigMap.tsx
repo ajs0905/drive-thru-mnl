@@ -36,7 +36,7 @@ export function BigMap({
   touch: boolean;
   open: boolean;
   district?: { region: string; name: string };
-  /** Settings' Reduce flashing: a chasing cop's arrow stays one color. */
+  /** On a device set to reduce motion: a chasing cop's arrow stays one color. */
   reduceFlashing?: boolean;
   onClose: () => void;
 }) {

@@ -51,7 +51,7 @@ describe('the light bar', () => {
     for (let i = 1; i < spans.length; i++) expect(spans[i][0] - spans[i - 1][1]).toBeGreaterThan(1 / 30);
   });
 
-  it('glows steady with Reduce flashing, and not at all when off', () => {
+  it('glows steady with reduced motion, and not at all when off', () => {
     for (const t of [0, 0.3, 0.7, 12.4]) {
       expect(sirenGlow(t, 'steady')).toEqual({ red: SIRENS.steady, blue: SIRENS.steady });
       expect(sirenGlow(t, 'off')).toEqual({ red: 0, blue: 0 });

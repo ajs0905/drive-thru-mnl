@@ -112,8 +112,8 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Main chunk | 444 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
-| Drive chunk | 873 KB gzipped | Rapier physics, loaded only when you start driving |
+| Main chunk | 446 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
+| Drive chunk | 872 KB gzipped | Rapier physics, loaded only when you start driving |
 | Map file (`bgc.json`) | 3.35 MB, 806 KB gzipped | Rebuilt byte for byte in CI |
 | First visit | About 2.4 MB compressed | Scripts, map, models and the menu picture; return visits re-download only what changed |
 | Pipeline | 18 steps, under 15 s | Node + TypeScript, run by the developer, never by players |
@@ -146,7 +146,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1,136 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1,141 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 
@@ -258,3 +258,4 @@ Three.js via React Three Fiber, TypeScript and Vite; Rapier physics via `@react-
 - Dumpster, work light, traffic light heads, planter and kiosk awning: [City Kit Roads](https://kenney.nl/assets/city-kit-roads), [City Kit Suburban](https://kenney.nl/assets/city-kit-suburban) and [City Kit Commercial](https://kenney.nl/assets/city-kit-commercial) by Kenney (CC0), merged with the props built in code into `public/models/props.glb` by `tools/props-to-glb.ts`
 - Font: [Overpass](https://github.com/RedHatOfficial/Overpass) by The Overpass Project Authors (SIL Open Font License 1.1), bundled through [Fontsource](https://fontsource.org/fonts/overpass)
 - Menu font: [Montserrat](https://github.com/JulietaUla/Montserrat) Black Italic by The Montserrat Project Authors (SIL Open Font License 1.1), bundled through [Fontsource](https://fontsource.org/fonts/montserrat)
+- Ticket numbers: [Overpass Mono](https://fontsource.org/fonts/overpass-mono) by The Overpass Project Authors (SIL Open Font License 1.1), bundled through Fontsource. The stamps' lettering is drawn with [Anton](https://fontsource.org/fonts/anton) (SIL Open Font License 1.1) and [Special Elite](https://fontsource.org/fonts/special-elite) (Apache License 2.0)

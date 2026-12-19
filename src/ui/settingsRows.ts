@@ -8,8 +8,6 @@ export interface SettingsState {
   onDark: (on: boolean) => void;
   stats: boolean;
   onStats: (on: boolean) => void;
-  reduceFlashing: boolean;
-  onReduceFlashing: (on: boolean) => void;
 }
 
 export type SettingsTab = 'graphics' | 'display';
@@ -32,6 +30,5 @@ export function settingsRows(tab: SettingsTab, s: SettingsState): SettingsRow[] 
   return [
     flip('Dark mode', 'For the apps on the tablet.', s.dark, s.onDark),
     flip('Show FPS', 'A small counter in the corner.', s.stats, s.onStats),
-    flip('Reduce flashing', 'Steady police lights, and no blinking after a reset.', s.reduceFlashing, s.onReduceFlashing),
   ];
 }

@@ -10,7 +10,7 @@ import type { Point } from '../../map/types';
 import { FINES, PAYOUT } from '../../kamote/chase';
 import { LINEUP } from '../../kamote/units';
 import { VIOLATIONS, type ViolationKind } from '../../kamote/violations';
-import { clock, distance, price } from '../format';
+import { clock, distance, price, sentence } from '../format';
 import { AppMap } from './AppMap';
 import { Arrow, Corners } from './icons';
 import { useArrows } from './keys';
@@ -184,8 +184,6 @@ const MARKS: Record<ViolationKind, [d: string, fill: string, line: string][]> = 
   ],
   reckless: [['M3 18l5-5 4 3 5-8M14 5h4.5v4.5', 'none', '#fff']],
 };
-
-const sentence = (s: string) => s[0] + s.slice(1).toLowerCase();
 
 const CARDS: { title: string; body: ReactNode }[] = [
   {

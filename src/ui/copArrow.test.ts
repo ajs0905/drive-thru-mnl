@@ -9,7 +9,7 @@ describe("a chasing cop's arrow on the maps", () => {
     expect([...seen].sort()).toEqual(['#2f6bff', '#ff3b30', '#ffffff']);
   });
 
-  it('stays one color with Reduce flashing', () => {
+  it('stays one color with reduced motion', () => {
     const fills = new Set<string>();
     for (let t = 0; t < 3; t += 0.01) fills.add(JSON.stringify(copArrowColors(t, true)));
     expect(fills.size).toBe(1);

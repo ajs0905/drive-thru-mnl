@@ -15,7 +15,7 @@
  * flipped, it's put back on its wheels after a moment, as always.
  *
  * A cop car (`?drive=`, for testing) also flashes its light bar (car/sirens.ts), or keeps
- * it glowing steady with Reduce flashing, which also skips the blink after a reset.
+ * it glowing steady with reduced motion, which also skips the blink after a reset.
  */
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import { RigidBody, useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
@@ -79,7 +79,7 @@ export function Car({
   findReset?: FindReset;
   /** Where to keep the car's rigid body, for others that need it (the breakaway props). */
   bodyRef?: RefObject<RapierRigidBody | null>;
-  /** Settings' Reduce flashing: a steady light bar and no blink after a reset. */
+  /** On a device set to reduce motion: a steady light bar and no blink after a reset. */
   reduceFlashing?: boolean;
 }) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}${spec.model}`);
@@ -250,7 +250,7 @@ export function Car({
       node.rotation.set(vc.wheelRotation(i) ?? 0, vc.wheelSteering(i) ?? 0, 0);
     });
 
-    // Blinking for a moment after a reset (not with Reduce flashing: a time before the reset shows the car).
+    // Blinking for a moment after a reset (not with reduced motion: a time before the reset shows the car).
     blinkAfterReset(model, reduceFlashing ? -1 : sim.current.time - sim.current.lastReset);
     if (spec.sirens) updateSirens(model, sirenGlow(state.clock.elapsedTime, reduceFlashing ? 'steady' : 'flash', glow));
 

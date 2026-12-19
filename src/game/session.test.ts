@@ -12,7 +12,7 @@ import { anchorPose } from '../routing/graph';
 import { pointOnRoute } from '../routing/route';
 import { CARGO_TYPES, EVENTS, parseEvents } from './events';
 import { ARRIVE } from './run';
-import { GameSession, type CarState, type Pose } from './session';
+import { CARGO_HIT, GameSession, type CarState, type Pose } from './session';
 import type { SaveStorage } from './save';
 
 const map = JSON.parse(bgcRaw) as MapData;
@@ -79,6 +79,27 @@ describe('a delivery, start to finish', () => {
     expect(game.run!.passed).toBe(game.run!.checkpoints.length);
     game.closeResult();
     expect(game.run).toBeNull();
+  });
+
+  it('shows what a crash cost the cargo, for a moment', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    const starts: Pose[] = [];
+    game.teleport = (pose) => starts.push(pose);
+    game.teleportStart(game.runs[0].id);
+    const at = car(starts[0].p, starts[0].heading);
+    game.tick(at, 0.1);
+    game.begin();
+    for (let t = 0; t <= ARRIVE.countdown + 0.1; t += 0.1) game.tick(at, 0.1);
+    expect(game.cargoHit).toBeNull();
+    const crash = { ...at, impacts: 1, impact: 8 };
+    game.tick({ ...crash, crashing: true }, 0.1);
+    game.tick(crash, 0.1);
+    const lost = Math.round(100 - game.run!.integrity);
+    expect(lost).toBeGreaterThan(0);
+    expect(game.cargoHit).toMatchObject({ lost });
+    for (let t = 0; t < CARGO_HIT.time + 0.2; t += 0.1) game.tick(crash, 0.1);
+    expect(game.cargoHit).toBeNull();
   });
 
   it('routes to the pickup with DRIVE THERE, re-plans when the car strays, and abandons cleanly', () => {

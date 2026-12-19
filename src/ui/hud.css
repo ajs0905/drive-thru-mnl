@@ -1,0 +1,811 @@
+/*
+ * The driving HUD (Hud.tsx, RunHud.tsx). On a phone or tablet every piece keeps its size
+ * in CSS pixels and stays at its edge. On a computer the pieces of a run or a chase are
+ * the same design drawn --h times as big.
+ */
+.hud2 {
+  --h: 1.4px;
+  --edge: 16px;
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--sign-font);
+  color: #fff;
+}
+.touch .hud2 {
+  --h: 1px;
+  --edge: max(16px, env(safe-area-inset-left));
+}
+@container app (max-width: 860px) or (max-height: 480px) {
+  .hud2 {
+    --h: 1px;
+  }
+}
+.hud2 button {
+  pointer-events: auto;
+}
+
+/* ---------- The street's name: a sign hanging from the top edge on two posts ---------- */
+.street {
+  --post: 18px;
+  position: absolute;
+  left: 50%;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  width: max-content;
+  padding: var(--post) 0 4px;
+  transform: translateX(-50%);
+  transition: transform 200ms ease-out;
+}
+.street.hidden {
+  transform: translate(-50%, -100%);
+}
+.street > i {
+  position: absolute;
+  top: 0;
+  left: 34px;
+  width: 7px;
+  height: var(--post);
+  border: solid #15171a;
+  border-width: 0 1px;
+  background: #dfe4ea;
+}
+.street > i + i {
+  left: auto;
+  right: 34px;
+}
+.street > div {
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--sign-green);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
+}
+/* One line, smaller for a long name: it has to clear the buttons at the right (--n: its letters). */
+.street b {
+  display: block;
+  padding: 7px 20px 5px;
+  border: 2px solid #fff;
+  border-radius: 4px;
+  font-size: clamp(11px, (100cqw - 490px) / (var(--n) * 0.54), 22px);
+  font-weight: 800;
+  line-height: 25px;
+  white-space: nowrap;
+}
+.touch .street {
+  --post: 12px;
+  padding-bottom: 3px;
+}
+.touch .street > i {
+  left: 22px;
+  width: 5px;
+}
+.touch .street > i + i {
+  left: auto;
+  right: 22px;
+}
+.touch .street > div {
+  padding: 3px;
+  border-radius: 5px;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+}
+.touch .street b {
+  padding: 5px 14px 3px;
+  border-radius: 3px;
+  font-size: clamp(11px, (100cqw - 420px) / (var(--n) * 0.54), 15px);
+  line-height: 17px;
+}
+/* A narrow window: the sign hangs lower, clear of the buttons. */
+@container app (max-width: 700px) {
+  .app:not(.touch) .street {
+    --post: 66px;
+  }
+  .app:not(.touch) .street b {
+    font-size: clamp(11px, (100cqw - 100px) / (var(--n) * 0.54), 18px);
+  }
+}
+
+/* ---------- Speed ---------- */
+.gauge {
+  position: absolute;
+  right: 30px;
+  bottom: 24px;
+  width: 138px;
+  height: 138px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.gauge svg {
+  position: absolute;
+  inset: 0;
+  stroke-width: 5;
+}
+.gauge b,
+.gauge small {
+  position: relative;
+}
+.gauge b {
+  font-size: 46px;
+  font-weight: 900;
+  line-height: 0.9;
+  font-variant-numeric: tabular-nums;
+}
+.gauge small {
+  font-size: 13px;
+  font-weight: 800;
+}
+/* Over the brake, clear of look back beside it. */
+.touch .gauge {
+  right: calc(max(22px, env(safe-area-inset-right)) + 84px);
+  bottom: 98px;
+  width: 82px;
+  height: 82px;
+}
+.touch .gauge svg {
+  stroke-width: 6;
+}
+.touch .gauge b {
+  font-size: 27px;
+}
+.touch .gauge small {
+  font-size: 9px;
+}
+
+/* ---------- Minimap ---------- */
+.minimap {
+  all: unset;
+  position: absolute;
+  left: 24px;
+  bottom: 24px;
+  width: 196px;
+  height: 196px;
+  box-sizing: border-box;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 3px solid #fff;
+  background: #161c24;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+.touch .minimap {
+  left: var(--edge);
+  top: 14px;
+  bottom: auto;
+  width: 104px;
+  height: 104px;
+  border-radius: 14px;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.5);
+}
+.minimap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* A soft inner shadow around the rim, so the map sinks into the frame instead of being cut off. */
+.minimap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 14px 4px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.minimap .me {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 50%;
+  width: 11%;
+  height: 11%;
+  transform: translate(-50%, -50%);
+}
+
+/* ---------- The apps' and tablet buttons ---------- */
+.hud-top-right {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  display: flex;
+  gap: 4px;
+}
+/* Every button the same width, so the icons are evenly spaced whatever their keys. */
+.hud-top-right button {
+  box-sizing: border-box;
+  width: 48px;
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.hud-top-right svg {
+  display: block;
+  width: 36px;
+  height: 27px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6));
+}
+.hud-top-right kbd {
+  box-sizing: border-box;
+  min-width: 23px;
+  height: 19px;
+  padding: 2px 5px 0;
+  border: 2px solid #fff;
+  border-radius: 3px;
+  background: #12161c;
+  color: #fff;
+  font: 900 10px/13px var(--sign-font);
+  text-align: center;
+}
+/* Locked in a chase: the icon and its key dimmed, a padlock on a dark badge at the icon's corner. */
+.hud-top-right button:disabled {
+  position: relative;
+  color: #fff;
+  cursor: default;
+}
+.hud-top-right button:disabled > :not(.hud-lock) {
+  opacity: 0.4;
+}
+.hud-lock {
+  position: absolute;
+  left: calc(50% + 4px);
+  top: 18px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #12161c;
+}
+.hud2 .hud-top-right .hud-lock svg {
+  width: 11px;
+  height: 11px;
+  filter: none;
+}
+.touch .hud-top-right {
+  top: 8px;
+  right: 10px;
+  gap: 2px;
+}
+.touch .hud-top-right button {
+  width: 44px;
+  padding: 8px 0;
+}
+.touch .hud-top-right svg {
+  width: 32px;
+  height: 24px;
+}
+
+/* The frame rate and render stats while driving (?debug, or Settings): bottom middle, or under the buttons on a phone. */
+.perf.debug {
+  left: 50%;
+  top: auto;
+  bottom: 8px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 30;
+}
+.touch .perf.debug {
+  left: auto;
+  right: 16px;
+  top: 112px;
+  bottom: auto;
+  transform: none;
+  font-size: 10px;
+}
+
+/* ---------- Under the street's sign: the run's strip, then the notes ---------- */
+.hud-top {
+  position: absolute;
+  top: calc(53 * var(--h));
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(5 * var(--h));
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@container app (max-width: 700px) {
+  .app:not(.touch) .hud-top {
+    top: 112px;
+  }
+}
+.strip {
+  --k: 1.2px;
+  display: flex;
+  align-items: center;
+  height: calc(24 * var(--k));
+  border-radius: calc(5 * var(--k));
+  background: #fff;
+  color: #15202b;
+  box-shadow: 0 calc(2 * var(--k)) 0 rgba(0, 0, 0, 0.35);
+  font-size: calc(10 * var(--k));
+}
+.touch .strip {
+  --k: 1px;
+}
+@container app (max-width: 860px) or (max-height: 480px) {
+  .strip {
+    --k: 1px;
+  }
+}
+/* Overpass sits high in its line: a little down puts the words in the middle. */
+.strip > * {
+  display: flex;
+  align-items: center;
+  padding: calc(1.5 * var(--k)) calc(8 * var(--k)) 0;
+}
+.strip b {
+  font-weight: 900;
+}
+.strip-tag {
+  align-self: stretch;
+  gap: calc(4 * var(--k));
+  border-radius: calc(5 * var(--k)) 0 0 calc(5 * var(--k));
+  background: #1f9d55;
+  color: #fff;
+  font-size: calc(8.5 * var(--k));
+  font-weight: 900;
+  letter-spacing: 0.8px;
+}
+.strip-tag svg {
+  width: calc(14 * var(--k));
+  height: calc(14 * var(--k));
+  margin-top: calc(-1.5 * var(--k));
+}
+/* Clear of the minimap beside it. */
+.touch .strip-place {
+  display: block;
+  max-width: calc(100cqw - 535px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.strip-time,
+.strip-cargo,
+.strip-end {
+  position: relative;
+}
+.strip-time::before,
+.strip-cargo::before,
+.strip-end::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: calc(12 * var(--k));
+  margin-top: calc(-6 * var(--k));
+  background: #dfe5ec;
+}
+.strip-time {
+  align-items: baseline;
+  gap: calc(3 * var(--k));
+  color: #4b5866;
+  font-size: calc(8.5 * var(--k));
+  font-weight: 800;
+}
+.strip-time b {
+  color: #15202b;
+  font-size: calc(12.5 * var(--k));
+}
+.strip-time.late b {
+  color: #e5484d;
+}
+.strip-cargo {
+  gap: calc(5 * var(--k));
+}
+.strip-cargo b {
+  min-width: 3.4ch;
+  font-size: calc(9.5 * var(--k));
+}
+.strip-cargo > i {
+  width: calc(44 * var(--k));
+  height: calc(5 * var(--k));
+  margin-top: calc(-1.5 * var(--k));
+  border-radius: calc(2.5 * var(--k));
+  overflow: hidden;
+  background: #e3e8ee;
+}
+.strip-end {
+  align-self: stretch;
+  width: calc(26 * var(--k));
+  margin: 0;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 0 calc(5 * var(--k)) calc(5 * var(--k)) 0;
+  background: none;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+/* Easier to press than it looks, up to the buttons above it. */
+.strip-end::after {
+  content: '';
+  position: absolute;
+  inset: -5px -14px -12px -4px;
+}
+.strip-end svg {
+  width: calc(12 * var(--k));
+  height: calc(12 * var(--k));
+}
+.strip-end:hover {
+  background: #e3e8ee;
+}
+/* Every bar on the HUD fills by scaling, which costs no layout. */
+.hud2 i > i {
+  display: block;
+  height: 100%;
+  transform-origin: 0 50%;
+  transition: transform 200ms ease-out;
+}
+@container app (max-width: 700px) {
+  .touch .strip-cargo > i {
+    display: none;
+  }
+  .touch .strip-place {
+    max-width: calc(100cqw - 486px);
+  }
+}
+.strip-cargo i > i {
+  background: #1f9d55;
+}
+.strip-cargo.low i > i {
+  background: #e5484d;
+}
+.cargo-hit {
+  position: absolute;
+  left: calc(50% + 120 * var(--h));
+  top: calc(29 * var(--h));
+  padding: calc(3 * var(--h)) calc(8 * var(--h)) calc(1 * var(--h));
+  border-radius: calc(4 * var(--h));
+  background: #e5484d;
+  font-size: calc(11 * var(--h));
+  font-weight: 900;
+  animation: hit 1000ms ease-out both;
+}
+@keyframes hit {
+  0% {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+  15% {
+    transform: none;
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+}
+.note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(2 * var(--h));
+  padding: calc(6 * var(--h)) calc(14 * var(--h));
+  border: 1px solid #262b33;
+  border-radius: calc(7 * var(--h));
+  background: #1a1e25;
+  color: #e8ecf3;
+  font-size: calc(12 * var(--h));
+  line-height: 1.35;
+  font-weight: 900;
+  animation: note-in 180ms ease-out both;
+}
+@keyframes note-in {
+  from {
+    transform: translateY(-10px);
+    opacity: 0;
+  }
+}
+.note span {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--h));
+  padding-top: calc(1 * var(--h));
+}
+.note b {
+  margin-top: calc(-1 * var(--h));
+  padding: calc(2 * var(--h)) calc(6 * var(--h)) 0;
+  border-radius: calc(3 * var(--h));
+  color: #101216;
+  font-size: calc(9.5 * var(--h));
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+.note b.orange {
+  background: #ff7d22;
+}
+.note b.red {
+  background: #e5484d;
+}
+.note b.green {
+  background: #3ccf6e;
+}
+.note small {
+  color: #9aa6b8;
+  font-size: calc(9 * var(--h));
+  font-weight: 400;
+}
+/* The time left to lay low. */
+.note > i {
+  align-self: stretch;
+  height: calc(3 * var(--h));
+  margin-top: calc(2 * var(--h));
+  background: #2b313b;
+}
+.note > i > i {
+  background: #ff7d22;
+}
+
+/* ---------- A chase ---------- */
+.chase-tint {
+  position: absolute;
+  inset: 0;
+  background: #e5484d;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+.chase-tint.seen {
+  opacity: 0.12;
+}
+.live {
+  position: absolute;
+  left: calc(16 * var(--h));
+  top: calc(16 * var(--h));
+  box-sizing: border-box;
+  width: calc(118 * var(--h));
+  padding: calc(7 * var(--h)) calc(9 * var(--h)) calc(8 * var(--h));
+  display: flex;
+  flex-direction: column;
+  gap: calc(5 * var(--h));
+  border: 1px solid #262b33;
+  border-radius: calc(8 * var(--h));
+  background: #1a1e25;
+  color: #e8ecf3;
+}
+/* Under the minimap. */
+.touch .live {
+  left: var(--edge);
+  top: 128px;
+}
+.live-top {
+  display: flex;
+  align-items: center;
+  gap: calc(5 * var(--h));
+  font-size: calc(9.5 * var(--h));
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+.live-top i {
+  position: relative;
+  top: calc(-1 * var(--h));
+  width: calc(7 * var(--h));
+  height: calc(7 * var(--h));
+  border-radius: 50%;
+  background: #e5484d;
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.live-top span {
+  margin-left: auto;
+  color: #9aa6b8;
+  font-size: calc(10 * var(--h));
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.live > b {
+  font-size: calc(15 * var(--h));
+  font-weight: 900;
+  line-height: 1;
+}
+.live-bars {
+  display: flex;
+  gap: calc(3 * var(--h));
+}
+.live-bars > i {
+  flex: 1;
+  height: calc(5 * var(--h));
+  background: #2b313b;
+}
+.live-bars i > i {
+  background: #ff7d22;
+}
+.live-cops {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--h));
+  font-size: calc(15 * var(--h));
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.live-cops svg {
+  width: calc(16.6 * var(--h));
+  height: calc(15 * var(--h));
+}
+/* The count pops when it changes: orange as more cops join, green as they drop out. */
+.live em {
+  display: inline-block;
+  font-style: normal;
+  /* Level with the car itself, not with the car and its light bar (and Overpass sits high in its line). */
+  position: relative;
+  top: calc(1.8 * var(--h));
+  padding-top: 0.185em;
+}
+.touch .live em {
+  padding-top: 0.28em;
+}
+.live em.up {
+  --pop: #ff7d22;
+  animation: pop 600ms ease-out;
+}
+.live em.down {
+  --pop: #3ccf6e;
+  animation: pop 600ms ease-out;
+}
+@keyframes pop {
+  25% {
+    transform: scale(1.5);
+    color: var(--pop);
+  }
+}
+.chase-bar {
+  --fill: #3ccf6e;
+  position: absolute;
+  left: 50%;
+  bottom: calc(22 * var(--h));
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: calc(230 * var(--h));
+  max-width: calc(100% - 460px);
+  padding: calc(6 * var(--h)) calc(10 * var(--h)) calc(7 * var(--h));
+  border: 1px solid #262b33;
+  border-radius: calc(7 * var(--h));
+  background: #1a1e25;
+  font-size: calc(9.5 * var(--h));
+}
+.chase-bar.busted {
+  --fill: #e5484d;
+}
+.chase-bar.cooldown {
+  --fill: #3d8bff;
+}
+/* Between the steering and the pedals: they leave the middle a little to the left. */
+.touch .chase-bar {
+  left: calc(50% - 25px);
+  max-width: calc(100% - 448px);
+}
+@container app (min-width: 800px) {
+  .touch .chase-bar {
+    left: 50%;
+  }
+}
+/* A narrow window: above the minimap and the gauge. */
+@container app (max-width: 700px) {
+  .app:not(.touch) .chase-bar {
+    bottom: 236px;
+    max-width: none;
+  }
+}
+.chase-bar b {
+  display: block;
+  color: var(--fill);
+  font-weight: 900;
+  letter-spacing: 1px;
+  text-align: right;
+}
+.chase-bar > i {
+  display: block;
+  height: calc(5 * var(--h));
+  margin-top: calc(3 * var(--h));
+  background: #2b313b;
+}
+.chase-bar i > i {
+  background: var(--fill);
+}
+
+/* ---------- 3, 2, 1, GO! and CHECKPOINT ---------- */
+.flash {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(22 * var(--h));
+  font-style: italic;
+  letter-spacing: -0.5px;
+  line-height: 1;
+}
+.flash b {
+  /* The slanted letters sit up and to the right in their line: this puts them in the exact middle. */
+  position: relative;
+  left: -0.07em;
+  top: 0.09em;
+  font-weight: 900;
+  /* Smoke behind the words: they're over the moving road. */
+  text-shadow: 0 0 10px rgba(15, 18, 23, 0.95), 0 0 22px rgba(15, 18, 23, 0.9), 0 2px 4px rgba(0, 0, 0, 0.85);
+  animation: flash-in 160ms ease-out both;
+}
+/* Over the car, not on it. */
+.flash:not(.count, .go) {
+  bottom: 24%;
+}
+.flash.count,
+.flash.go {
+  font-size: calc(60 * var(--h));
+}
+.flash.go {
+  color: #ffd23f;
+}
+.flash.count b {
+  animation: flash-in 160ms ease-out both, flash-out 140ms ease-in 840ms forwards;
+}
+.flash.go b {
+  animation: flash-in 160ms ease-out both, flash-out 140ms ease-in 1060ms forwards;
+}
+@keyframes flash-in {
+  from {
+    transform: translateX(-60px);
+    opacity: 0;
+  }
+}
+@keyframes flash-out {
+  to {
+    transform: translateX(60px);
+    opacity: 0;
+  }
+}
+
+/* ---------- The stamp at a chase's end jolts the game and the HUD as it lands (results.css) ---------- */
+.app.stamped canvas[data-engine],
+.app.stamped .hud2 {
+  animation: jolt 120ms linear 240ms;
+}
+@keyframes jolt {
+  25% {
+    transform: translate(-4px, 3px);
+  }
+  50% {
+    transform: translate(3px, -2px);
+  }
+  75% {
+    transform: translate(-1px, 1px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .street,
+  .hud2 i > i {
+    transition: none;
+  }
+  .note,
+  .cargo-hit,
+  .live i,
+  .live em,
+  .flash b,
+  .app.stamped canvas[data-engine],
+  .app.stamped .hud2 {
+    animation: none !important;
+  }
+}

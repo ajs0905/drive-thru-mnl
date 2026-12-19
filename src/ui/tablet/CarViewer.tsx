@@ -1,7 +1,6 @@
 /**
- * View car: the game's own model on its own small canvas, turned by dragging it, with the
- * arrows or with the slider. The canvas only exists while this is open and draws only when
- * the car turns. The game is paused under the tablet.
+ * View car: the game's own model on its own small canvas, turned by dragging it. The canvas
+ * only exists while this is open and draws only when the car turns. The game is paused under the tablet.
  */
 import { Canvas, useLoader, useThree } from '@react-three/fiber';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
@@ -10,8 +9,7 @@ import { playerSpec } from '../../car/playerCars';
 import type { CarDef } from '../../game/cars';
 import { prepareCarModel } from '../../scene/carModel';
 
-/** Degrees per arrow tap, and per pixel dragged. */
-const STEP = 15;
+/** Degrees per pixel dragged. */
 const DRAG = 0.8;
 const turn = (deg: number) => ((deg % 360) + 360) % 360;
 
@@ -79,16 +77,6 @@ export default function CarViewer({ car, onClose }: { car: CarDef; onClose: () =
           </Suspense>
         </Canvas>
       </div>
-      <footer>
-        <button type="button" className="sr-btn" aria-label="Turn left" onClick={() => setAngle(turn(angle - STEP))}>
-          ‹
-        </button>
-        <input type="range" aria-label="Angle" min={0} max={359} value={Math.round(angle)} onChange={(e) => setAngle(Number(e.target.value))} />
-        <button type="button" className="sr-btn" aria-label="Turn right" onClick={() => setAngle(turn(angle + STEP))}>
-          ›
-        </button>
-        <span className="sr-angle">{Math.round(angle)}°</span>
-      </footer>
     </div>
   );
 }

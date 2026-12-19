@@ -287,7 +287,7 @@ export function drawStop(ctx: CanvasRenderingContext2D, p: Point, view: MapViewp
   ctx.restore();
 }
 
-/** A chasing cop's arrow on a map: its colors now, flashing red, white and blue with its light bar (car/sirens.ts), or a steady red with a blue edge with Reduce flashing. */
+/** A chasing cop's arrow on a map: its colors now, flashing red, white and blue with its light bar (car/sirens.ts), or a steady red with a blue edge with reduced motion. */
 export function copArrowColors(time: number, reduceFlashing: boolean): { fill: string; edge: string } {
   if (reduceFlashing) return { fill: '#ff3b30', edge: '#2f6bff' };
   const g = sirenGlow(time, 'flash');

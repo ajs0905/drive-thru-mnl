@@ -33,12 +33,11 @@ import { Hud } from './ui/Hud';
 import { LoadScreen, MenuLoading } from './ui/LoadScreen';
 import { Menu } from './ui/Menu';
 import { AboutPage, SettingsPage } from './ui/MenuPanel';
-import { Popup } from './ui/Popup';
-import { loadDark, loadReduceFlashing, loadShowStats, saveDark, saveReduceFlashing, saveShowStats } from './ui/prefs';
+import { EndRunPopup, Popup } from './ui/Popup';
+import { loadDark, loadShowStats, reducedMotion, saveDark, saveShowStats } from './ui/prefs';
 import type { SettingsState } from './ui/settingsRows';
 import { useHeldSideways, useSideways, useUpright } from './ui/sideways';
 import { TouchControls } from './ui/TouchControls';
-import { ChaseResult, RunResult } from './ui/RunPanels';
 import { TripLoading } from './ui/TripLoading';
 import { isSteady, STEADY_FRAMES, TRIP, type Trip } from './ui/trip';
 import type { AppId } from './ui/tablet/icons';
@@ -50,6 +49,9 @@ const loadDrive = () => import('./scene/Drive');
 // The tablet (the pause screen and its apps) comes along with it, so opening it never waits.
 const loadTablet = () => import('./ui/tablet/Tablet');
 const Tablet = lazy(loadTablet);
+// So do the results of the runs and the chases.
+const loadResults = () => import('./ui/results/Results');
+const Results = lazy(loadResults);
 // Kamote Mode's parking decks, drawn once the city is up (their meshes and textures are made on the spot).
 const ParkingDecks = lazy(() => import('./scene/ParkingDecks'));
 const Drive = lazy(loadDrive);
@@ -256,11 +258,8 @@ export default function App() {
     saveShowStats(on);
     setShowStats(on);
   };
-  const [reduceFlashing, setReduceFlashing] = useState(loadReduceFlashing);
-  const pickReduceFlashing = (on: boolean) => {
-    saveReduceFlashing(on);
-    setReduceFlashing(on);
-  };
+  // Steady lights instead of flashing ones, where the device asks for reduced motion.
+  const [reduceFlashing] = useState(reducedMotion);
   const [dark, setDark] = useState(loadDark);
   const pickDark = (on: boolean) => {
     saveDark(on);
@@ -368,6 +367,8 @@ export default function App() {
   const [trip, setTrip] = useState<(Trip & { n: number; covered: boolean }) | null>(null);
   const trips = useRef(0);
   const [bigMap, setBigMap] = useState(false);
+  // The X on a run's strip was pressed: the game waits while a popup asks.
+  const [askEnd, setAskEnd] = useState(false);
   // The GPU dropped the page's WebGL context (a driver reset, or the phone reclaiming memory from a background tab):
   // three.js restores it when the browser allows, and until then a card says so instead of a frozen picture.
   const [gpuLost, setGpuLost] = useState(false);
@@ -378,13 +379,15 @@ export default function App() {
   const runPhase = useSyncExternalStore(game.subscribe, () => game.run?.phase ?? null);
   const chasePhase = useSyncExternalStore(game.subscribe, () => game.chase?.phase ?? null);
   const playerCar = useSyncExternalStore(game.subscribe, () => game.save.car);
+  // In a chase the apps are locked, by button and by key. The tablet still opens, to pause.
+  const chased = chasePhase !== null;
   const chaseOver = chasePhase === 'busted' || chasePhase === 'escaped';
   const [welcomeDue, setWelcomeDue] = useState(false);
   const driving = screen === 'drive';
   const loading = driving && drive.step < STEP.done;
   // A run's intro is its trip's loading screen: it holds the car (game.holding) but keeps the physics running, so the car settles at the pickup under it.
   const runCard = runPhase === 'intro' || runPhase === 'done' || runPhase === 'failed';
-  const holdPhysics = loading || drive.waiting || gpuLost || bigMap || tablet !== null || trip?.covered === false || (runCard && runPhase !== 'intro') || chaseOver;
+  const holdPhysics = loading || drive.waiting || gpuLost || bigMap || askEnd || tablet !== null || trip?.covered === false || (runCard && runPhase !== 'intro') || chaseOver;
   // ?chase: a chase a moment after the car is on the road (once).
   const autoChase = useRef(AUTO_CHASE);
   useEffect(() => {
@@ -447,7 +450,7 @@ export default function App() {
     let stale = false;
     void backdropReady(LOADING_MAP)
       .then(() => new Promise<void>((r) => afterPaint(r)))
-      .then(() => Promise.all([loadDrive(), loadTablet()]))
+      .then(() => Promise.all([loadDrive(), loadTablet(), loadResults()]))
       .then(() => {
         if (stale) return;
         setDrive((d) => ({ ...d, step: STEP.solid }));
@@ -632,30 +635,30 @@ export default function App() {
       }
       const shortcut = e.ctrlKey || e.metaKey || e.altKey || e.repeat;
       // The loading screen, the tablet and the results handle their own keys.
-      if (tablet || trip || runCard || chaseOver || loading || drive.waiting || toMenu) return;
+      if (tablet || trip || askEnd || runCard || chaseOver || loading || drive.waiting || toMenu) return;
       if (e.code === 'Escape') {
         if (bigMap) setBigMap(false);
         else setTablet('home');
       } else if (e.code === 'KeyM') setBigMap((m) => !m);
-      else if (APP_KEYS[e.code] && !shortcut) {
+      else if (APP_KEYS[e.code] && !shortcut && !chased) {
         setBigMap(false);
         setTablet(APP_KEYS[e.code]);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [screen, driving, loading, drive.waiting, toMenu, tablet, trip, runCard, chaseOver, bigMap, closePanel, cityReady, startDriving]);
+  }, [screen, driving, loading, drive.waiting, toMenu, tablet, trip, askEnd, runCard, chaseOver, chased, bigMap, closePanel, cityReady, startDriving]);
 
   // Leaving the tab (another app, the home screen) while driving pauses the game, so the tablet is up
   // when you come back instead of catching up on the time away.
   useEffect(() => {
     if (!driving || loading || drive.waiting) return;
     const away = () => {
-      if (document.hidden) setTablet((t) => t ?? 'home');
+      if (document.hidden && !askEnd) setTablet((t) => t ?? 'home');
     };
     document.addEventListener('visibilitychange', away);
     return () => document.removeEventListener('visibilitychange', away);
-  }, [driving, loading, drive.waiting]);
+  }, [driving, loading, drive.waiting, askEnd]);
 
   // The city and everything standing in it, made once per map, quality and build: pausing,
   // opening the map or a menu re-renders the app, and none of this needs to follow.
@@ -691,21 +694,21 @@ export default function App() {
 
   // Phones held upright: the drive is drawn turned a quarter (it's played sideways); the main menu and the loading screen stay upright.
   const sideways = useSideways(driving && (!drive.loaderShown || held) && TOUCH);
-  const settingsState: SettingsState = { graphics, onGraphics: pickGraphics, dark, onDark: pickDark, stats: showStats, onStats: pickStats, reduceFlashing, onReduceFlashing: pickReduceFlashing };
+  const settingsState: SettingsState = { graphics, onGraphics: pickGraphics, dark, onDark: pickDark, stats: showStats, onStats: pickStats };
   const progress = loadProgress({ downloaded, counts: map ? { buildings: map.buildings.length, roads: map.roads.length } : undefined, built: built !== null, step: drive.step, again: drive.again });
   const view = map ? initialView(map) : null;
   const stats = map?.stats ?? null;
   const estimated = map ? map.buildings.filter((b) => b.hSrc === 'estimate').length : 0;
 
   return (
-    <div ref={app} className={`app${TOUCH ? ' touch' : ''}${drive.leaving ? ' arriving' : ''}`} style={sideways} onContextMenu={noContextMenu}>
+    <div ref={app} className={`app${TOUCH ? ' touch' : ''}${drive.leaving ? ' arriving' : ''}${chaseOver ? ' stamped' : ''}`} style={sideways} onContextMenu={noContextMenu}>
       {view && (
         <Canvas
           // A new canvas per quality: shadows and buffers are set up once, at creation.
           key={JSON.stringify(drawn)}
           camera={{ position: view.position, fov: 50, near: 0.1, far: 12000 }}
           // Driving draws every frame; otherwise only when something changes.
-          frameloop={ALWAYS_RENDER || (driving && !gpuLost && tablet === null && !bigMap && trip?.covered !== false) ? 'always' : 'demand'}
+          frameloop={ALWAYS_RENDER || (driving && !gpuLost && tablet === null && !bigMap && !askEnd && trip?.covered !== false) ? 'always' : 'demand'}
           gl={{ reversedDepthBuffer: REVERSED_DEPTH, logarithmicDepthBuffer: !REVERSED_DEPTH, antialias: settings.msaa }}
           // PCF, not the default soft PCF: sharper and cheaper; the light is low-poly anyway.
           shadows={settings.shadowMap > 0 ? 'percentage' : false}
@@ -826,8 +829,8 @@ export default function App() {
       )}
 
       {driving && viewData && streetAt && drive.step === STEP.done && !drive.waiting && (
-        <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onTablet={setTablet} game={game} touch={TOUCH} active={!holdPhysics} reduceFlashing={reduceFlashing} debug={DEBUG}>
-          {TOUCH && !tablet && !trip && !bigMap && !runCard && !chaseOver && <TouchControls session={session} />}
+        <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onTablet={setTablet} locked={chased} onEndRun={() => setAskEnd(true)} game={game} touch={TOUCH} active={!holdPhysics} reduceFlashing={reduceFlashing} debug={DEBUG}>
+          {TOUCH && !tablet && !trip && !bigMap && !askEnd && !runCard && !chaseOver && <TouchControls session={session} />}
         </Hud>
       )}
 
@@ -846,8 +849,21 @@ export default function App() {
       {/* Mounted once the drive has started, then only shown and hidden (opening it while driving mustn't cost frames). */}
       {driving && viewData && drive.step === STEP.done && <BigMap view={viewData} session={session} game={game} touch={TOUCH} open={bigMap} district={map?.district} reduceFlashing={reduceFlashing} onClose={() => setBigMap(false)} />}
 
-      {driving && (runPhase === 'done' || runPhase === 'failed') && <RunResult game={game} touch={TOUCH} onAgain={startTrip} />}
-      {driving && chaseOver && <ChaseResult game={game} touch={TOUCH} />}
+      {driving && (runPhase === 'done' || runPhase === 'failed' || chaseOver) && (
+        <Suspense fallback={null}>
+          <Results game={game} onAgain={startTrip} />
+        </Suspense>
+      )}
+
+      {driving && askEnd && (
+        <EndRunPopup
+          onEnd={() => {
+            game.abandon();
+            setAskEnd(false);
+          }}
+          onStay={() => setAskEnd(false)}
+        />
+      )}
 
       {driving && tablet && viewData && (
         <Suspense fallback={null}>
@@ -863,10 +879,10 @@ export default function App() {
       )}
       {panel === 'about' && <AboutPage closing={panelOut} onClose={closePanel} />}
 
-      {driving && state.status === 'error' && <Popup kind="load" onRetry={tryLoading} onBack={leaveDriving} />}
+      {driving && state.status === 'error' && <Popup kind="load" onGo={tryLoading} onBack={leaveDriving} />}
       {/* A browser can remember that a script didn't download, so this one starts the page over. */}
-      {driving && driveFailed && <Popup kind="load" onRetry={() => window.location.reload()} onBack={leaveDriving} />}
-      {screen === 'menu' && noWebgl && <Popup kind="webgl" onRetry={startDriving} onBack={() => setNoWebgl(false)} />}
+      {driving && driveFailed && <Popup kind="load" onGo={() => window.location.reload()} onBack={leaveDriving} />}
+      {screen === 'menu' && noWebgl && <Popup kind="webgl" onGo={startDriving} onBack={() => setNoWebgl(false)} />}
 
       {gpuLost && (
         <div className="overlay gpu-lost" role="alertdialog" aria-modal="true" aria-label="Graphics reset">

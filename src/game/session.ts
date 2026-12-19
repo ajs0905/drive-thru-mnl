@@ -95,7 +95,10 @@ export interface CarState extends CarSignals {
 /** Seconds a violation's toast stays up, and the most shown at once. */
 export const TOAST = { time: 2.5, most: 3 };
 
-/** Seconds the ALERT LEVEL panel, the AMBUSH AHEAD warning and the UNIT DISABLED banner stay up; idle units waiting near a drop-off once the cops are alerted. */
+/** Seconds a crash's "-12% CARGO" shows, and the least lost at once (percent points) that does. */
+export const CARGO_HIT = { time: 1, least: 1 };
+
+/** Seconds the ALERT LEVEL warning, the AMBUSH AHEAD warning and the UNIT DISABLED banner stay up; idle units waiting near a drop-off once the cops are alerted. */
 export const KAMOTE_HUD = { alertUp: 2.6, ambush: 3, disabled: 2.5, nearDropoff: 3 };
 
 /** The garage's place in events.json. */
@@ -127,6 +130,8 @@ export class GameSession {
   gps: Gps | null = null;
   /** A short banner ("GO!", "CHECKPOINT") and until when (game clock, s). */
   flash: { text: string; until: number } | null = null;
+  /** Cargo lost at once to a crash (percent points), for a moment on the HUD: until when (game clock). */
+  cargoHit: { key: number; lost: number; until: number } | null = null;
   /** Bumped on every change the UI shows. */
   version = 0;
   /** Seconds of driving so far (paused time doesn't count). */
@@ -140,18 +145,18 @@ export class GameSession {
    */
   watchViolations = true;
   allToasts = false;
-  /** The violations seen this session, and the toasts showing (text, a note, until when on the game clock). */
+  /** The violations seen this session, and the toasts showing (text, what it adds to the alert level, a note, until when on the game clock). */
   readonly violations: Violation[] = [];
-  toasts: { key: number; text: string; note?: string; until: number }[] = [];
+  toasts: { key: number; text: string; points: number; note?: string; until: number }[] = [];
   /** Kamote Mode's chase (kamote/chase.ts), if one is on or just ended; `chaseId` counts them. */
   chase: ChaseState | null = null;
   chaseId = 0;
   /** How the last chase ended (set when it does, for its result). */
   chaseEnd: ChaseEnd | null = null;
-  /** The ALERT LEVEL panel (the level, until when on the game clock), and the AMBUSH AHEAD warning (until when). */
+  /** The ALERT LEVEL warning (the level, until when on the game clock), and the AMBUSH AHEAD warning (until when). */
   alertUp: { level: number; until: number } | null = null;
   ambushUntil = 0;
-  /** The UNIT DISABLED banner: until when (game clock). */
+  /** The UNIT DISABLED note: until when (game clock). */
   disabledUntil = 0;
   /** The chase's move budget (kamote/tactics.ts): which cops are making a move, and the player's breather after a hit. */
   readonly moves = new MoveBudget();
@@ -489,9 +494,9 @@ export class GameSession {
   /** A violation: in a chase a cop saw, it heats things up; in free roam or while alerted, a cop that sees it starts a chase; during a run, it counts for after. */
   private onViolation(v: Violation, reports: Map<number, UnitReport>): boolean {
     this.violations.push(v);
-    const label = VIOLATIONS[v.kind].label;
+    const { label, points } = VIOLATIONS[v.kind];
     const toast = (note?: string) => {
-      this.toasts = [...this.toasts, { key: ++this.toastKey, text: label, note, until: this.clock + TOAST.time }].slice(-TOAST.most);
+      this.toasts = [...this.toasts, { key: ++this.toastKey, text: label, points, note, until: this.clock + TOAST.time }].slice(-TOAST.most);
     };
     if (this.chase) {
       if (this.chasing && this.chase.seen) {
@@ -520,7 +525,7 @@ export class GameSession {
     return true;
   }
 
-  /** What a chase's events show: the ALERT LEVEL panel; and at the end, the fine or the payout. */
+  /** What a chase's events show: the ALERT LEVEL warning; and at the end, the fine or the payout. */
   private chaseEvents(events: ChaseEvent[]) {
     const c = this.chase;
     if (!c) return;
@@ -587,6 +592,7 @@ export class GameSession {
     if (!this.run || this.run.phase !== 'intro') return;
     this.run = startCountdown(this.run, { impacts: this.lastCar?.impacts ?? 0 });
     this.runViolations = 0;
+    this.cargoHit = null;
     const plan = this.plan(this.run.def.id);
     const b = this.place(this.run.def.to);
     this.gps = plan && b ? { route: plan.route, s: 0, target: b.p, kind: 'dropoff' } : null;
@@ -619,6 +625,7 @@ export class GameSession {
     this.run = null;
     this.gps = null;
     this.flash = null;
+    this.cargoHit = null;
     this.changed();
   }
 
@@ -712,10 +719,18 @@ export class GameSession {
       this.toasts = this.toasts.filter((t) => t.until >= this.clock);
       changed = true;
     }
+    if (this.cargoHit && this.clock > this.cargoHit.until) {
+      this.cargoHit = null;
+      changed = true;
+    }
     if (this.run) {
-      const before = this.run.phase;
+      const { phase: before, integrity } = this.run;
       const { state, events } = stepRun(this.run, car, dt);
       this.run = state;
+      if (integrity - state.integrity >= CARGO_HIT.least) {
+        this.cargoHit = { key: (this.cargoHit?.key ?? 0) + 1, lost: Math.round(integrity - state.integrity), until: this.clock + CARGO_HIT.time };
+        changed = true;
+      }
       for (const e of events) {
         if (e === 'go') this.flash = { text: 'GO!', until: this.clock + 1.2 };
         if (e === 'checkpoint') this.flash = { text: 'CHECKPOINT', until: this.clock + 1.5 };

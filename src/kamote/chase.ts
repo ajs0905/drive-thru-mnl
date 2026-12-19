@@ -9,8 +9,8 @@
  *   `VIOLATIONS`; the same kind again within `HEAT.repeat` s adds nothing more), and so
  *   does time in sight (a point every `HEAT.seenEvery` s). `HEAT.toLevel` points take the
  *   chase up a level, more for each, to 4; a level never goes back down in a chase. The
- *   HUD's four bars show it: the bars of the levels passed full, and the current level's
- *   bar filling with the heat toward the next.
+ *   HUD's four bars show it: the bars of the levels reached full, and the next one filling
+ *   with the heat toward it.
  * - **Busted**: the bar fills while the player is slow (under `bustKmh`) with a chasing
  *   cop close (`bustNear`, center to center): full after `bustTime` s stopped with one
  *   cop there, slower while still rolling, sooner with more cops (`perCop`, up to

@@ -1,0 +1,585 @@
+/*
+ * The end of a cargo run or a chase, over the paused game. Sizes are the design's own
+ * pixels times --r: one design for phones (760 x 340) and one for bigger screens
+ * (914 x 514), each scaled to fit.
+ */
+.results {
+  --r: min(100cqw / 914, 100cqh / 514);
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  background: rgba(10, 12, 16, 0.5);
+  color: #fff;
+  font-family: var(--sign-font);
+  font-variant-numeric: tabular-nums;
+}
+.touch .results {
+  --r: min(100cqw / 760, 100cqh / 340);
+}
+@container app (max-height: 480px) {
+  .results {
+    --r: min(100cqw / 760, 100cqh / 340);
+  }
+}
+.results h2,
+.results p,
+.results dl,
+.results dd {
+  margin: 0;
+}
+.results h2 {
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.5px;
+  line-height: 1;
+}
+.results button {
+  position: relative;
+  margin: 0;
+  padding: calc(9 * var(--r)) calc(16 * var(--r)) calc(7 * var(--r));
+  border: 0;
+  border-radius: calc(6 * var(--r));
+  background: #fff;
+  color: #12161c;
+  font: 900 calc(11 * var(--r)) / 1.4 var(--sign-font);
+  cursor: pointer;
+  transition: filter 150ms ease-out;
+}
+/* Easier to tap than they look. */
+.results button::after {
+  content: '';
+  position: absolute;
+  inset: calc(-9 * var(--r)) calc(-4 * var(--r));
+}
+.results button:hover:not(:disabled),
+.results button:focus-visible {
+  filter: brightness(1.12);
+}
+.results button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.results button.yellow {
+  background: #ffd23f;
+}
+.results button.dark {
+  background: #262b33;
+  color: #fff;
+}
+
+/* ---------- A run ---------- */
+.band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: calc(200 * var(--r));
+  transform: translateY(-50%);
+  background: #0f1217;
+}
+.band.failed {
+  height: calc(180 * var(--r));
+}
+.band-words {
+  position: absolute;
+  left: max(calc(48 * var(--r)), env(safe-area-inset-left));
+  top: calc(14 * var(--r));
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--r));
+  white-space: nowrap;
+  font-style: italic;
+  animation: words-in 200ms ease-out both;
+}
+@keyframes words-in {
+  from {
+    transform: translateX(-40px);
+    opacity: 0;
+  }
+}
+.band-run {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--r));
+  color: #c9d2de;
+  font-size: calc(13 * var(--r));
+  font-weight: 900;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+}
+.band-run i {
+  padding: calc(2 * var(--r)) calc(6 * var(--r)) 0;
+  border-radius: calc(3 * var(--r));
+  background: #ffd23f;
+  color: #12161c;
+  font-size: calc(9.5 * var(--r));
+  font-style: normal;
+  letter-spacing: 1px;
+}
+.band h2 {
+  color: #3ccf6e;
+  font-size: calc(56 * var(--r));
+}
+.band.failed h2 {
+  margin: calc(4 * var(--r)) 0 calc(2 * var(--r));
+  color: #ff5a5f;
+  font-size: calc(52 * var(--r));
+}
+.band-pay {
+  color: #ffd23f;
+  font-size: calc(24 * var(--r));
+  font-weight: 900;
+  letter-spacing: -0.5px;
+}
+.band p {
+  color: #c9d2de;
+  font-size: calc(13 * var(--r));
+  font-style: normal;
+}
+.band dl {
+  position: absolute;
+  right: max(calc(48 * var(--r)), env(safe-area-inset-right));
+  top: calc(22 * var(--r));
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: calc(4 * var(--r)) calc(14 * var(--r));
+  align-items: baseline;
+  color: #c9d2de;
+  font-size: calc(11 * var(--r));
+}
+.band dd {
+  color: #fff;
+  font-size: calc(15 * var(--r));
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.5px;
+  text-align: right;
+}
+.band-buttons {
+  position: absolute;
+  left: max(calc(48 * var(--r)), env(safe-area-inset-left));
+  bottom: calc(24 * var(--r));
+  display: flex;
+  gap: calc(8 * var(--r));
+}
+
+/* ---------- The stamp at a chase's end (ticket.ts STAMP has when it's gone) ---------- */
+.results.stamping {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: dim 120ms ease-out both;
+}
+@keyframes dim {
+  from {
+    background-color: transparent;
+  }
+}
+.stamp {
+  position: relative;
+  width: calc(396 * var(--r));
+  height: calc(192 * var(--r));
+  opacity: 0.96;
+  transform: rotate(-7deg);
+  will-change: transform;
+  animation: stamp-in 120ms cubic-bezier(0.6, 0, 1, 0.6) 120ms both, jolt 120ms linear 240ms, stamp-out 320ms cubic-bezier(0.55, 0, 0.8, 0.4) 1600ms forwards;
+  animation-composition: replace, add, replace;
+}
+.stamp img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* The citation's number, on the line the picture leaves for it. */
+.stamp-no {
+  position: absolute;
+  left: 56.63%;
+  top: 75.52%;
+  width: 15.1%;
+  height: 9.38%;
+  display: flex;
+}
+.stamp-no i {
+  flex: 1;
+  background-size: 1000% 100%;
+}
+@keyframes stamp-in {
+  0% {
+    transform: scale(1.7) rotate(-13deg);
+    opacity: 0;
+  }
+  66% {
+    transform: scale(1.18) rotate(-9deg);
+    opacity: 0.6;
+  }
+}
+@keyframes stamp-out {
+  85% {
+    transform: scale(0.08) rotate(-7deg);
+    opacity: 0.96;
+  }
+  100% {
+    transform: scale(0) rotate(-7deg);
+    opacity: 0;
+  }
+}
+
+/* ---------- A chase's result ---------- */
+.ended {
+  --ink: #e5484d;
+  --left: max(calc(36 * var(--r)), env(safe-area-inset-left));
+  background: rgba(10, 12, 16, 0.6);
+}
+.ended.away {
+  --ink: #3ccf6e;
+}
+.ended-panel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--left) + 294 * var(--r));
+  background: #101216;
+  animation: panel-in 300ms cubic-bezier(0.33, 1, 0.68, 1) both;
+}
+@keyframes panel-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+.ended-words {
+  position: absolute;
+  left: var(--left);
+  top: 0;
+  bottom: calc(60 * var(--r));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(4 * var(--r));
+  white-space: nowrap;
+  animation: ended-words 220ms cubic-bezier(0.33, 1, 0.68, 1) 220ms both;
+}
+@keyframes ended-words {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+}
+.ended-off {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--r));
+  color: #9aa6b8;
+  font-size: calc(10 * var(--r));
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+.ended-off i,
+.ticket header i {
+  width: calc(8 * var(--r));
+  height: calc(8 * var(--r));
+  border-radius: 50%;
+  background: #e5484d;
+}
+.ended h2 {
+  color: var(--ink);
+  font-size: calc(54 * var(--r));
+}
+.ended-words p {
+  color: #9aa6b8;
+  font-size: calc(12 * var(--r));
+}
+.ended-words > b {
+  margin-top: calc(8 * var(--r));
+  font-size: calc(28 * var(--r));
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.5px;
+  line-height: 1.3;
+}
+.ended-words small {
+  color: #9aa6b8;
+  font-size: calc(10 * var(--r));
+}
+.ended-words small.best {
+  color: #ffd23f;
+  font-weight: 800;
+}
+.results .ended-go {
+  position: absolute;
+  left: var(--left);
+  bottom: calc(28 * var(--r));
+  background: #e8ecf3;
+  color: #101216;
+  opacity: 0;
+  transition: opacity 200ms ease-out, filter 150ms ease-out;
+}
+.results.away .ended-go {
+  background: #3ccf6e;
+}
+.results .ended-go.ready {
+  opacity: 1;
+}
+
+/* The paper on the right, stamped down: the citation a little askew, the payout receipt straight. */
+.ticket-spot {
+  position: absolute;
+  right: max(calc(40 * var(--r)), env(safe-area-inset-right));
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  --r2: var(--r);
+  animation: jolt 110ms linear 650ms;
+}
+/* Bigger screens have the room for a bigger ticket. */
+@container app (min-height: 481px) {
+  .app:not(.touch) .ticket-spot {
+    --r2: calc(1.45 * var(--r));
+  }
+}
+.ticket {
+  --paper: #f3eee2;
+  --dark: #1f1c17;
+  --pale: #6b6457;
+  position: relative;
+  box-sizing: border-box;
+  width: calc(290 * var(--r2));
+  padding: calc(14 * var(--r2)) calc(14 * var(--r2)) calc(12 * var(--r2));
+  display: flex;
+  flex-direction: column;
+  gap: calc(5 * var(--r2));
+  background: var(--paper);
+  color: var(--dark);
+  box-shadow: 0 calc(3 * var(--r2)) 0 rgba(0, 0, 0, 0.35);
+  font-size: calc(10 * var(--r2));
+  line-height: 1.3;
+  transform: rotate(1.5deg);
+  animation: ticket-in 130ms cubic-bezier(0.6, 0, 1, 0.6) 520ms both;
+}
+@keyframes ticket-in {
+  from {
+    transform: scale(1.35) rotate(6deg);
+    opacity: 0;
+  }
+}
+.ticket em {
+  font-family: 'Overpass Mono', ui-monospace, monospace;
+  font-style: normal;
+  font-weight: 700;
+}
+.ticket header {
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: calc(6 * var(--r2));
+  border-bottom: calc(2 * var(--r2)) solid var(--dark);
+}
+.ticket header span,
+.ticket h3 {
+  font-size: calc(8.5 * var(--r2));
+  font-weight: 900;
+  letter-spacing: 0.14em;
+}
+.ticket header > span {
+  flex: 1;
+}
+.ticket header span b {
+  display: block;
+  font-size: calc(17 * var(--r2));
+  font-weight: 900;
+  letter-spacing: 0;
+  line-height: 1.1;
+}
+.ticket header em {
+  color: #b3261e;
+  font-size: calc(11 * var(--r2));
+}
+.ticket h3 {
+  margin: calc(3 * var(--r2)) 0 0;
+  padding-top: calc(5 * var(--r2));
+  border-top: 1px dashed #a39b8a;
+}
+.ticket-row {
+  display: flex;
+  gap: calc(8 * var(--r2));
+  min-height: calc(13 * var(--r2));
+  white-space: nowrap;
+}
+.ticket-row > span {
+  flex: 1;
+}
+.ticket-boxes {
+  margin-top: calc(4 * var(--r2));
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--dark);
+}
+.ticket-boxes div {
+  padding: calc(6 * var(--r2)) calc(9 * var(--r2)) calc(5 * var(--r2));
+  color: var(--pale);
+  font-size: calc(8.5 * var(--r2));
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+.ticket-boxes div + div {
+  border-left: 1px solid var(--dark);
+}
+.ticket-boxes b {
+  display: block;
+  color: var(--dark);
+  font-size: calc(20 * var(--r2));
+  font-weight: 900;
+  letter-spacing: 0;
+  line-height: 1.05;
+}
+.ticket-boxes .money {
+  color: #b3261e;
+}
+.ticket-boxes .level {
+  opacity: 0;
+  transform: scale(1.4);
+  transform-origin: 0 50%;
+  transition: transform 120ms ease-out, opacity 120ms ease-out;
+}
+.ticket-boxes .level.ready {
+  opacity: 1;
+  transform: none;
+}
+/* The punched holes along the top, showing the dimmed game's grey. */
+.ticket-holes {
+  position: absolute;
+  top: calc(-5 * var(--r2));
+  left: calc(10 * var(--r2));
+  width: calc(270 * var(--r2));
+  height: calc(10 * var(--r2));
+  background: #3a3d42;
+  --hole: radial-gradient(circle at 25% 50%, #000 calc(5 * var(--r2) - 0.5px), transparent calc(5 * var(--r2))) 0 0 / calc(20 * var(--r2)) 100%;
+  -webkit-mask: var(--hole);
+  mask: var(--hole);
+}
+/* KamoteCam's receipt, torn off a roll. */
+.away .ticket {
+  --paper: #fbfaf6;
+  --dark: #232323;
+  --pale: #77756f;
+  width: calc(280 * var(--r2));
+  padding: calc(12 * var(--r2)) calc(16 * var(--r2));
+  gap: calc(4 * var(--r2));
+  box-shadow: none;
+  transform: none;
+  font-family: 'Overpass Mono', ui-monospace, monospace;
+  font-weight: 700;
+}
+.away .ticket::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(-6 * var(--r2));
+  height: calc(6 * var(--r2));
+  background: var(--paper);
+  --teeth: conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 50% 0 / calc(12 * var(--r2)) 100%;
+  -webkit-mask: var(--teeth);
+  mask: var(--teeth);
+}
+.away .ticket header {
+  flex-direction: column;
+  align-items: center;
+  gap: calc(1 * var(--r2));
+  border-bottom: 1px dashed var(--pale);
+  font: 800 calc(8.5 * var(--r2)) / 1.3 var(--sign-font);
+  letter-spacing: 0.17em;
+}
+.away .ticket header b {
+  display: flex;
+  align-items: center;
+  gap: calc(5 * var(--r2));
+  font-size: calc(14 * var(--r2));
+  font-weight: 900;
+  letter-spacing: 0;
+}
+.away .ticket header i {
+  width: calc(8 * var(--r2));
+  height: calc(8 * var(--r2));
+}
+.away .ticket header em {
+  align-self: stretch;
+  display: flex;
+  justify-content: space-between;
+  color: var(--pale);
+  font-size: calc(8.5 * var(--r2));
+  letter-spacing: 0;
+}
+.away .ticket header em span {
+  flex: none;
+  font-size: inherit;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.away .ticket-boxes {
+  font-family: var(--sign-font);
+}
+.away .ticket-boxes .money {
+  color: #137a40;
+}
+.away .ticket footer {
+  align-self: center;
+  margin-top: calc(2 * var(--r2));
+  color: var(--pale);
+  font-size: calc(8.5 * var(--r2));
+}
+
+/* Skipped ahead: everything where it ends up. */
+.ended.now * {
+  animation: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .results *,
+  .results.stamping,
+  .stamp {
+    animation: none;
+  }
+}
+
+/* A narrow, tall window on a computer: the words on top, the ticket under them. */
+@container app (max-aspect-ratio: 1/1) {
+  .results {
+    --r: min(100cqw / 420, 100cqh / 720);
+  }
+  .band h2,
+  .band.failed h2 {
+    font-size: calc(38 * var(--r));
+  }
+  .band p {
+    white-space: normal;
+    max-width: calc(320 * var(--r));
+  }
+  .band {
+    height: calc(290 * var(--r));
+  }
+  .band dl {
+    right: auto;
+    left: calc(48 * var(--r));
+    top: calc(118 * var(--r));
+  }
+  .ended-panel {
+    width: auto;
+    right: 0;
+    bottom: 50%;
+  }
+  .ended-words {
+    bottom: calc(50% + 60 * var(--r));
+  }
+  .results .ended-go {
+    bottom: calc(50% + 28 * var(--r));
+  }
+  .ticket-spot {
+    --r2: calc(1.15 * var(--r)) !important;
+    top: 50%;
+    left: 0;
+    right: 0;
+    justify-content: center;
+  }
+}

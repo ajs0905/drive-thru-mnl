@@ -91,6 +91,17 @@ export function HudGlyph({ name }: { name: keyof typeof GLYPHS }) {
   );
 }
 
+/** A cop car from the front, its light bar red and blue. */
+export function CopCar() {
+  return (
+    <svg viewBox="1.5 0.5 21 19" aria-hidden="true">
+      <path d="M6 .5H12V4H5.2Z" fill="#ff4d52" />
+      <path d="M12 .5H18L18.8 4H12Z" fill="#4d9bff" />
+      <path fill={WHITE} fillRule="evenodd" d="M6.6 5H17.4Q18.6 5 19 6.1L20.6 10.4Q22.5 11.1 22.5 13V18.4Q22.5 19.5 21.4 19.5H19.6Q18.5 19.5 18.5 18.4V17.5H5.5V18.4Q5.5 19.5 4.4 19.5H2.6Q1.5 19.5 1.5 18.4V13Q1.5 11.1 3.4 10.4L5 6.1Q5.4 5 6.6 5ZM7.3 6.9 5.9 10.4H18.1L16.7 6.9ZM4 13.2V14.9H7.2V13.2ZM16.8 13.2V14.9H20V13.2Z" />
+    </svg>
+  );
+}
+
 /** The player's car on the maps: an orange arrow pointing up. */
 export function CarArrow({ className, style }: { className?: string; style?: CSSProperties }) {
   return (

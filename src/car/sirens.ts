@@ -5,7 +5,7 @@
  * Flashing is fast, like a real light bar: two quick flashes of red, then two of blue,
  * `SIRENS.period` for the whole round (four flashes of each color a second). Each flash
  * stays lit and dark long enough to show at 30 frames a second. The bar is a small part
- * of the screen; for anyone sensitive to flashing lights, Reduce flashing (Settings)
+ * of the screen; for anyone sensitive to flashing lights, a device set to reduce motion
  * makes it glow steady instead.
  */
 

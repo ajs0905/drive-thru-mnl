@@ -195,6 +195,14 @@
   border-radius: 2px 2px 0 0;
   background: #e5484d;
 }
+/* Locked in a chase. */
+.tb button.tb-power:disabled {
+  color: #7d848d;
+  cursor: default;
+}
+.tb-power:disabled i {
+  background: #989fa8;
+}
 /* The font's capitals sit high in their line: nudged to the middle of the frame, level with the mark. */
 .tb-power span {
   padding-top: 1px;
@@ -1855,18 +1863,6 @@
   min-height: 0;
   cursor: grab;
   touch-action: none;
-}
-.sr.viewer input {
-  flex: 1;
-  accent-color: #2fbf6a;
-}
-.sr-angle {
-  width: 34px;
-  text-align: right;
-  font-size: 10px;
-  font-weight: 800;
-  color: var(--sub);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Settings. */

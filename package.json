@@ -29,6 +29,7 @@
     "@dimforge/rapier3d-compat": "0.19.2",
     "@fontsource-variable/overpass": "5.3.1",
     "@fontsource/montserrat": "5.3.1",
+    "@fontsource/overpass-mono": "5.3.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@react-three/rapier": "^2.2.0",

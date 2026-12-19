@@ -14,7 +14,7 @@ import type { MapViewData } from '../../geometry/mapView';
 import type { SettingsState } from '../settingsRows';
 import type { Trip } from '../trip';
 import { Home } from './Home';
-import { AppIcon, AppMark, type AppId } from './icons';
+import { AppIcon, AppMark, Padlock, type AppId } from './icons';
 import { KamoteCam } from './KamoteCam';
 import { LalaDrop } from './LalaDrop';
 import { Showroom } from './Showroom';
@@ -191,11 +191,16 @@ export default function Tablet({ game, view, touch, start, settings, onClose, on
         <div className="tb-lift">
           <div className="tb-body">
             <i className="tb-camera" />
-            <button type="button" className="tb-power" aria-label="Power: back to the main menu" onClick={() => setPower(true)}>
+            {/* Locked in a chase, so there's no leaving to get out of one. */}
+            <button type="button" className="tb-power" disabled={game.chase !== null} aria-label={game.chase ? 'Main menu (locked in a chase)' : 'Power: back to the main menu'} onClick={() => setPower(true)}>
               <i />
-              <svg width="6.8" height="6.8" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 2.5v9M6.2 6.2a8.5 8.5 0 1 0 11.6 0" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" />
-              </svg>
+              {game.chase ? (
+                <Padlock size={8} />
+              ) : (
+                <svg width="6.8" height="6.8" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2.5v9M6.2 6.2a8.5 8.5 0 1 0 11.6 0" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" />
+                </svg>
+              )}
               <span>MAIN MENU</span>
             </button>
             <button type="button" className="tb-home" aria-label={app ? 'Home' : 'Put the tablet down'} onClick={home}>
