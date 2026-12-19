@@ -26,6 +26,8 @@ The folder holds the three packs as they unzip: `Gc14_Coupe/`, `S64Compact_v1_C/
 - Colors: the materials are baked into vertex colors with a `_SHINE` per vertex (0 matte,
   1 paint, 2 glass, 3 metal). The paint is each car's own color (PAINT below); the glass,
   lamps and rims take the colors the Sedan and the cops use.
+- Number plates, and the Hot Hatch's tailgate: plates.py (it can also add them to models that
+  are already built, without the packs).
 
 Prints each car's numbers for its spec (src/car/playerCars.ts); tests/playerModels.test.ts
 checks the files and the specs still match.
@@ -39,6 +41,7 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'cops'))
 from glbio import auto_smooth, hex_lin, write_glb  # noqa: E402
 import fbx  # noqa: E402
+import plates  # noqa: E402
 
 # Across, up, along (x, y, z).
 SCALE = np.array([1.43, 1.38, 1.34])
@@ -292,6 +295,7 @@ def build(name, packs, outdir):
         parts[part] = tuple(np.concatenate([p[i] for p in ps]) for i in range(4))
         if part != 'body':
             children.append((part, None, []))
+    parts['body'] = plates.dress(name, *parts['body'])
     tree = [('body', None, children)]
     for wname, (x, y, z) in spots.items():
         wt, col, sh = wheels[1 if x > 0 else -1]

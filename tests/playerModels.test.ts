@@ -26,11 +26,15 @@ interface Part {
   max: [number, number, number];
   attributes: string[];
   triangles: number;
+  /** Corners with this color (bytes, linear), in the part's frame. */
+  colored: (rgb: [number, number, number]) => [number, number, number][];
 }
 
 function read(path: string): Map<string, Part> {
   const buf = readFileSync(path);
   const gltf = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
+  const bin = buf.subarray(20 + buf.readUInt32LE(12) + 8);
+  const start = (index: number) => gltf.bufferViews[gltf.accessors[index].bufferView].byteOffset + (gltf.accessors[index].byteOffset ?? 0);
   const parts = new Map<string, Part>();
   const walk = (i: number, parent: string | null, at: [number, number, number]) => {
     const node: Node = gltf.nodes[i];
@@ -40,7 +44,12 @@ function read(path: string): Map<string, Part> {
       const prim = gltf.meshes[node.mesh].primitives[0];
       const pos = gltf.accessors[prim.attributes.POSITION];
       const count = prim.indices !== undefined ? gltf.accessors[prim.indices].count : pos.count;
-      parts.set(node.name, { parent, at: here, min: pos.min, max: pos.max, attributes: Object.keys(prim.attributes), triangles: count / 3 });
+      const colored: Part['colored'] = (rgb) => {
+        const [p, c] = [start(prim.attributes.POSITION), start(prim.attributes.COLOR_0)];
+        const corners = Array.from({ length: pos.count }, (_, k) => k).filter((k) => rgb.every((v, n) => bin.readUInt8(c + k * 4 + n) === v));
+        return corners.map((k) => [bin.readFloatLE(p + k * 12), bin.readFloatLE(p + k * 12 + 4), bin.readFloatLE(p + k * 12 + 8)]);
+      };
+      parts.set(node.name, { parent, at: here, min: pos.min, max: pos.max, attributes: Object.keys(prim.attributes), triangles: count / 3, colored });
     }
     for (const c of node.children ?? []) walk(c, node.name, here);
   };
@@ -124,6 +133,18 @@ describe.each(PLAYER_CAR_IDS)('%s', (id) => {
     }
     expect(reverse.max[2]).toBeLessThan(-1.8);
     expect(reverse.min[2]).toBeGreaterThan(body.min[2] - 0.02);
+  });
+
+  it('has a number plate at each end, in the middle and off the road (tools/cars/plates.py)', () => {
+    const white = part('body').colored([206, 206, 194]);
+    for (const way of [1, -1]) {
+      const plate = white.filter((p) => p[2] * way > 1.8);
+      const [xs, ys] = [plate.map((p) => p[0]), plate.map((p) => p[1])];
+      expect(Math.min(...xs)).toBeCloseTo(-0.23, 2);
+      expect(Math.max(...xs)).toBeCloseTo(0.23, 2);
+      expect(Math.min(...ys) - ground).toBeGreaterThan(0.25);
+      expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.15);
+    }
   });
 
   it('stays light enough for phones', () => {
