@@ -15,8 +15,8 @@ Each car also has a `-far.glb`: the same car with about a quarter of the triangl
 lines, handles or raised edges, simpler wheels), for cops far from the camera.
 
 All shapes are original. The real cars named in the Kamote Mode plan were only references
-for proportions; there are no logos, badges, plates or real insignia, and the seal, the
-"POLICE" text and the `RP-` unit numbers are made up.
+for proportions; there are no logos, badges or real insignia, and the seal, the
+"POLICE" text and the `RP-` unit numbers (on the number plates too) are made up.
 
 ## Rebuilding
 

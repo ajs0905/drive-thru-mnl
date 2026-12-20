@@ -4,11 +4,13 @@
  * (private modes) just doesn't remember.
  */
 
+import { parseTime, type TimeSetting } from '../scene/timeOfDay';
+
 /**
  * The stats switch was renamed once (`.v2`): a phone that had it on from testing an earlier
  * build starts with it off again.
  */
-const KEYS = { stats: 'drive-thru-mnl.show-stats.v2', dark: 'drive-thru-mnl.tablet-dark' };
+const KEYS = { stats: 'drive-thru-mnl.show-stats.v2', dark: 'drive-thru-mnl.tablet-dark', time: 'drive-thru-mnl.time-of-day' };
 
 function read(key: string): string | null {
   try {
@@ -54,4 +56,13 @@ export function loadDark(): boolean {
 
 export function saveDark(on: boolean) {
   write(KEYS.dark, on ? 'on' : 'off');
+}
+
+/** The time of day (Auto unless one was picked). */
+export function loadTime(): TimeSetting {
+  return parseTime(read(KEYS.time));
+}
+
+export function saveTime(time: TimeSetting) {
+  write(KEYS.time, time);
 }

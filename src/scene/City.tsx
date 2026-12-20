@@ -4,6 +4,7 @@ import type { MapData } from '../map/types';
 import { buildCity, PALETTE, type CityMeshes, type LayerArrays } from './cityGeometry';
 import { createBuildingMaterial } from './buildingMaterial';
 import { createFenceMaterial, createOutlineMaterial } from './edgeMaterial';
+import { groundMaterial } from './groundMaterial';
 import { createRoadMaterial } from './roadMaterial';
 import { Props } from './Props';
 
@@ -56,8 +57,9 @@ function useMaterials() {
       buildings: createBuildingMaterial(),
       roads: createRoadMaterial(),
       // Small polygon offsets so land use never flickers against roads drawn over it.
-      ground: new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
-      structures: new MeshLambertMaterial({ vertexColors: true }),
+      ground: groundMaterial(new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })),
+      base: groundMaterial(new MeshLambertMaterial({ color: PALETTE.baseGround })),
+      structures: groundMaterial(new MeshLambertMaterial({ vertexColors: true })),
     }),
     [],
   );
@@ -86,7 +88,7 @@ export function City({
   useEffect(() => onBuilt?.(meshes), [meshes, onBuilt]);
 
   const b = map.bounds;
-  // Big enough to reach past the fog, so the ground fades into the sky's horizon color.
+  // Big enough to reach past the haze, so the ground fades into the sky.
   const size = Math.max(b.maxX - b.minX, b.maxY - b.minY) + 30000;
   const cx = (b.minX + b.maxX) / 2;
   const cz = -(b.minY + b.maxY) / 2;
@@ -94,9 +96,8 @@ export function City({
   return (
     <group>
       {/* Base ground sits a bit below 0 so big land-use areas don't flicker against it from far away. */}
-      <mesh rotation-x={-Math.PI / 2} position={[cx, -0.15, cz]} receiveShadow>
+      <mesh rotation-x={-Math.PI / 2} position={[cx, -0.15, cz]} material={materials.base} receiveShadow>
         <planeGeometry args={[size, size]} />
-        <meshLambertMaterial color={PALETTE.baseGround} />
       </mesh>
       {meshes.ground.map((c) => (
         <ChunkMesh key={`g${c.key}`} arrays={c.arrays} material={materials.ground} />

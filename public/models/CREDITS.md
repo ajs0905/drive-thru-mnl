@@ -17,4 +17,4 @@ The player's cars in `cars/` were converted from IceMaan's FBX with `tools/cars/
 
 `sedan.glb` (the test car the handling was first tuned on; no longer in the CARS tab) was converted from the pack's FBX with `tools/car-to-glb.ts`: scaled to a real sedan's size, materials baked into vertex colors, lamps split out so they can glow. `parked-cars.glb` with `tools/parked-cars-to-glb.ts`: same scale and colors, each car merged into one mesh (wheels and lamps included), with a mask of the painted parts so each parked car can get its own paint.
 
-The cop cars in `cops/` (Kamote Mode) are made from scratch by the Python scripts in `tools/cops/`: original shapes, a fictional seal, text and unit numbers, no logos, badges or plates. Each has a full model and a lighter `-far` one for cops far from the camera.
+The cop cars in `cops/` (Kamote Mode) are made from scratch by the Python scripts in `tools/cops/`: original shapes, a fictional seal, text and unit numbers (on their plates too), no logos or badges. Each has a full model and a lighter `-far` one for cops far from the camera.

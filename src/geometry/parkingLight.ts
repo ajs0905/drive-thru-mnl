@@ -7,8 +7,8 @@
  *
  * What lights a spot, added up:
  * - **A dim floor of light** everywhere (`ambient`).
- * - **The ceiling lamps** (the layout's `lamps`, on that floor): a soft pool under each,
- *   cool white, so the aisles are lit and the backs of the stalls aren't.
+ * - **The ceiling lamps** (the layout's `lamps`, on that floor): wide and soft, cool
+ *   white, so the floor is evenly lit and only the backs of the stalls are a little dimmer.
  * - **Daylight** where it comes in: on the decks, over the parapets all round (fading in
  *   from the walls); on the ground floor, through the two entrances; under the top deck,
  *   down through the hole where the ramp comes up from below.
@@ -39,9 +39,9 @@ export const DECK_LIGHT = {
   /** Texels a meter. */
   perM: 2,
   /** The dim floor of light everywhere. */
-  ambient: 0.22,
-  /** A lamp's pool: brightest under it, and how far (m) it reaches along the aisle and across it (about a third left at that distance): pools you can tell apart, reaching into the stalls. */
-  lamp: { peak: 0.85, along: 2.3, across: 3.6 },
+  ambient: 0.4,
+  /** A lamp's light: strongest under it, and how far (m) it reaches along the aisle and across it (about a third left at that distance). Wider than the lamps are apart, so they run together into one even light, a little less at the backs of the stalls. */
+  lamp: { peak: 0.27, along: 5, across: 6 },
   /** Daylight: over the parapets (strength, and how far in it reaches, m), through an entrance, down the top deck's ramp hole. */
   day: { side: 0.55, sideReach: 4.5, door: 0.75, doorReach: 7, hole: 0.5, holeReach: 4 },
   /** Shade under a parked car (its share of the light taken, and the car's half size across and along, m), round a column, along the walls. */
@@ -49,7 +49,7 @@ export const DECK_LIGHT = {
   column: { dark: 0.3, reach: 1 },
   wall: { dark: 0.3, reach: 1.2 },
   /** The lamps' light is a cool white, daylight a little warmer. */
-  lampTint: [0.94, 1, 1.08] as [number, number, number],
+  lampTint: [0.95, 1, 1.06] as [number, number, number],
   dayTint: [1.05, 1, 0.94] as [number, number, number],
   /** The brightest a spot gets (the texture stores 0 to this), and the darkest. */
   most: 1.6,
@@ -61,7 +61,11 @@ export interface DeckLightMap {
   width: number;
   rowHeight: number;
   floors: number;
-  /** RGBA, a byte each, 0 to 255 for 0 to `DECK_LIGHT.most`; floor `k`'s row starts at `k * rowHeight`. */
+  /**
+   * RGBA, a byte each, 0 to 255 for 0 to `DECK_LIGHT.most`: the lamps' light in the colors, and the
+   * daylight on its own in the alpha (it fades with the day, `DECK_LIGHT.dayTint` its color). Floor
+   * `k`'s row starts at `k * rowHeight`.
+   */
   data: Uint8Array;
 }
 
@@ -166,19 +170,21 @@ export function deckLightMap(deck: ParkingDeck, out?: Uint8Array): DeckLightMap 
     const base = k * width * rows * 4;
     for (let i = 0; i < width * rows; i++) {
       for (let c = 0; c < 3; c++) {
-        const v = (L.ambient + lamp[i] * L.lampTint[c] + day[i] * L.dayTint[c]) * shade[i];
-        data[base + i * 4 + c] = Math.round((Math.max(L.least, Math.min(L.most, v)) / L.most) * 255);
+        const v = (L.ambient + lamp[i] * L.lampTint[c]) * shade[i];
+        data[base + i * 4 + c] = Math.round((Math.min(L.most, v) / L.most) * 255);
       }
-      data[base + i * 4 + 3] = 255;
+      data[base + i * 4 + 3] = Math.round((Math.min(L.most, day[i] * shade[i]) / L.most) * 255);
     }
   }
   return { width, rowHeight: rows, floors, data };
 }
 
-/** How bright a spot is (0 to `DECK_LIGHT.most`, the green channel), for tests and checks. */
-export function lightAt(map: DeckLightMap, deck: ParkingDeck, p: Point, k: number): number {
+/** How bright a spot is (`DECK_LIGHT.least` to `most`, the green channel) with this much of the daylight, for tests and checks. */
+export function lightAt(map: DeckLightMap, deck: ParkingDeck, p: Point, k: number, daylight = 1): number {
   const [u, v] = deckUV(deck.frame, p);
   const i = Math.min(map.width - 1, Math.max(0, Math.floor((u + deck.frame.hu) * DECK_LIGHT.perM)));
   const j = Math.min(map.rowHeight - 1, Math.max(0, Math.floor((v + deck.frame.hv) * DECK_LIGHT.perM)));
-  return (map.data[(k * map.width * map.rowHeight + j * map.width + i) * 4 + 1] / 255) * DECK_LIGHT.most;
+  const at = (k * map.width * map.rowHeight + j * map.width + i) * 4;
+  const lit = ((map.data[at + 1] + map.data[at + 3] * DECK_LIGHT.dayTint[1] * daylight) / 255) * DECK_LIGHT.most;
+  return Math.max(DECK_LIGHT.least, Math.min(DECK_LIGHT.most, lit));
 }

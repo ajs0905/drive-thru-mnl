@@ -1,38 +1,38 @@
 /**
  * The soft shadows drawn on the road under and beside cars: the dark contact patch that
- * plants a car on the asphalt, and the lighter patch its body throws away from the sun
- * (car/sunShadow.ts). Neither is in the sun's shadow map (see carModel.ts), so they follow
- * every frame and show on Low too.
+ * plants a car on the asphalt, and the shadow its body throws away from the sun. Neither is
+ * in the sun's shadow map: that map is only drawn again every few frames while the camera
+ * moves (Sun.tsx), so a moving car would leave its shadow behind. Drawn here they follow
+ * every frame, and show on Low too.
  *
  * Each is one flat square of 2 triangles, scaled to the car's footprint (`instanceMatrix` or
  * the mesh's own scale, in meters). The vertex shader grows it by the soft edge and the
  * fragment shader works out how far a pixel is from the footprint's rounded outline, so the
- * edge is equally soft all round whatever the car's size, with no texture and no ring of
- * triangles: cheaper to draw than the 60-triangle blob it replaced, and smoother.
+ * edge is equally soft all round whatever the car's size, with no texture.
  */
 import { BufferAttribute, BufferGeometry, ShaderMaterial } from 'three';
+import { LOOK_FRAGMENT, LOOK_UNIFORM, LOOK_VERTEX } from './look';
 
-export interface SoftShadow {
-  /** How dark it is in the middle (0 to 1). */
-  darkness: number;
-  /** Where it starts to fade, inside the footprint's outline (m), and how far past the outline it reaches (m). */
-  inner: number;
-  reach: number;
-  /** The outline's corner radius (m). */
-  corner: number;
-}
-
-/** Under the car: nearly black between the wheels, still dark at the body's edge, gone a hand past it. */
-export const CONTACT: SoftShadow = { darkness: 0.82, inner: 0.35, reach: 0.42, corner: 0.5 };
-/** Thrown by the sun: light and softer. */
-export const SUN_PATCH: SoftShadow = { darkness: 0.3, inner: 0.45, reach: 0.3, corner: 0.6 };
+/** Under the car: nearly black out to the wheels (and over the foot of the tires, so no light on the road catches them), gone a forearm past it (inner and reach: m from the outline). */
+export const CONTACT = { inner: 0.1, reach: 0.4, corner: 0.5 };
+/**
+ * Thrown by the sun: the footprint slid along the ground as far as the car's height throws
+ * it, narrower and shorter from where the body ends and the cabin starts (`cabin`: from which
+ * share of the throw, and the cabin's share of the width and length). Crisp at the wheels,
+ * softer toward the roof's end (`edge`, m). The color is the blue of the buildings' shade.
+ * A sun lower than `lowest` (its height, as a share of 1) throws no farther: a longer one
+ * stops looking like a car's.
+ */
+export const SUN_SHADOW = { height: 1.1, lowest: 0.3, cabin: { from: 0.55, size: [0.8, 0.55] }, edge: [0.12, 0.5], corner: 0.45, color: [0.02, 0.04, 0.13] };
 
 /**
- * How far over the road under the wheels the two are drawn (m). The physics ground is level
- * with the side streets, and the avenues and zebras are drawn up to 8 cm higher (cityGeometry.ts
- * ROAD_Y, CROSSING_Y): at 4 cm the shadows were there but under the avenues' asphalt.
+ * How far over the road under the wheels the two are drawn (m): just enough to clear the
+ * highest asphalt and zebras drawn over the flat ground the wheels stand on (cityGeometry.ts).
  */
-export const SHADOW_LIFT = { contact: 0.09, sun: 0.085 };
+export const SHADOW_LIFT = { contact: 0.05, sun: 0.04 };
+
+/** The contact shadow is drawn after every light on the road (renderOrder 2): it stays dark under a car whatever shines round it. */
+export const OVER_LIGHTS = 3;
 
 /** A 1 x 1 m square on the ground, facing up. */
 export function shadowQuad(): BufferGeometry {
@@ -44,33 +44,47 @@ export function shadowQuad(): BufferGeometry {
 
 const n = (v: number) => v.toFixed(3);
 
-export function softShadowMaterial(s: SoftShadow): ShaderMaterial {
+/** A flat shadow material: `vertex` sets vAt (m from the car's middle, in its frame), vHalf and the world point, `fragment` the darkness `a`. */
+function groundShadow(varyings: string, vertex: string, fragment: string, color: string): ShaderMaterial {
   return new ShaderMaterial({
+    uniforms: { look: LOOK_UNIFORM },
     vertexShader: `#include <common>
 #include <logdepthbuf_pars_vertex>
+${LOOK_VERTEX}
 varying vec2 vAt;
 varying vec2 vHalf;
+varying float vFar;
+${varyings}
 void main() {
   mat4 place = modelMatrix;
   #ifdef USE_INSTANCING
     place = modelMatrix * instanceMatrix;
   #endif
   vec2 size = vec2(length(place[0].xyz), length(place[2].xyz));
-  vec2 grown = size + 2.0 * ${n(s.reach)};
-  vAt = position.xz * grown;
   vHalf = size * 0.5;
-  gl_Position = projectionMatrix * viewMatrix * place * vec4(position.x * grown.x / size.x, 0.0, position.z * grown.y / size.y, 1.0);
+  ${vertex}
+  vec3 world = place[3].xyz + place[0].xyz * (vAt.x / size.x) + place[2].xyz * (vAt.y / size.y);
+  vec4 mv = viewMatrix * vec4(world, 1.0);
+  vFar = length(mv.xyz);
+  gl_Position = projectionMatrix * mv;
   #include <logdepthbuf_vertex>
 }`,
-    fragmentShader: `#include <logdepthbuf_pars_fragment>
+    fragmentShader: `${LOOK_FRAGMENT}
+#include <logdepthbuf_pars_fragment>
 varying vec2 vAt;
 varying vec2 vHalf;
+varying float vFar;
+${varyings}
+// Distance from a rounded box's outline: negative inside it.
+float outline(vec2 p, vec2 half_, float corner) {
+  vec2 q = abs(p) - half_ + corner;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - corner;
+}
 void main() {
   #include <logdepthbuf_fragment>
-  // Distance from the footprint's rounded outline: negative inside it.
-  vec2 q = abs(vAt) - vHalf + ${n(s.corner)};
-  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - ${n(s.corner)};
-  gl_FragColor = vec4(0.0, 0.0, 0.0, ${n(s.darkness)} * (1.0 - smoothstep(${n(-s.inner)}, ${n(s.reach)}, d)));
+  ${fragment}
+  // Fades into the haze with the car above it.
+  gl_FragColor = vec4(${color}, a * (1.0 - lookHaze(vFar)));
 }`,
     transparent: true,
     depthWrite: false,
@@ -81,3 +95,33 @@ void main() {
     polygonOffsetUnits: -2,
   });
 }
+
+export const contactMaterial = () =>
+  groundShadow(
+    '',
+    `vAt = position.xz * (size + 2.0 * ${n(CONTACT.reach)});`,
+    `float a = lookContact * (1.0 - smoothstep(${n(-CONTACT.inner)}, ${n(CONTACT.reach)}, outline(vAt, vHalf, ${n(CONTACT.corner)})));`,
+    'vec3(0.0)',
+  );
+
+/** The scale's `y` is how much of the sun reaches the car (carSurroundings.ts): in a building's shade it throws none. */
+export const sunShadowMaterial = () => {
+  const { height, lowest, cabin, edge, corner, color } = SUN_SHADOW;
+  return groundShadow(
+    'varying vec2 vThrow;\nvarying float vSun;',
+    `vSun = length(place[1].xyz);
+  vec2 away = -lookLightDir.xz / max(${n(lowest)}, lookLightDir.y) * ${n(height)};
+  vThrow = vec2(dot(away, place[0].xz) / size.x, dot(away, place[2].xz) / size.y);
+  vAt = mix(min(vec2(0.0), vThrow) - vHalf - ${n(edge[1])}, max(vec2(0.0), vThrow) + vHalf + ${n(edge[1])}, position.xz + 0.5);`,
+    `float d = 100.0;
+  for (int i = 0; i < 7; i++) {
+    float up = float(i) / 6.0;
+    vec2 part = vHalf * mix(vec2(1.0), vec2(${cabin.size.map(n).join(', ')}), smoothstep(${n(cabin.from - 0.1)}, ${n(cabin.from + 0.15)}, up));
+    d = min(d, outline(vAt - vThrow * up, part, ${n(corner)}));
+  }
+  float up = clamp(dot(vAt, vThrow) / max(dot(vThrow, vThrow), 1e-3), 0.0, 1.0);
+  float soft = mix(${n(edge[0])}, ${n(edge[1])}, up);
+  float a = lookSunPatch * vSun * (1.0 - smoothstep(-soft, soft, d));`,
+    `vec3(${color.map(n).join(', ')})`,
+  );
+};

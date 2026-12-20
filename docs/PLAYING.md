@@ -83,7 +83,7 @@ Settings (on the main menu and on the tablet) has three presets, and a row for e
 | Cop cars on the road at once | 4 | 6 | 8 |
 | Resolution | 60 to 100% | 75 to 125% | 100 to 125% |
 
-The resolution moves within its range with the frame rate. Traffic and cop cars come with the preset and don't have a row. The Display tab has "Dark mode" for the tablet's apps and "Show FPS" (frame rate, draw calls and triangles while driving). On a device set to reduce motion, police light bars glow steady instead of flashing, and the car doesn't blink after a reset.
+The resolution moves within its range with the frame rate. Traffic and cop cars come with the preset and don't have a row. The Display tab has "Time of day" (Auto goes from day to sunset to night as you drive, about 16 minutes for a full round; Day, Sunset and Night hold it there), "Dark mode" for the tablet's apps and "Show FPS" (frame rate, draw calls and triangles while driving). On a device set to reduce motion, police light bars glow steady instead of flashing, and the car doesn't blink after a reset.
 
 ## Options for testing
 
@@ -95,6 +95,7 @@ Added to the address, for development and bug reports:
 | `?debug` | Frame rate, draw calls, triangles and build time, on the menu too. While driving, every Kamote Mode traffic violation pops up as it happens, seen by a cop or not. The minimap shows every cop car near you, with its route (light blue), where it's steering for (a yellow line and dot) and what it's doing (its spot round you and its move) |
 | `?view=map` | Free camera map view, the one map QA's links open |
 | `?cam=x,y,z,tx,ty,tz` | Put the camera at a spot looking at another (three.js coordinates); include it with bug screenshots |
+| `?time=day`, `?time=sunset`, `?time=night` | Hold a time of day, whatever the setting says |
 | `?render=always` | Draw every frame, even when nothing changes |
 | `?drive=supercar` | Drive another car than the one picked, for testing (owned or not, nothing is bought): `hot-hatch`, `compact-coupe` or `supercar`, or a Kamote Mode cop car: `patrol-sedan`, `tuner`, `light-suv`, `suv` or `interceptor` |
 | `?chase` | Start a Kamote Mode chase a moment after driving starts (as Go live in KamoteCam does): a patrol car comes after you from behind |

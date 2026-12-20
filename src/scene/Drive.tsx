@@ -27,7 +27,7 @@
  * The player's car is the one picked in the Showroom (`playerCar`, car/playerCars.ts).
  * Picking another mid-drive (the menu pauses the game) puts it where the old one was.
  */
-import { useThree } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { CuboidCollider, Physics, RigidBody, TrimeshCollider, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Vector3 } from 'three';
@@ -55,6 +55,7 @@ import type { DebrisStore } from './breakaway';
 import { PropPhysics } from './PropPhysics';
 import { ROADBLOCK_POOL, ROADBLOCK_Y, type LooseProp } from './roadblockBodies';
 import { ChaseRoadblocks } from './ChaseRoadblocks';
+import { RoadLights } from './roadLights';
 import { RunDriver } from './RunDriver';
 import { SignalLights } from './SignalLights';
 import { Traffic } from './Traffic';
@@ -68,7 +69,7 @@ import type { GameSession } from '../game/session';
  */
 const STALL_POOL: PoolOptions<ParkedCar> = { radius: 28, margin: 8 };
 
-/** Top of the physics ground: about where roads are drawn (0.16 to 0.24 m), so tires sit on them. */
+/** Top of the physics ground: about where roads are drawn (0.18 to 0.22 m), so tires sit on them. */
 const GROUND_Y = 0.2;
 const GROUND_HALF = 6000;
 
@@ -96,6 +97,7 @@ export default function Drive({
   playerCar,
   lineup = false,
   reduceFlashing = false,
+  shades = false,
 }: {
   map: MapData;
   parked?: ParkedPoses;
@@ -127,6 +129,8 @@ export default function Drive({
   lineup?: boolean;
   /** On a device set to reduce motion (light bars glow steady). */
   reduceFlashing?: boolean;
+  /** Buildings throw shadows (Medium and High): a car in one throws none of its own. */
+  shades?: boolean;
 }) {
   const spec = useMemo(() => copById(car) ?? playerCarById(car) ?? playerSpec(playerCar), [car, playerCar]);
   // The car the drive started with: the start, the ground and the pools are placed for it.
@@ -183,6 +187,10 @@ export default function Drive({
   // What blocks a cop's view; the cops' feelers feel the first and the last (kamote, CopCar.tsx).
   const sightBlockers = useMemo(() => [walls, structures, columns], []);
   const carBody = useRef<RapierRigidBody>(null);
+  // The player's and the cops' lights on the road.
+  const roadLights = useMemo(() => new RoadLights(), []);
+  useEffect(() => () => roadLights.dispose(), [roadLights]);
+  useFrame(() => roadLights.update());
 
   return (
     // Stepped in the render loop just before other per-frame work (camera, wheels, shadow).
@@ -196,7 +204,8 @@ export default function Drive({
         {/* The parking decks' columns and posts. */}
         {solid.posts.indices.length > 0 && <TrimeshCollider ref={columns} args={[solid.posts.vertices, solid.posts.indices]} friction={0.5} restitution={0.1} />}
       </RigidBody>
-      <Car key={spec.id} spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ceilings={structures} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} />
+      <Car key={spec.id} spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ceilings={structures} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} />
+      <primitive object={roadLights.group} />
       {lineup && (
         <Suspense fallback={null}>
           <CopLineup spawn={startSpawn} groundY={GROUND_Y} findReset={findReset} reduceFlashing={reduceFlashing} />
@@ -211,11 +220,11 @@ export default function Drive({
       )}
       {game && session && <RunDriver game={game} session={session} paused={paused} />}
       {session && damageStores.length > 0 && <DamageCount stores={damageStores} session={session} />}
-      {game && session && <Cops game={game} session={session} groundY={GROUND_Y} findReset={findReset} blockers={sightBlockers} player={carBody} paused={paused} reduceFlashing={reduceFlashing} />}
+      {game && session && <Cops game={game} session={session} groundY={GROUND_Y} findReset={findReset} blockers={sightBlockers} player={carBody} paused={paused} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} />}
       {game && <ChaseRoadblocks game={game} spawn={spawnAt} />}
       {game && <RunMarkers game={game} />}
       {game && map.dressing && <SignalLights game={game} pieces={map.dressing} near={signalsNear} paused={paused} knock={props?.knock} knockPoses={props?.knockPoses} />}
-      {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} session={session} />}
+      {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} session={session} walls={walls} shades={shades} />}
       {speedBlur && <SpeedBlur speed={speed} />}
     </Physics>
   );

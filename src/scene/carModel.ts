@@ -4,8 +4,8 @@
  *
  * Lamps glow by their material's emissive color, not by real lights: headlights a soft
  * warm white, tail lights a dim red that flares while braking. Real light sources would
- * add shading work to every lit pixel of the city; beams that light up the road come
- * with night mode. Lamps skip tone mapping: the filmic curve squeezes saturated red
+ * add shading work to every lit pixel of the city; what they throw on the road at night
+ * is drawn flat (roadLights.ts). Lamps skip tone mapping: the filmic curve squeezes saturated red
  * toward one ceiling, so a dim and a bright tail light would look the same.
  *
  * Each lamp also gets a halo: a glow on a camera-facing sprite, added on top of the scene
@@ -47,9 +47,8 @@ import {
 } from 'three';
 import type { CarSpec, WheelName } from '../car/spec';
 import { sirenSpots, type SirenGlow } from '../car/sirens';
-import { sunShadowPose, type SunShadowPose } from '../car/sunShadow';
-import { CONTACT, SHADOW_LIFT, shadowQuad, softShadowMaterial, SUN_PATCH } from './contactShadow';
-import { SKY } from './skyConfig';
+import { contactMaterial, OVER_LIGHTS, SHADOW_LIFT, shadowQuad, sunShadowMaterial } from './contactShadow';
+import { LOOK } from './look';
 import { withCarShine } from './carShine';
 
 export interface CarModel {
@@ -111,14 +110,14 @@ export function restoreShine(geometry: BufferGeometry) {
 
 /**
  * A copy of the loaded model with the city's flat Lambert look (colors are per vertex), plus
- * the shine.
+ * the shine. `studio`: for the Showroom, always in bright light (carShine.ts).
  */
-export function prepareCarModel(scene: Object3D): CarModel {
+export function prepareCarModel(scene: Object3D, studio = false): CarModel {
   const root = new Group();
   root.add(scene.clone(true));
   // Both sides: the model is a thin shell, and from a camera pressed close to it (backing
   // into a wall) the inside of the far panels would otherwise show through as holes.
-  const material = withCarShine(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), 'player');
+  const material = withCarShine(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), 'player', undefined, studio);
   const lamp = (color: string, intensity: number) =>
     tintedGlow(new MeshLambertMaterial({ vertexColors: true, emissive: color, emissiveIntensity: intensity, toneMapped: false }));
   const head = lamp(LAMPS.head.color, LAMPS.head.intensity);
@@ -139,7 +138,7 @@ export function prepareCarModel(scene: Object3D): CarModel {
   if (!body) throw new Error('car model has no body');
   const glow = haloTexture();
   const flare = flareTexture();
-  const haloMaterial = (color: string, map: DataTexture) => towardCamera(new SpriteMaterial({ map, color, blending: AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }));
+  const haloMaterial = (color: string, map: DataTexture) => towardCamera(new SpriteMaterial({ map, color, blending: AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
   const tailHalo = haloMaterial(HALO.tail.color, glow);
   const headHalo = haloMaterial(HALO.head.color, flare);
   const reverseHalo = haloMaterial(HALO.reverse.color, glow);
@@ -329,7 +328,8 @@ function addHalos(lamp: Mesh | undefined, material: SpriteMaterial, dz: number):
 
 /** The contact shadow under a car, the size of its footprint. */
 export function contactShadow(spec: CarSpec): Mesh<BufferGeometry, ShaderMaterial> {
-  const mesh = shadowPatch(softShadowMaterial(CONTACT));
+  const mesh = shadowPatch(contactMaterial());
+  mesh.renderOrder = OVER_LIGHTS;
   mesh.scale.set(spec.halfExtents[0] * 2, 1, spec.halfExtents[2] * 2);
   return mesh;
 }
@@ -350,21 +350,18 @@ export function placeShadow(shadow: Mesh, x: number, groundY: number | null, z: 
   shadow.rotation.set(0, yaw, 0);
 }
 
-/** The car's shadow from the sun, drawn every frame (a unit patch, scaled by `placeSunShadow`). */
+/** The car's shadow from the sun, drawn every frame (placed by `placeSunShadow`). */
 export function sunShadowMesh(): Mesh<BufferGeometry, ShaderMaterial> {
-  return shadowPatch(softShadowMaterial(SUN_PATCH));
+  return shadowPatch(sunShadowMaterial());
 }
 
-const sunPose: SunShadowPose = { dx: 0, dz: 0, width: 0, length: 0 };
-
-/** Puts the sun-cast shadow beside the car, away from the sun; hidden with the contact shadow (off the ground). */
-export function placeSunShadow(shadow: Mesh, x: number, groundY: number | null, z: number, yaw: number, width: number, length: number) {
-  shadow.visible = groundY !== null;
+/** Puts the sun-cast shadow under the car (its shader throws it away from the sun); hidden off the ground, and in the shade (`sun` 0). */
+export function placeSunShadow(shadow: Mesh, x: number, groundY: number | null, z: number, yaw: number, spec: CarSpec, sun = 1) {
+  shadow.visible = groundY !== null && sun * LOOK.now.sunPatch > 0.01;
   if (groundY === null) return;
-  sunShadowPose(SKY.sunDir, yaw, width, length, sunPose);
-  shadow.position.set(x + sunPose.dx, groundY + SHADOW_LIFT.sun, z + sunPose.dz);
+  shadow.position.set(x, groundY + SHADOW_LIFT.sun, z);
   shadow.rotation.set(0, yaw, 0);
-  shadow.scale.set(sunPose.width, 1, sunPose.length);
+  shadow.scale.set(spec.halfExtents[0] * 2, Math.max(sun, 1e-3), spec.halfExtents[2] * 2);
 }
 
 /** After a reset the car blinks for `duration` seconds, `rate` times a second, so it's clear it moved (it no longer drops into place). */

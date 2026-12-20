@@ -18,7 +18,7 @@ function Model({ id, angle }: { id: string; angle: number }) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}${spec.model}`);
   const invalidate = useThree((s) => s.invalidate);
   const model = useMemo(() => {
-    const m = prepareCarModel(gltf.scene);
+    const m = prepareCarModel(gltf.scene, true);
     // No lamp glows: they're made for the street.
     for (const halo of [...m.halos.head, ...m.halos.tail, ...m.halos.reverse]) halo.visible = false;
     return m;

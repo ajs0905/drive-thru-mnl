@@ -479,8 +479,10 @@ export function deckMesh(deck: ParkingDeck): DeckMesh {
   for (const s of deck.stalls) box(L.atlas, structures, at(s.u, s.v + s.back * 1.85), levelY(s.k), levelY(s.k) + 0.13, 1.6, 0.22, angU, A.stop, ['bottom']);
   for (const c of deck.columns) box(L.atlas, posts, c.p, levelY(c.k), levelY(c.k + 1) - DECK.slab, DECK.column, DECK.column, angU, A.col[Math.min(3, c.k)], ['top', 'bottom']);
   for (const l of deck.lamps) {
-    const y = levelY(l.k + 1) - DECK.slab - 0.12;
-    box(L.lamp, null, l.p, y - 0.035, y + 0.035, 1.2, 0.25, angU, undefined, ['top']);
+    // A slim fluorescent batten flat on the ceiling: the tray, and the lit tube along it.
+    const y = levelY(l.k + 1) - DECK.slab;
+    box(L.metal, null, l.p, y - 0.045, y, 1.5, 0.17, angU, undefined, ['top']);
+    box(L.lamp, null, l.p, y - 0.075, y - 0.045, 1.42, 0.07, angU, undefined, ['top']);
   }
 
   // The bays: their marks lit and unlit (the scene shows one or the other, or neither),

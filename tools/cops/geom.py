@@ -293,6 +293,8 @@ def make_sculpt(spec):
     zf, zr = ends(spec)
     belt, roof, arch = s['belt'], s['roof'], s['arch']
     S = _smoothstep
+    # how far from each wheel (in arch radii) the fender's swell starts to fade and is gone into the doors
+    full, gone = s.get('blend', (0.95, 1.75))
 
     def f(p):
         p = np.array(p, float)
@@ -300,13 +302,17 @@ def make_sculpt(spec):
         ax = np.abs(x)
         near = np.zeros_like(z)
         for wz, _, R in spec['arches']:
-            near = np.maximum(near, 1 - S(0.95 * R, 1.75 * R, np.abs(z - wz)))
+            near = np.maximum(near, 1 - S(full * R, gone * R, np.abs(z - wz)))
+        # behind the rear wheels the fender runs on into the bumper, instead of pinching in after the arch
+        _, (wr, _, Rr) = spec['arches']
+        tail = S(wr - 0.1 * Rr, wr - 0.9 * Rr, z)
+        near = np.maximum(near, tail * (1 - S(1.2 * Rr, 3.2 * Rr, wr - z)))
         mid = 1 - near
         inner = (z < spec['arches'][0][0]) & (z > spec['arches'][1][0])
         side = S(0.55, 0.88, ax) * (ax < 1.12)
         h = s.get('hollow', 0.05) * np.exp(-((y - s['hollow_y']) / s.get('hollow_h', 0.12)) ** 2) * mid * inner
-        t = s.get('tuck', 0.06) * (1 - S(s['sill'], s['hollow_y'], y)) * (0.35 + 0.65 * mid)
-        swell = np.where(z < 0, s.get('swell_r', s.get('swell', 0.02)), s.get('swell', 0.02)) * near * np.exp(-((y - arch) / 0.2) ** 2)
+        t = s.get('tuck', 0.06) * (1 - S(s['sill'], s['hollow_y'], y)) * (0.35 + 0.65 * mid) * (1 - 0.85 * tail)
+        swell = np.where(z < 0, s.get('swell_r', s.get('swell', 0.02)), s.get('swell', 0.02)) * near * np.exp(-((y - arch) / np.where((y < arch) & (z < 0), 0.2 + 0.35 * tail, 0.2)) ** 2)
         x2 = np.sign(x) * (ax - side * (h + t - swell))
         u = np.where(z > 0, S(0.6, 1.0, z / zf), S(0.66, 1.0, z / zr))
         k = np.where(z > 0, s.get('nose', 0.07), s.get('tail', 0.05))
@@ -373,7 +379,8 @@ def wheel_wells(spec, x_in, color='#151515'):
     m = Mesh()
     for (wz, wy, R) in spec['arches']:
         floor = interp(spec['bottom'], wz)
-        pts = [(wz - R, floor)] + [(wz - R * np.cos(a), wy + R * np.sin(a)) for a in np.linspace(0, np.pi, 13)] + [(wz + R, floor)]
+        # round below the axle too, so no square corner of it hangs out between the tire and the body
+        pts = [(wz - R * np.cos(a), max(floor, wy + R * np.sin(a))) for a in np.linspace(-0.6, np.pi + 0.6, 17)]
         c = np.mean(pts, axis=0)
         for side in (1, -1):
             t = np.array([[(side * x_in, c[1], c[0]), (side * x_in, p[1], p[0]), (side * x_in, q[1], q[0])] for p, q in zip(pts, pts[1:] + pts[:1])])

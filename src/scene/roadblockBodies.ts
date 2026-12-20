@@ -10,7 +10,7 @@ import type { PoolOptions } from './parkedPool';
 
 export type LooseProp = RoadblockProp & { kind: LooseKind };
 
-/** Pieces stand on the physics ground's top (roads are drawn at 0.16 to 0.24 m). */
+/** Pieces stand on the physics ground's top (roads are drawn at 0.18 to 0.22 m). */
 export const ROADBLOCK_Y = 0.2;
 
 /** The pool settings for the loose pieces: smaller than parked cars, so a smaller radius. A constant, so the pool isn't rebuilt. */

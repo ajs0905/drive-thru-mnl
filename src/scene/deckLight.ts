@@ -3,7 +3,8 @@
  * a texture, and the unlit materials that take it. Every surface under the decks (floor,
  * ceiling, walls, columns, signs, the props there) is multiplied by the map's light at its
  * own place and height, worked out in the fragment shader from its world position: no
- * second set of texture coordinates, and it works for instanced props as well.
+ * second set of texture coordinates, and it works for instanced props as well. The daylight
+ * from outside is kept apart in the map (its alpha), so it goes when night falls.
  *
  * Baking takes a moment (about 50 ms for the biggest building), so the texture starts out
  * a plain dim light and `bake` fills it in later (ParkingDecks.tsx, one building at a time).
@@ -27,7 +28,7 @@ export function deckLight(deck: ParkingDeck): DeckLight {
   const rows = rowHeight * Math.max(1, floors);
   const data = new Uint8Array(width * rows * 4);
   const plain = Math.round((UNBAKED / DECK_LIGHT.most) * 255);
-  for (let i = 0; i < data.length; i += 4) data.set([plain, plain, plain, 255], i);
+  for (let i = 0; i < data.length; i += 4) data.set([plain, plain, plain, 0], i);
   const texture = new DataTexture(data, width, rows, RGBAFormat, UnsignedByteType);
   texture.magFilter = LinearFilter;
   texture.minFilter = LinearFilter;
@@ -66,6 +67,7 @@ uniform vec4 deckSize;
 uniform vec4 deckFloors;
 uniform float deckMost;
 varying vec3 vDeckPos;`;
+const DAY_TINT = `vec3(${DECK_LIGHT.dayTint.map((v) => v.toFixed(2)).join(', ')})`;
 const FRAGMENT = `
   {
     vec2 deckRel = vec2(vDeckPos.x, -vDeckPos.z) - deckFrame.xy;
@@ -73,7 +75,9 @@ const FRAGMENT = `
     float deckK = clamp(floor((vDeckPos.y - deckFloors.z + 0.3) / deckFloors.w), 0.0, deckFloors.x - 1.0);
     float deckS = clamp((deckUv.x + deckSize.x) / deckSize.z, 0.0, 1.0);
     float deckT = clamp((deckUv.y + deckSize.y) / deckSize.w, 0.5 / deckFloors.y, 1.0 - 0.5 / deckFloors.y);
-    diffuseColor.rgb *= texture2D(deckLight, vec2(deckS, (deckK + deckT) / deckFloors.x)).rgb * deckMost;
+    vec4 deckLit = texture2D(deckLight, vec2(deckS, (deckK + deckT) / deckFloors.x)) * deckMost;
+    // The lamps, and what's left of the daylight at this hour.
+    diffuseColor.rgb *= clamp(deckLit.rgb + deckLit.a * ${DAY_TINT} * (1.0 - 0.92 * lookNight), ${DECK_LIGHT.least.toFixed(2)}, deckMost);
   }`;
 
 /** An unlit material lit by a deck's light map instead. */

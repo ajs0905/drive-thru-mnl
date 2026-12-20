@@ -129,7 +129,7 @@ export const COPS: Record<CopId, CarSpec> = {
   interceptor: cop(
     'interceptor',
     { halfWidth: 0.99, halfLength: 2.37, bottom: 0.36, top: 1.31 },
-    { mass: 1700, centerOfMassY: 0.4, wheelRadius: 0.37, wheels: wheels(0.89, 1.4, -1.38, 0.035) },
+    { mass: 1700, centerOfMassY: 0.4, wheelRadius: 0.37, wheels: wheels(0.89, 1.4, -1.38, 0.02) },
     { engineForce: 15500, topSpeed: 52, frictionSlip: 1.7, sideFriction: 1.2, steerRate: 2.5, downforce: 3, upshift: [10, 19, 28, 37, 45] },
   ),
 };

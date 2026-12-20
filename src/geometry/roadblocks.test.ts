@@ -135,7 +135,7 @@ describe('roadblockLayout', () => {
 });
 
 describe('flyovers and stubs at the edge', () => {
-  const surface = { path: 0.12, service: 0.16, minor: 0.2, major: 0.24 };
+  const surface = { path: 0.12, service: 0.18, minor: 0.2, major: 0.215 };
   it('closes a flyover deck crossing the edge with concrete and a roadblock on the deck, at its height', () => {
     const deck: Road = { id: 'd', highway: 'primary', cls: 'major', w: 10, points: [[50, -40], [50, 60]], z: [7, 7] };
     const props = roadblockLayout(square, [deck], [], surface);
@@ -143,7 +143,7 @@ describe('flyovers and stubs at the edge', () => {
     expect(onDeck.filter((p) => p.kind === 'concrete').length).toBeGreaterThan(0);
     expect(onDeck.filter((p) => p.kind === 'barricade').length).toBeGreaterThan(0);
     for (const p of onDeck) {
-      expect(p.y).toBeCloseTo(7.24);
+      expect(p.y).toBeCloseTo(7.215);
       // Between the deck's sides.
       expect(Math.abs(p.p[0] - 50)).toBeLessThan(5);
     }

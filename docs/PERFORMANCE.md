@@ -70,7 +70,7 @@ Collisions (8b, 8c): two static triangle meshes (walls; decks, ramps, pillars an
 
 - **Map scale 1.2x** ([ADR 0017](decisions/0017-map-scale.md)): the same buildings, roads and props over more ground, so draw calls and triangles barely change. Camera spots (`cam=...`) in the sections above were measured before it: multiply x and z by 1.2 to find the same place now.
 - **Parked cars** went from 1,705 to 981 (about 30% of the curb slots, right curb only on one-way streets), so their triangles near the camera dropped by roughly 40%. Each drawn car also gets a contact shadow: one more instanced draw call. It was a ring of 60 triangles per car; since the car look pass it's 2, with the soft edge worked out in its shader (`scene/contactShadow.ts`).
-- **Cop cars:** 17,800 to 21,700 triangles up close and 5,900 to 8,000 past 60 m (20,500 to 26,900 and 5,500 to 7,200 before the car look pass, which added the plate recess, skirts, arch lips, lamp housings and the spare wheel). `tools/cops` cuts the livery coarse and splits it only where the body bends under it (`geom.snap`).
+- **Cop cars:** 17,900 to 22,000 triangles up close and 5,900 to 8,000 past 60 m (20,500 to 26,900 and 5,500 to 7,200 before the car look pass, which added the plate recess, skirts, arch lips, lamp housings and the spare wheel). `tools/cops` cuts the livery coarse and splits it only where the body bends under it (`geom.snap`).
 - **Car shine** (`scene/carShine.ts`): a few math operations per car pixel, no textures, no extra pass. The reflected skyline (an `atan` and a hash) is in there too. The GLBs grew by the `shine` attribute: the Sedan 16.5 → 16.8 KB gzipped, the parked models 91 → 93 KB.
 - **Speed blur** (Medium and High, Drive mode): free below about 95 km/h. The first version drew the whole frame into an off-screen buffer above 100 km/h (MSAA, half float, float depth) and ran two full-screen passes (an 8-sample blur, then tone mapping); on the development laptop the frame rate visibly dropped the moment it switched on. Now the scene is drawn to the screen as usual, the finished frame is copied into a texture, and the blur is drawn over the edges only (the sharp middle is skipped). In the headless software renderer at 960x540 on High, with the blur forced on: no blur 459 ms per frame, old blur 690 ms (+50%), new blur 513 ms (+12%). Software rendering makes per-pixel work look bigger than on a GPU, so read it as a ratio. The blur is compiled at the start of the drive, so the first fast stretch doesn't stutter. Low never runs it.
 - **Minimap and big map**: they drew every road and building in view as shapes on each redraw (the minimap 20 times a second, the big map on every step of a pan or zoom). Now they paste cached tiles (`ui/mapTiles.ts`), and the minimap skips redraws while the car stands still. Main-thread time per redraw in headless Chrome: minimap 0.14 -> 0.05 ms, big map zoomed out 4.6 -> 0.7 ms, zoomed in 0.8 -> 0.3 ms (the pixel work happens on the GPU in both). While the big map is open the game is paused and draws no frames, so the `?debug` frame counter drops toward 0 and then says idle: that isn't slowness.
@@ -146,6 +146,20 @@ Headless Chrome, 1280 x 720, the build as deployed, `?debug` read once a second 
 
 Against the budgets: Low is over its 60 draw calls and 150k triangles (traffic, signals and signs since the budgets were set), while the low-mid range phone held 60+ FPS on Low (measured before traffic; the first traffic counts made no visible difference there, the current ones are still to measure). Tile streaming and distance detail (below) are the planned fixes. Medium and High are within theirs. `npm run bench` in the same machine: traffic 94 / 114 / 154 µs per step for 24 / 32 / 40 cars, the golden replays' physics at 36k to 60k steps a second (60 needed).
 
+### Time of day (2026-12-20)
+
+Headless Chrome, 960 x 540, the build as deployed, from the start spot: the median frame, with the versions taking turns a few seconds at a time so a slow spell of the machine hits them alike. The software renderer makes per-pixel work look much bigger than on a GPU, so read the times as ratios; the phones and the laptop are still to be measured.
+
+| | Before | Day | Night |
+| --- | --- | --- | --- |
+| Low, ms per frame | 38 | 44 | 45 |
+| Medium, ms per frame | 175 | 217 | 233 |
+| Medium, draw calls | 110 | 111 | 116 |
+
+The extra time is spread over every pixel (haze from the sky's own colors, grade, asphalt grain, window mirroring); switching any one of them off saves 2 to 10%. Skipped where it wouldn't show: the sky's color for things too near to have haze, the road's sheen away from the sun, the mirroring on bare wall. The sky is drawn last of the solid things, so its clouds cost nothing behind buildings. At night the shadow map isn't rendered, and the street lights, beams and glows are a few instanced draws.
+
+Headlight beams were the expensive light: drawn on a whole square they took Low at night to 76 ms, most of it on pixels beside the car with no light in them. On a fan the shape of the light they cost next to nothing.
+
 ### Desktop with a GPU
 
 Run `npm run dev`, open the page with `?debug` at the end of the address, and read the overlay (FPS, draw calls, triangles, build time): top middle on the menu and while driving, bottom left in the map view (`?view=map`). On laptops with two GPUs, check that the browser runs on the dedicated one (`chrome://gpu`, or Windows Settings > Display > Graphics > browser > High performance).
@@ -195,7 +209,7 @@ Measured on two Android phones while driving, with the `?debug` overlay (before 
 | Garbage collection pauses while driving | Pre-allocate and reuse per-frame objects | Drivable car |
 | Shadow pass re-draws all playable buildings (one merged mesh, no culling) | Per-tile meshes so only tiles near the shadowed square cast | Tiles, streaming, tiers |
 | Road shader cost on phones (`fwidth`, a few branches per road pixel) | Simpler marking path on Low (no antialiasing, no dashes in the distance) | Tiles, streaming, tiers |
-| Sky shader with procedural clouds runs on every sky pixel (fbm noise) | Lower cloud detail or a static sky on Low | Tiles, streaming, tiers |
+| The look's haze, grade and asphalt grain run on every pixel (ADR 0035) | Drop the grain and the window mirroring on Low | Tiles, streaming, tiers |
 | Rooftop details (38k triangles) | Hide on Low, or only near the camera | Tiles, streaming, tiers |
 | Trees (35k triangles on Low, 63k and up to 4 instanced meshes per cell on Medium and High) | Billboards for far trees rendered from the tree models, smaller cells | Tiles, streaming, tiers |
 | Filler city past the map (33k to 82k triangles) | Merge far blocks into a few big ones, or a skyline card per direction | Tiles, streaming, tiers |

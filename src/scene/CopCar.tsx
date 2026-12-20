@@ -76,8 +76,12 @@ import { pitSpin, ramRoll, ramShove, swipeShove } from '../kamote/tactics';
 import { COP_HP, copRoll, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, smokeStage, tiltStep, weighted, weightFor, WEIGHT, type HitBy } from '../kamote/takedowns';
 import { PATROL, type Unit } from '../kamote/units';
 import { drivePassing, openGaps, PASSING, passRoadblock, roadblockAhead, sampleAcross, type ChaseRoadblock, type Gap } from '../kamote/roadblocks';
-import { contactShadow, placeShadow, prepareCarModel, setBrakeLights, setReverseLights, updateHalos, updateSirens } from './carModel';
+import { contactShadow, placeShadow, placeSunShadow, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
+import { CarSurroundings } from './carSurroundings';
+import { lampsOn } from './lightMaterials';
 import { setCarIndoor } from './carShine';
+import type { RoadLights } from './roadLights';
+import { useRoadLightSlot } from './useRoadLightSlot';
 import { underDeck } from '../geometry/parkingDecks';
 import type { CopReport, DriveSession } from './driveSession';
 import { CopSmoke } from './copSmoke';
@@ -128,6 +132,8 @@ export function CopCar({
   player: playerBody,
   paused,
   reduceFlashing = false,
+  roadLights,
+  shades = false,
 }: {
   /** Its unit (kamote/units.ts), read every frame: the role and slot change under it. */
   unit: Unit;
@@ -142,6 +148,10 @@ export function CopCar({
   player?: RefObject<RapierRigidBody | null>;
   paused: boolean;
   reduceFlashing?: boolean;
+  /** Where its lights on the road are drawn. */
+  roadLights?: RoadLights;
+  /** Buildings throw shadows (Medium and High): a car in one throws none of its own. */
+  shades?: boolean;
 }) {
   const spec = COPS[unit.kind];
   const [nearGltf, farGltf] = useLoader(GLTFLoader, [spec.model, spec.farModel ?? spec.model].map((m) => `${import.meta.env.BASE_URL}${m}`));
@@ -154,15 +164,20 @@ export function CopCar({
     return { models: [near, far], lod: l };
   }, [nearGltf, farGltf]);
   const shadow = useMemo(() => contactShadow(spec), [spec]);
+  const sunShadow = useMemo(() => sunShadowMesh(), []);
+  const around = useMemo(() => new CarSurroundings((unit.id % 7) / 7), [unit.id]);
+  const slot = useRoadLightSlot(roadLights);
   const smoke = useMemo(() => new CopSmoke(), []);
   useEffect(
     () => () => {
       models.forEach((m) => m.dispose());
       shadow.geometry.dispose();
       shadow.material.dispose();
+      sunShadow.geometry.dispose();
+      sunShadow.material.dispose();
       smoke.dispose();
     },
-    [models, shadow, smoke],
+    [models, shadow, sunShadow, smoke],
   );
 
   /** Where it starts: its unit's spot (three.js space), decided once. */
@@ -469,7 +484,10 @@ export function CopCar({
       y += vc.wheelContactPoint(i)?.y ?? 0;
       n++;
     }
+    around.update(rapier, blockers[0], at.cop.x, n > 0 ? y / n : at.cop.y, at.cop.z, at.fwd.x, at.fwd.z, spec.halfExtents[2], lampsOn() && !dark, shades, Math.min(frameDt, 0.1));
+    roadLights?.set(slot.current, { x: at.cop.x, z: at.cop.z, fx: at.fwd.x, fz: at.fwd.z, half: spec.halfExtents[2], ground: n > 0 ? y / n : null, braking, walls: around.walls, dark, siren: glow }, Math.min(frameDt, 0.1));
     placeShadow(shadow, at.cop.x, n > 0 ? y / n : null, at.cop.z, Math.atan2(at.fwd.x, at.fwd.z));
+    placeSunShadow(sunShadow, at.cop.x, n > 0 ? y / n : null, at.cop.z, Math.atan2(at.fwd.x, at.fwd.z), spec, around.sun);
 
     // Looking for the player, a few times a second.
     const car = session.car;
@@ -492,6 +510,7 @@ export function CopCar({
         <primitive object={lod} />
       </RigidBody>
       <primitive object={shadow} />
+      <primitive object={sunShadow} />
       <primitive object={smoke.group} />
     </>
   );

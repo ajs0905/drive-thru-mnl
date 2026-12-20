@@ -116,11 +116,13 @@ const HOARDING_BAND = { height: 0.35, color: '#2c4f40' };
 
 // Small steps up so overlapping layers don't flicker. Major roads sit on top where
 // pieces still overlap; sidewalks sit under everything so road corners cover them.
-export const ROAD_Y: Record<RoadClass, number> = { path: 0.12, service: 0.16, minor: 0.2, major: 0.24 };
+// Wheels stand on one flat ground at 0.2 (Drive.tsx GROUND_Y), so every road a car
+// drives on stays within a tire's tread of it: no tires sunk in the asphalt, none floating.
+export const ROAD_Y: Record<RoadClass, number> = { path: 0.12, service: 0.18, minor: 0.2, major: 0.215 };
 export const SIDEWALK_Y = 0.1;
 /** Patches filling small gaps between roads: under every road surface, over sidewalks and paths. */
 export const PATCH_Y = 0.14;
-export const CROSSING_Y = 0.28;
+export const CROSSING_Y = 0.235;
 /** How much higher each drawing layer of overlapping same-class roads is (m); 8 layers stay under crossings. */
 export const ROAD_LIFT = 0.004;
 const SIDEWALK_WIDTH: Record<RoadClass, number> = { major: 3, minor: 2, service: 1.5, path: 0 };

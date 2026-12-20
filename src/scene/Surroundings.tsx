@@ -1,9 +1,8 @@
 /**
  * What's around the map: filler city out to the haze (instanced, in direction sectors) and hill
  * ridges on the eastern horizon (one mesh). The hills follow the camera like the sky,
- * so they always sit on the horizon; their colors are already mixed with the haze
- * (aerial perspective), so they skip fog and tone mapping and fade out at the bottom
- * into exactly the fog color the ground ends in.
+ * so they always sit on the horizon, drawn as the sky behind them a little darker, fading
+ * into it at the bottom: the look's haze (look.ts) at any time of day.
  */
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
@@ -24,7 +23,13 @@ import {
 import { outskirts, RIDGES, ridgeHeights, type FillerBox } from '../geometry/outskirts';
 import type { MapData } from '../map/types';
 import { dropGroup } from './meshUtils';
-import { SKY, SURROUNDINGS } from './skyConfig';
+import { lookHills } from './look';
+
+/** The filler blocks' colors: concrete, beige and tan, like the low-rise city around BGC; and the skylines' towers, glassy blues and pale concrete. */
+const BLOCKS = ['#a9acb0', '#bdb6a8', '#c7b99c', '#9fa6ad', '#b7ab95'];
+const TOWERS = ['#8fa4b8', '#a7b8c8', '#7f93a8', '#c2c6c9'];
+/** How far below the ground the ridges start (m; hides their bottom edge). */
+const HILL_BASE = 200;
 
 /** Filler is split into this many direction sectors around the map, so the ones behind the camera are skipped. */
 const SECTORS = 8;
@@ -33,7 +38,7 @@ function useFiller(map: MapData, density: number) {
   const meshes = useMemo(() => {
     const boxes = outskirts(map, { density });
     const geometry = dropGroup(new BoxGeometry(1, 1, 1), 3).translate(0, 0.5, 0);
-    const material = new MeshLambertMaterial();
+    const material = fillerMaterial();
     const b = map.bounds;
     const [cx, cy] = [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2];
     const sectors: FillerBox[][] = Array.from({ length: SECTORS }, () => []);
@@ -55,7 +60,7 @@ function useFiller(map: MapData, density: number) {
           q.setFromAxisAngle(up, box.rot);
           mat.compose(pos.set(box.x, 0, -box.y), q, scale.set(box.w, box.h, box.d));
           m.setMatrixAt(i, mat);
-          const palette = box.tower ? SURROUNDINGS.towers : SURROUNDINGS.blocks;
+          const palette = box.tower ? TOWERS : BLOCKS;
           m.setColorAt(i, color.set(palette[Math.floor(box.tone * palette.length)]));
         });
         m.instanceMatrix.needsUpdate = true;
@@ -77,43 +82,60 @@ function useFiller(map: MapData, density: number) {
   return meshes;
 }
 
-/** Ridge strips around the origin (the camera, at run time), colored into the haze. */
+/** The filler city's boxes, with windows painted on from their place in the world: darker panes by day, some lit in the evening. */
+function fillerMaterial(): MeshLambertMaterial {
+  const m = new MeshLambertMaterial();
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      #ifdef USE_FOG
+      {
+        vec3 n = vNormal * mat3(viewMatrix);
+        vec3 at = cameraPosition + vLookDir;
+        if (abs(n.y) < 0.5) {
+          vec2 w = vec2(dot(at.xz, vec2(-n.z, n.x)) / 4.5, at.y / 3.6);
+          float far = smoothstep(0.2, 0.8, max(fwidth(w.x), fwidth(w.y)));
+          vec2 f = fract(w);
+          float pane = mix(step(0.2, f.x) * step(0.3, f.y) * step(f.y, 0.85), 0.5, far);
+          float h = mix(lookHash(floor(w)), lookHash(floor(w / vec2(5.0, 4.0))), far * 0.7);
+          diffuseColor.rgb *= 1.0 - 0.35 * pane;
+          totalEmissiveRadiance += mix(vec3(1.0, 0.62, 0.28), vec3(0.85, 0.9, 1.0), step(0.75, fract(h * 37.0))) * pane * step(h, lookWindows * 0.8) * lookWindowLight * 0.55;
+        }
+      }
+      #endif`,
+    );
+  };
+  m.customProgramCacheKey = () => 'filler-windows';
+  return m;
+}
+
+/** Ridge strips around the origin (the camera, at run time). */
 function ridgeGeometry(): BufferGeometry {
-  const haze = new Color(SKY.horizon);
   const pos: number[] = [];
-  const col: number[] = [];
-  RIDGES.forEach((r, layer) => {
-    const top = new Color(SURROUNDINGS.hills).lerp(haze, SURROUNDINGS.hillHaze[layer]);
+  for (const r of RIDGES) {
     const line = ridgeHeights(r);
     const at = (deg: number, h: number) => {
       const a = (deg * Math.PI) / 180;
       return [Math.cos(a) * r.distance, h, -Math.sin(a) * r.distance];
     };
-    const base = -SURROUNDINGS.hillBase;
     for (let i = 0; i < line.length - 1; i++) {
       const [p, q] = [line[i], line[i + 1]];
-      const quad = [at(p.angle, base), at(q.angle, base), at(q.angle, q.h), at(p.angle, base), at(q.angle, q.h), at(p.angle, p.h)];
-      for (const v of quad) {
-        pos.push(...v);
-        // Bottom in the haze, top in the hill color: distance fading, painted in.
-        const c = v[1] <= base ? haze : top;
-        col.push(c.r, c.g, c.b);
-      }
+      pos.push(...at(p.angle, -HILL_BASE), ...at(q.angle, -HILL_BASE), ...at(q.angle, q.h), ...at(p.angle, -HILL_BASE), ...at(q.angle, q.h), ...at(p.angle, p.h));
     }
-  });
+  }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
   return g;
 }
 
 function useHills() {
   const hills = useMemo(() => {
-    // Facing the camera from either side; no fog, no tone mapping (colors already final).
-    const material = new MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false, side: 2 });
+    // Facing the camera from either side; no tone mapping (the sky's colors are final).
+    const material = lookHills(new MeshBasicMaterial({ toneMapped: false, side: 2 }));
     const mesh = new Mesh(ridgeGeometry(), material);
     mesh.frustumCulled = false;
-    mesh.renderOrder = -900;
+    mesh.renderOrder = 900; // after the city, like the sky behind it
     const update = (camera: Camera) => mesh.position.set(camera.position.x, 0, camera.position.z);
     return { mesh, update };
   }, []);

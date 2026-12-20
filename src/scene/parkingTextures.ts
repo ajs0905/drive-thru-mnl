@@ -213,23 +213,12 @@ function texture(c: HTMLCanvasElement, repeat: boolean): CanvasTexture {
   return t;
 }
 
-/** The soft round glow under a ceiling lamp: white in the middle, gone at the edge. */
-function paintGlow(g: G, size: number) {
-  const r = size / 2;
-  const grad = g.createRadialGradient(r, r, 0, r, r, r);
-  grad.addColorStop(0, 'rgba(255,255,255,0.9)');
-  grad.addColorStop(0.25, 'rgba(255,255,255,0.45)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, size, size);
-}
-
 /**
  * The textures: the atlas, the floor and the ceiling tiles (under the decks the light
- * comes from each building's own light map, geometry/parkingLight.ts), and a lamp's glow.
+ * comes from each building's own light map, geometry/parkingLight.ts).
  * The atlas is painted again once the sign font is in (the first paint may use a fallback).
  */
-export function parkingTextures(): { atlas: CanvasTexture; floor: CanvasTexture; ceiling: CanvasTexture; glow: CanvasTexture } {
+export function parkingTextures(): { atlas: CanvasTexture; floor: CanvasTexture; ceiling: CanvasTexture } {
   const [ac, ag] = canvas(1024, 1024);
   paintAtlas(ag);
   const atlas = texture(ac, false);
@@ -237,15 +226,11 @@ export function parkingTextures(): { atlas: CanvasTexture; floor: CanvasTexture;
   paintFloor(fg, 256, 870);
   const [cc, cg] = canvas(256, 870);
   paintCeiling(cg, 256, 870);
-  const [gc, gg] = canvas(64, 64);
-  paintGlow(gg, 64);
   if ('fonts' in document) {
     void document.fonts.ready.then(() => {
       paintAtlas(ag);
       atlas.needsUpdate = true;
     });
   }
-  const glow = new CanvasTexture(gc);
-  glow.colorSpace = SRGBColorSpace;
-  return { atlas, floor: texture(fc, true), ceiling: texture(cc, true), glow };
+  return { atlas, floor: texture(fc, true), ceiling: texture(cc, true) };
 }

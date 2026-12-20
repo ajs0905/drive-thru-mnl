@@ -25,7 +25,9 @@ import { alwaysRender, dprFor, nextFactor, QUALITIES, supportsReversedDepth, sup
 import { Sky } from './scene/Sky';
 import { Sun } from './scene/Sun';
 import { Surroundings } from './scene/Surroundings';
-import { SKY } from './scene/skyConfig';
+import { DayCycle } from './scene/DayCycle';
+import { CityLights } from './scene/CityLights';
+import { parseTime, type TimeSetting } from './scene/timeOfDay';
 import { DriveSession } from './scene/driveSession';
 import { BigMap } from './ui/BigMap';
 import { BACK, loadProgress, STEP } from './ui/drive';
@@ -34,7 +36,7 @@ import { LoadScreen, MenuLoading } from './ui/LoadScreen';
 import { Menu } from './ui/Menu';
 import { AboutPage, SettingsPage } from './ui/MenuPanel';
 import { EndRunPopup, Popup } from './ui/Popup';
-import { loadDark, loadShowStats, reducedMotion, saveDark, saveShowStats } from './ui/prefs';
+import { loadDark, loadShowStats, loadTime, reducedMotion, saveDark, saveShowStats, saveTime } from './ui/prefs';
 import type { SettingsState } from './ui/settingsRows';
 import { useHeldSideways, useSideways, useUpright } from './ui/sideways';
 import { TouchControls } from './ui/TouchControls';
@@ -69,6 +71,8 @@ const DRIVE_CAR = PARAMS.get('drive');
 const COP_LINEUP = PARAMS.has('cops');
 /** For testing Kamote Mode's chase: `?chase` starts one a moment after driving starts (as Go live in KamoteCam does). */
 const AUTO_CHASE = PARAMS.has('chase');
+/** For testing and pictures: `?time=night` (or day, sunset, auto), whatever Settings says. */
+const FORCED_TIME = PARAMS.has('time') ? parseTime(PARAMS.get('time')) : null;
 /** Seconds of driving physics before the tablet is picked up by itself on the first drive: the car has landed and the camera has settled. */
 const WELCOME_AFTER = 0.9;
 
@@ -264,6 +268,11 @@ export default function App() {
   const pickDark = (on: boolean) => {
     saveDark(on);
     setDark(on);
+  };
+  const [time, setTime] = useState<TimeSetting>(loadTime);
+  const pickTime = (t: TimeSetting) => {
+    saveTime(t);
+    setTime(t);
   };
   const settings = useMemo(() => settingsOf(drawn), [drawn]);
   // Performance factor: 1 = full resolution for the tier, lower when FPS drops.
@@ -671,6 +680,7 @@ export default function App() {
           <Suspense fallback={null}>
             <Dressing pieces={map.dressing} near={settings.dressingNear} mid={settings.dressingMid} far={settings.dressingFar} shadows={settings.shadowMap > 0} moved={moved} />
             <Debris store={debris} />
+            <CityLights pieces={map.dressing} moved={moved} />
           </Suspense>
         )}
         {map?.parked && built && (
@@ -692,7 +702,7 @@ export default function App() {
 
   // Phones held upright: the drive is drawn turned a quarter (it's played sideways); the main menu and the loading screen stay upright.
   const sideways = useSideways(driving && (!drive.loaderShown || held) && TOUCH);
-  const settingsState: SettingsState = { graphics, onGraphics: pickGraphics, dark, onDark: pickDark, stats: showStats, onStats: pickStats };
+  const settingsState: SettingsState = { graphics, onGraphics: pickGraphics, dark, onDark: pickDark, stats: showStats, onStats: pickStats, time, onTime: pickTime };
   const progress = loadProgress({ downloaded, counts: map ? { buildings: map.buildings.length, roads: map.roads.length } : undefined, built: built !== null, step: drive.step, again: drive.again });
   const view = map ? initialView(map) : null;
   const stats = map?.stats ?? null;
@@ -714,7 +724,6 @@ export default function App() {
           // Measured without CSS transforms, so the sideways phone layout keeps the right shape.
           resize={{ offsetSize: true }}
           onCreated={({ gl }) => {
-            gl.toneMappingExposure = SKY.toneExposure;
             gl.info.autoReset = false; // PerfProbe resets once per frame, so stats cover every pass
             // three.js already asks the browser to keep the context restorable; this just shows it and pauses the drive.
             // A canvas replaced by a new one (changed graphics settings) gives up its context too: that's no loss.
@@ -724,8 +733,9 @@ export default function App() {
             gl.domElement.addEventListener('webglcontextrestored', () => setGpuLost(false));
           }}
         >
-          <color attach="background" args={[SKY.horizon]} />
-          <fog attach="fog" args={[SKY.horizon, 1800, 5500]} />
+          {/* The haze is the look's own (scene/look.ts); this turns it on for every material. */}
+          <fog attach="fog" args={['#000000']} />
+          <DayCycle setting={FORCED_TIME ?? time} running={driving && !holdPhysics} />
           {/* Lower the resolution when the frame rate drops, raise it again with headroom (not during a trip: the new size would hitch as the game comes back). */}
           <AdaptiveResolution factor={factor} onChange={setFactor} active={ALWAYS_RENDER || (driving && !holdPhysics && trip === null)} />
           {trip?.covered && <WhenSteady key={trip.n} onSteady={tripSteady} />}
@@ -769,6 +779,7 @@ export default function App() {
                 playerCar={playerCar}
                 lineup={COP_LINEUP}
                 reduceFlashing={reduceFlashing}
+                shades={settings.shadowMap > 0}
               />
             )}
           </Suspense>

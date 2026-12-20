@@ -11,7 +11,7 @@ export function snapToTexel(v: number, half: number, mapSize: number): number {
   return Math.round(v / texel) * texel;
 }
 
-/** The shadow's normal bias (m) for a square of this half-size on a map this many texels across: a texel and a half, between 0.15 and 0.5 m. */
+/** The shadow's normal bias (m) for a square of this half-size on a map this many texels across: three quarters of a texel, between 0.06 and 0.4 m. The ground casts no shadow itself, so it only has to keep walls from shading themselves; more than that and shadows come loose from the foot of what throws them. */
 export function normalBiasFor(half: number, mapSize: number): number {
-  return Math.min(0.5, Math.max(0.15, (1.5 * 2 * half) / mapSize));
+  return Math.min(0.4, Math.max(0.06, (0.75 * 2 * half) / mapSize));
 }

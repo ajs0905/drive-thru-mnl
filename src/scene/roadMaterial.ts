@@ -9,11 +9,13 @@
  * Modes: 0 plain asphalt (junctions, paths), 1 lane markings, 2 zebra crossing
  * (white bars on the road's asphalt color, covering lane lines), 3 sidewalk (curb
  * and slab joints).
+ * The asphalt itself (its grain, the low sun on it) is groundMaterial.ts.
  * Lines fade out once they get thinner than a pixel, so distant roads don't shimmer.
  */
 import { MeshLambertMaterial } from 'three';
 import { hexToRgb, srgbToLinear } from '../geometry/meshBuilder';
 import { PALETTE } from './cityGeometry';
+import { addGround } from './groundMaterial';
 
 const vec3 = (hex: string) => `vec3(${srgbToLinear(hexToRgb(hex)).map((c) => c.toFixed(4)).join(', ')})`;
 
@@ -92,7 +94,8 @@ export function createRoadMaterial(): MeshLambertMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FUNCTIONS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${PAINT}`);
+    addGround(shader);
   };
-  m.customProgramCacheKey = () => 'road-markings-v1';
+  m.customProgramCacheKey = () => 'road-markings-v2';
   return m;
 }

@@ -15,7 +15,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Color } from 'three';
 import { CAR_SHINE } from '../src/scene/carShine';
-import { SKY } from '../src/scene/skyConfig';
+import { STUDIO } from '../src/scene/looks';
 import { writePng } from './png';
 
 type V3 = [number, number, number];
@@ -114,8 +114,9 @@ const linear = (hex: string): V3 => {
   const c = new Color(hex);
   return [c.r, c.g, c.b];
 };
-const SUN_COLOR = linear(SKY.sun);
-const [HORIZON, ZENITH, GROUND] = [linear(SKY.horizon), linear(CAR_SHINE.zenith), linear(CAR_SHINE.ground)];
+const SUN_COLOR = linear('#ffe4bf');
+/** The sky in their reflections: the Showroom's (looks.ts STUDIO). */
+const [HORIZON, ZENITH, GROUND] = [linear(STUDIO.hazeSun), linear(STUDIO.zenith), linear(CAR_SHINE.ground)];
 const mix = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 /** A face's color: Lambert, then the game's sky reflection and sun glint for shiny parts (scene/carShine.ts). */

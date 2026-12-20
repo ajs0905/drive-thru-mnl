@@ -1,4 +1,5 @@
 /** The rows of Settings, the same on the main menu's page and in the tablet's app: what each one is called, what it's set to, and stepping it. */
+import { stepTime, TIME_NAMES, type TimeSetting } from '../scene/timeOfDay';
 import { GRAPHICS_ROWS, graphicsName, stepPreset, stepRow, type Graphics } from '../scene/graphics';
 
 export interface SettingsState {
@@ -8,6 +9,8 @@ export interface SettingsState {
   onDark: (on: boolean) => void;
   stats: boolean;
   onStats: (on: boolean) => void;
+  time: TimeSetting;
+  onTime: (time: TimeSetting) => void;
 }
 
 export type SettingsTab = 'graphics' | 'display';
@@ -28,6 +31,7 @@ export function settingsRows(tab: SettingsTab, s: SettingsState): SettingsRow[] 
     ];
   const flip = (label: string, help: string, on: boolean, set: (on: boolean) => void): SettingsRow => ({ label, help, value: on ? 'On' : 'Off', step: () => set(!on) });
   return [
+    { label: 'Time of day', help: 'Auto goes from day to sunset to night as you drive.', value: TIME_NAMES[s.time], step: (by) => s.onTime(stepTime(s.time, by)) },
     flip('Dark mode', 'For the apps on the tablet.', s.dark, s.onDark),
     flip('Show FPS', 'A small counter in the corner.', s.stats, s.onStats),
   ];

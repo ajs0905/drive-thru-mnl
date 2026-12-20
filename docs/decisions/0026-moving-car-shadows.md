@@ -1,6 +1,6 @@
 # 0026. Moving cars' shadows drawn every frame, not in the shadow map
 
-**Status:** Accepted, 2026-11-16
+**Status:** Accepted, 2026-11-16. Updated 2026-12-20: the cops have the sun shadow too (they only had the contact patch), and it's drawn as the footprint slid along the ground, narrowing to the cabin, as dark as a building's shade (`src/scene/contactShadow.ts`), and not at all where a building shades the car. The shadow map's depth bias went from 2 m to 10 cm and its normal bias to three quarters of a texel (0.06 to 0.4 m), so shadows start at the foot of what throws them.
 
 ## Context
 

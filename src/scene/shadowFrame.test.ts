@@ -19,11 +19,11 @@ describe('snapToTexel', () => {
 });
 
 describe('normalBiasFor', () => {
-  it('is a texel and a half up close, within 0.15 to 0.5 m', () => {
+  it('is under a texel up close, within 0.06 to 0.4 m', () => {
     // Driving: a 240 m square on a 2048 map is 0.117 m a texel.
-    expect(normalBiasFor(120, 2048)).toBeCloseTo(0.176, 3);
-    expect(normalBiasFor(120, 1024)).toBeCloseTo(0.352, 3);
-    expect(normalBiasFor(1400, 2048)).toBe(0.5);
-    expect(normalBiasFor(10, 4096)).toBe(0.15);
+    expect(normalBiasFor(120, 2048)).toBeCloseTo(0.088, 3);
+    expect(normalBiasFor(120, 1024)).toBeCloseTo(0.176, 3);
+    expect(normalBiasFor(1400, 2048)).toBe(0.4);
+    expect(normalBiasFor(10, 4096)).toBe(0.06);
   });
 });

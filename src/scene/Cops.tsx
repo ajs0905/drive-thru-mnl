@@ -10,6 +10,7 @@ import type { FindReset } from '../car/vehicle';
 import type { GameSession } from '../game/session';
 import { CopCar } from './CopCar';
 import type { DriveSession } from './driveSession';
+import type { RoadLights } from './roadLights';
 
 export function Cops({
   game,
@@ -20,6 +21,8 @@ export function Cops({
   player,
   paused,
   reduceFlashing,
+  roadLights,
+  shades,
 }: {
   game: GameSession;
   session: DriveSession;
@@ -30,6 +33,10 @@ export function Cops({
   player?: RefObject<RapierRigidBody | null>;
   paused: boolean;
   reduceFlashing?: boolean;
+  /** Where their lights on the road are drawn. */
+  roadLights?: RoadLights;
+  /** Buildings throw shadows (Medium and High): a car in one throws none of its own. */
+  shades?: boolean;
 }) {
   useSyncExternalStore(game.subscribe, () => (game.ready ? game.units.version : -1));
   if (!game.ready) return null;
@@ -39,7 +46,7 @@ export function Cops({
         .filter((u) => u.live)
         .map((u) => (
           <Suspense key={u.id} fallback={null}>
-            <CopCar unit={u} game={game} session={session} groundY={groundY} findReset={findReset} blockers={blockers} player={player} paused={paused} reduceFlashing={reduceFlashing} />
+            <CopCar unit={u} game={game} session={session} groundY={groundY} findReset={findReset} blockers={blockers} player={player} paused={paused} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} />
           </Suspense>
         ))}
     </>

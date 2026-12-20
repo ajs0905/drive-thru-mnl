@@ -9,31 +9,37 @@
  * and cop cars knock traffic about like the player's car does.
  */
 import { useFrame, useLoader } from '@react-three/fiber';
-import { useBeforePhysicsStep, useRapier, type RapierRigidBody } from '@react-three/rapier';
+import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { useEffect, useMemo, type RefObject } from 'react';
 import { BufferAttribute, Color, InstancedBufferAttribute, InstancedMesh, Matrix4, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { stepBodyInto, type BodyMotion } from '../car/bodyMotion';
 import { PARKED_MODELS, PARKED_PAINTS } from '../car/parked';
 import { yawForHeading } from '../car/spawn';
-import { sunShadowPose, type SunShadowPose } from '../car/sunShadow';
 import { parkedCarShape } from '../geometry/parkedCarShape';
 import type { GameSession } from '../game/session';
 import type { MapData } from '../map/types';
 import { parkingRoom, TrafficSim, type Agent } from '../traffic/sim';
 import { haloMaterial, TRAFFIC_LAMPS, trafficGeometries, trafficMaterial } from './carPaint';
-import { CONTACT, SHADOW_LIFT, shadowQuad, softShadowMaterial, SUN_PATCH } from './contactShadow';
+import { CarSurroundings } from './carSurroundings';
+import { contactMaterial, OVER_LIGHTS, SHADOW_LIFT, shadowQuad, sunShadowMaterial } from './contactShadow';
 import { geometryFromArrays } from './meshUtils';
-import { SKY } from './skyConfig';
+import { beamFan, beamMaterial, CAR_LIGHT_LIFT, lampsOn } from './lightMaterials';
+import { LOOK as SKY_LOOK } from './look';
+import { stopAt } from './roadLights';
 import { carRotation, roadY, stepTraffic, trafficBodies, type TrafficBodies } from './trafficBodies';
 import type { DriveSession } from './driveSession';
 
-/** Lamp halos (m and brightness): headlights small and steady, tail lights [idle, braking], turn signals (amber, blinking `blink` times a second). Subtle: it's daytime. */
+/** Lamp halos (m and brightness): headlights small and steady, tail lights [idle, braking], turn signals (amber, blinking `blink` times a second). Subtle by day, stronger as the street lights come on. */
 const HALO = { headSize: 0.55, head: 0.32, tailSize: [0.4, 0.8], tail: [0.18, 0.6], signalSize: 0.5, signal: 0.75, blink: 1.6 };
+/** Headlights on the road: color, how far they reach and how wide (m, half). */
+const BEAM = { color: new Color(0.36, 0.33, 0.27), reach: 8, wide: 6 };
+/** Cars nearer the camera than this (m) look for the walls round them (carSurroundings.ts). */
+const LOOK_ROUND = 130;
 /** How fast the front wheels follow the steering (per second), the brake lights fade, and when brake lights are on: slowing harder than `brakeFrom` (m/s²) or under `stopped` (m/s). */
 const LOOK = { steerRate: 10, brakeRate: 10, brakeFrom: -0.8, stopped: 0.3, maxSteer: 0.6 };
 
-export function Traffic({ game, map, count, near, car, session }: { game: GameSession; map: MapData; count: number; near: number; car: RefObject<RapierRigidBody | null>; session?: DriveSession }) {
+export function Traffic({ game, map, count, near, car, session, walls, shades = false }: { game: GameSession; map: MapData; count: number; near: number; car: RefObject<RapierRigidBody | null>; session?: DriveSession; walls?: RefObject<RapierCollider | null>; shades?: boolean }) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}models/parked-cars.glb`);
   const { world, rapier } = useRapier();
   const sim = useMemo(
@@ -61,7 +67,7 @@ export function Traffic({ game, map, count, near, car, session }: { game: GameSe
   );
 
   useBeforePhysicsStep((w) => stepTraffic(sim, bodies, w, rapier, car.current, session?.cops.values(), session?.copColliders));
-  useFrame(({ camera, clock }, dt) => draw(sim, bodies, built, camera.position, near, clock.elapsedTime, Math.min(dt, 0.1)));
+  useFrame(({ camera, clock }, dt) => draw(sim, bodies, built, camera.position, near, clock.elapsedTime, Math.min(dt, 0.1), { rapier, walls, shades }));
   return (
     <>
       {built.meshes.map((m, i) => (
@@ -72,6 +78,7 @@ export function Traffic({ game, map, count, near, car, session }: { game: GameSe
       <primitive object={built.blobs} />
       <primitive object={built.sunShadows} />
       <primitive object={built.halos} />
+      <primitive object={built.beams} />
     </>
   );
 }
@@ -84,6 +91,8 @@ interface Look extends BodyMotion {
   /** How far the wheels have turned (radians), and the distance driven when it was last updated. */
   spin: number;
   odo: number;
+  /** The walls and the shade round it. */
+  around: CarSurroundings;
 }
 
 type Built = ReturnType<typeof buildTraffic>;
@@ -119,11 +128,11 @@ function buildTraffic(scene: Object3D, count: number) {
   far.receiveShadow = true;
   const wheels = instanced(models.wheel, material, count * 4);
   const shadowGeometry = shadowQuad();
-  const contactMaterial = softShadowMaterial(CONTACT);
-  const blobs = instanced(shadowGeometry, contactMaterial, count);
-  blobs.renderOrder = 1;
-  // Shadows from the sun, drawn every frame beside each near car (car/sunShadow.ts): moving cars stay out of the sun's shadow map, which lags behind them.
-  const sunMaterial = softShadowMaterial(SUN_PATCH);
+  const blobMaterial = contactMaterial();
+  const blobs = instanced(shadowGeometry, blobMaterial, count);
+  blobs.renderOrder = OVER_LIGHTS;
+  // Shadows from the sun, drawn every frame beside each near car (contactShadow.ts): moving cars stay out of the sun's shadow map, which lags behind them.
+  const sunMaterial = sunShadowMaterial();
   const sunShadows = instanced(shadowGeometry, sunMaterial, count);
   sunShadows.renderOrder = 1;
   const haloGeometry = new PlaneGeometry(1, 1);
@@ -133,6 +142,12 @@ function buildTraffic(scene: Object3D, count: number) {
   halos.renderOrder = 2;
   // Make the instance colors (the halos' brightness) exist from the start.
   halos.setColorAt(0, new Color(0, 0, 0));
+  // Headlights on the road, at night.
+  const beamGeometry = beamFan();
+  const beamGlow = beamMaterial();
+  const beams = instanced(beamGeometry, beamGlow, count);
+  beams.renderOrder = 2;
+  for (let i = 0; i < count; i++) beams.setColorAt(i, BEAM.color);
   return {
     material,
     models,
@@ -141,13 +156,16 @@ function buildTraffic(scene: Object3D, count: number) {
     far,
     wheels,
     shadowGeometry,
-    contactMaterial,
+    blobMaterial,
     blobs,
     sunMaterial,
     sunShadows,
     haloGeometry,
     glow,
     halos,
+    beamGeometry,
+    beamGlow,
+    beams,
     paints: PARKED_PAINTS.map((p) => new Color(p.hex)),
     looks: new Map<number, Look>(),
     // Reused every frame.
@@ -158,14 +176,22 @@ function buildTraffic(scene: Object3D, count: number) {
 
 function disposeTraffic(b: Built) {
   b.material.dispose();
-  for (const g of [...b.models.bodies, b.models.wheel, b.farBox, b.shadowGeometry, b.haloGeometry]) g.dispose();
-  b.contactMaterial.dispose();
+  for (const g of [...b.models.bodies, b.models.wheel, b.farBox, b.shadowGeometry, b.haloGeometry, b.beamGeometry]) g.dispose();
+  b.blobMaterial.dispose();
   b.sunMaterial.dispose();
   b.glow.dispose();
-  for (const m of [...b.meshes, b.far, b.wheels, b.blobs, b.sunShadows, b.halos]) m.dispose();
+  b.beamGlow.dispose();
+  for (const m of [...b.meshes, b.far, b.wheels, b.blobs, b.sunShadows, b.halos, b.beams]) m.dispose();
 }
 
 const q = new Quaternion();
+/** What the cars' light and shade stop at: the city's walls, and whether buildings throw shadows. */
+interface City {
+  rapier: Parameters<CarSurroundings['update']>[0];
+  walls: RefObject<RapierCollider | null> | undefined;
+  shades: boolean;
+}
+
 const up = new Vector3(0, 1, 0);
 const m4 = new Matrix4();
 const base = new Matrix4();
@@ -187,7 +213,6 @@ const glow = new Color();
 const HEAD = new Color(...TRAFFIC_LAMPS.head);
 const TAIL = new Color(...TRAFFIC_LAMPS.tail);
 const AMBER = new Color(1, 0.5, 0.05);
-const sunPose: SunShadowPose = { dx: 0, dz: 0, width: 0, length: 0 };
 
 /**
  * The instances: each car's body where the simulation (or, knocked, the physics) has it,
@@ -195,10 +220,13 @@ const sunPose: SunShadowPose = { dx: 0, dz: 0, width: 0, length: 0 };
  * wheels turning with the distance driven and the front ones steered, its lamp halos and
  * turn signals (seen from their side only) and its sun shadow; far off, a box car.
  */
-function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vector3, near: number, time: number, dt: number) {
+function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vector3, near: number, time: number, dt: number, city: City) {
   const counts = built.counts;
   counts.fill(0);
-  let [wheels, halos, blobs, far, shadows] = [0, 0, 0, 0, 0];
+  let [wheels, halos, blobs, far, shadows, beams] = [0, 0, 0, 0, 0, 0];
+  const night = lampsOn();
+  // Lamps spill more light the darker it is.
+  const spill = 1 + 0.9 * SKY_LOOK.now.lamps;
   const seen = built.seen;
   seen.clear();
   const blinkOn = (time * HALO.blink) % 1 < 0.55;
@@ -259,7 +287,7 @@ function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vect
         lampAt.set(l[0], l[1], l[2] + (tail ? -0.05 : 0.05)).applyMatrix4(m4);
         const facing = facingOf(lampAt, camera, tail);
         const s = tail ? HALO.tailSize[0] + (HALO.tailSize[1] - HALO.tailSize[0]) * brake : HALO.headSize;
-        const strength = (tail ? HALO.tail[0] + (HALO.tail[1] - HALO.tail[0]) * brake : HALO.head) * facing;
+        const strength = spill * (tail ? HALO.tail[0] + (HALO.tail[1] - HALO.tail[0]) * brake : HALO.head) * facing;
         built.halos.setMatrixAt(halos, local.compose(lampAt, flat.identity(), size.set(s, s, s)));
         built.halos.setColorAt(halos++, glow.copy(tail ? TAIL : HEAD).multiplyScalar(strength));
       }
@@ -280,11 +308,17 @@ function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vect
     flat.setFromAxisAngle(up, yaw);
     size.set(a.width, 1, a.len);
     const ground = (body ? roadY(sim, a) : pos.y) + SHADOW_LIFT.contact;
+    if (pos.distanceToSquared(camera) < LOOK_ROUND * LOOK_ROUND) look.around.update(city.rapier, city.walls, pos.x, pos.y, pos.z, Math.sin(yaw), Math.cos(yaw), a.len / 2, night, city.shades, dt);
     base.compose(lampAt.set(pos.x, ground, pos.z), flat, size);
     built.blobs.setMatrixAt(blobs++, base);
-    if (close) {
-      sunShadowPose(SKY.sunDir, yaw, a.width, a.len, sunPose);
-      base.compose(lampAt.set(pos.x + sunPose.dx, ground - 0.005, pos.z + sunPose.dz), flat, size.set(sunPose.width, 1, sunPose.length));
+    if (night) {
+      const ahead = a.len / 2 + BEAM.reach;
+      base.compose(lampAt.set(pos.x + Math.sin(yaw) * ahead, ground - SHADOW_LIFT.contact + CAR_LIGHT_LIFT, pos.z + Math.cos(yaw) * ahead), flat, size.set(BEAM.wide, 1, BEAM.reach));
+      built.beams.setMatrixAt(beams, base);
+      stopAt(built.beams, beams++, look.around.walls);
+    }
+    if (close && look.around.sun * SKY_LOOK.now.sunPatch > 0.01) {
+      base.compose(lampAt.set(pos.x, ground - SHADOW_LIFT.contact + SHADOW_LIFT.sun, pos.z), flat, size.set(a.width, Math.max(1e-3, look.around.sun), a.len));
       built.sunShadows.setMatrixAt(shadows++, base);
     }
   }
@@ -300,6 +334,7 @@ function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vect
   built.far.geometry.getAttribute('brake').needsUpdate = true;
   show(built.wheels, wheels);
   show(built.halos, halos);
+  show(built.beams, beams);
   show(built.blobs, blobs);
   show(built.sunShadows, shadows);
   if (built.halos.instanceColor) built.halos.instanceColor.needsUpdate = true;
@@ -319,7 +354,7 @@ function show(m: InstancedMesh, count: number) {
 function lookOf(looks: Map<number, Look>, a: Agent): Look {
   let look = looks.get(a.id);
   if (!look) {
-    look = { steer: 0, brake: 0, heading: a.heading, pitch: 0, pitchVel: 0, roll: 0, rollVel: 0, spin: 0, odo: a.odo };
+    look = { steer: 0, brake: 0, heading: a.heading, pitch: 0, pitchVel: 0, roll: 0, rollVel: 0, spin: 0, odo: a.odo, around: new CarSurroundings((a.id % 7) / 7) };
     looks.set(a.id, look);
   }
   return look;

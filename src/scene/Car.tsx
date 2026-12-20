@@ -35,7 +35,11 @@ import { KAMOTE } from '../kamote/violations';
 import { isCarBody, PARKED_BODY } from '../car/parked';
 import { setCarIndoor } from './carShine';
 import { blinkAfterReset, contactShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
+import { CarSurroundings } from './carSurroundings';
+import { lampsOn } from './lightMaterials';
 import { mergeKeys, type DriveSession } from './driveSession';
+import type { RoadLights } from './roadLights';
+import { useRoadLightSlot } from './useRoadLightSlot';
 import { knockOver, rollPush } from './takedownBodies';
 import { copBody, notACar, separate, spotFree } from './clearSpot';
 
@@ -62,6 +66,8 @@ export function Car({
   findReset,
   bodyRef,
   reduceFlashing = false,
+  roadLights,
+  shades = false,
 }: {
   spec: CarSpec;
   spawn: { position: Vec3; yaw: number };
@@ -81,12 +87,17 @@ export function Car({
   bodyRef?: RefObject<RapierRigidBody | null>;
   /** On a device set to reduce motion: a steady light bar and no blink after a reset. */
   reduceFlashing?: boolean;
+  /** Where its lights on the road are drawn. */
+  roadLights?: RoadLights;
+  /** Buildings throw shadows (Medium and High): a car in one throws none of its own. */
+  shades?: boolean;
 }) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}${spec.model}`);
   const model = useMemo(() => prepareCarModel(gltf.scene), [gltf]);
   const glow = useMemo(() => ({ red: 0, blue: 0 }), []);
   const shadow = useMemo(() => contactShadow(spec), [spec]);
   const sunShadow = useMemo(() => sunShadowMesh(), []);
+  const around = useMemo(() => new CarSurroundings(), []);
   useEffect(
     () => () => {
       model.dispose();
@@ -97,6 +108,8 @@ export function Car({
     },
     [model, shadow, sunShadow],
   );
+
+  const slot = useRoadLightSlot(roadLights);
 
   const own = useRef<RapierRigidBody>(null);
   const body = bodyRef ?? own;
@@ -339,7 +352,8 @@ export function Car({
     }
     placeShadow(shadow, v.pos.x, n > 0 ? y / n : null, v.pos.z, Math.atan2(v.fwd.x, v.fwd.z));
     // And its shadow from the sun, beside it (not in the sun's shadow map, which lags behind a moving car).
-    placeSunShadow(sunShadow, v.pos.x, n > 0 ? y / n : null, v.pos.z, Math.atan2(v.fwd.x, v.fwd.z), spec.halfExtents[0] * 2, spec.halfExtents[2] * 2);
+    around.update(rapier, cameraBlockers, v.pos.x, n > 0 ? y / n : v.pos.y, v.pos.z, v.fwd.x, v.fwd.z, spec.halfExtents[2], lampsOn(), shades, Math.min(dt, 0.1));
+    placeSunShadow(sunShadow, v.pos.x, n > 0 ? y / n : null, v.pos.z, Math.atan2(v.fwd.x, v.fwd.z), spec, around.sun);
     // Backing up: reverse lights on, and no brake lights (the brake key is also reverse).
     // Hiding in a parking deck's bay: lights off.
     const dark = session?.lightsOff ?? false;
@@ -347,6 +361,8 @@ export function Car({
     const braking = drive.braking && !reversing && !dark;
     setBrakeLights(model, braking);
     setReverseLights(model, reversing);
+    // Standing still at night, a foot is on the brake.
+    roadLights?.set(slot.current, { x: v.pos.x, z: v.pos.z, fx: v.fwd.x, fz: v.fwd.z, half: spec.halfExtents[2], ground: n > 0 ? y / n : null, braking: braking || Math.abs(speed) < 0.5, walls: around.walls, dark, siren: spec.sirens ? glow : undefined }, dt);
     v.toCamera.copy(camera.position).sub(v.pos).normalize();
     const facing = dark ? 0 : v.fwd.dot(v.toCamera);
     updateHalos(model, braking, -facing, facing, reversing);

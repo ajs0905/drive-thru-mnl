@@ -146,7 +146,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1152 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1173 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 
@@ -198,7 +198,8 @@ More: [Architecture](docs/ARCHITECTURE.md) (module boundaries, data contract, re
 - **Map data:** about 40 driveways and access roads run into malls, towers and car parks as mapped, 27 small unpaved gaps between roads are left as islands, and building heights are estimates for 97% of buildings.
 - **Phones:** the Low tier draws more than its budget since traffic, signals and signs arrived, and High is a desktop tier (30 to 50 FPS on a low-mid range phone).
 - **One district:** the whole city sits on the GPU at once, and the drivable area ends at roadblocks around BGC; tile streaming is what lets the map grow.
-- **Not there yet:** sound and night time; windows assume 3.2 m floors on every building.
+- **Night lights are flat:** street lights and headlights light the road, not the cars and walls in them.
+- **Not there yet:** sound and weather; windows assume 3.2 m floors on every building.
 
 ## Planned
 
@@ -207,7 +208,7 @@ More: [Architecture](docs/ARCHITECTURE.md) (module boundaries, data contract, re
 - **Environment:** more building variety, cleaner road markings (stop lines, arrows, diagonal zebras), smoother flyover ramps, fixes for the remaining road errors, and landmarks at street level
 - **More natural traffic:** smoother multi-lane flow, yielding at junctions, and better reactions to other cars and to you
 - **More roaming traffic:** more cars, and traffic on the roads that don't have any yet
-- **Time of day and weather:** afternoon, night (headlights, lit windows, street lights) and rain
+- **Weather:** rain, with wet roads
 - **Car modifications and upgrades:** body kits, tuning parts, handling setups and looks, bought with the pesos you earn
 - **Music and sound:** engine and exhaust, tire screech, crashes, UI sounds and etc.
 - **More optimization:** tile streaming, building the city in a Web Worker, binary map data, far-detail reduction, and Rapier's separate WebAssembly build (about 220 KB smaller)

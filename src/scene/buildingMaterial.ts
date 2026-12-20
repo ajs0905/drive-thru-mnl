@@ -15,6 +15,9 @@
  * the building's variant, so facades don't look stamped. Once windows get smaller
  * than a few pixels the pattern blends to its average color, so distant towers
  * don't shimmer.
+ *
+ * The glass mirrors the look's sky (look.ts), and the look says how many windows are lit
+ * and how brightly: offices in runs along a floor, homes one by one, and the shops.
  */
 import { MeshLambertMaterial } from 'three';
 import { hexToRgb, srgbToLinear } from '../geometry/meshBuilder';
@@ -79,6 +82,12 @@ const PAINT = /* glsl */ `
     diffuseColor.rgb *= 0.75;
     diffuseColor.rgb = mix(diffuseColor.rgb, shopGlass, pane);
     diffuseColor.rgb = mix(diffuseColor.rgb, signColor, sign);
+    // Open shops: lit from the ceiling, with soft shapes of what's inside lower down.
+    float open = mix(step(winHash(vec3(floor(cell / 2.0), variant, 5.0)), 0.85), 0.8, far);
+    vec3 inside = mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.86, 0.66), winHash(vec3(floor(cell / 2.0), variant, 9.0)));
+    float goods = (1.0 - smoothstep(1.4, 2.0, v)) * (1.0 - far);
+    if (goods * pane > 0.0) goods *= smoothstep(0.35, 0.65, lookNoise(vec2(u * 1.3, v * 1.6 + variant * 7.0)));
+    totalEmissiveRadiance += (inside * pane * (0.35 + 0.65 * smoothstep(0.1, 2.9, v)) * (0.85 - 0.3 * goods) + signColor * sign * 0.75) * open * lookShops;
   } else if (kind > 0.5) {
     float variant = mod(floor(code / 8.0), 16.0);
     float floors = mod(floor(code / 128.0), 256.0);
@@ -124,7 +133,34 @@ const PAINT = /* glsl */ `
     vec3 glass = mix(dark, light, mix(tint, 0.5, far));
     // A hint of sky reflected toward the top of tall glass.
     if (kind < 2.5) glass = mix(glass, ${vec3('#b9d3e6')}, 0.25 * clamp(level / max(floors, 1.0), 0.0, 1.0));
-    diffuseColor.rgb = mix(diffuseColor.rgb, glass, mask * mix(1.0, 0.75, far));
+    float cover = mask * mix(1.0, 0.75, far);
+    diffuseColor.rgb = mix(diffuseColor.rgb, glass, cover);
+    #ifdef USE_FOG
+    // The sky in the glass, a little different pane to pane.
+    if (cover > 0.01 && lookGlass > 0.0) {
+      vec3 wallN = normalize(vNormal * mat3(viewMatrix));
+      vec3 toward = normalize(vLookDir);
+      vec3 r = reflect(toward, wallN);
+      r.y = abs(r.y) + 0.04 + 0.1 * (tint - 0.5);
+      float mirror = (kind < 1.5 ? 1.0 : kind < 2.5 ? 0.7 : 0.4) * lookGlass * (0.35 + 0.65 * pow(1.0 - abs(dot(toward, wallN)), 2.0)) * (0.8 + 0.4 * tint);
+      diffuseColor.rgb *= 1.0 - cover * mirror * 0.7;
+      totalEmissiveRadiance += lookLight(lookSky(normalize(r))) * cover * mirror;
+    }
+    #endif
+    // Lights on. Far away, by the block: single windows are too small to see.
+    if (cover > 0.01) {
+      float office = step(kind, 2.5);
+      float one = winHash(vec3(col, level, variant + 20.0));
+      float run = winHash(vec3(floor(col / 5.0), level, variant + 40.0));
+      float block = winHash(vec3(floor(col / 7.0), floor(level / 3.0), variant + 60.0));
+      float pick = mix(mix(one, mix(run, one, 0.25), office), block, far * 0.8);
+      // Parking floors are always lit.
+      float on = kind > 4.5 ? 0.7 : smoothstep(lookWindows + 0.02, lookWindows - 0.02, pick);
+      vec3 bulb = mix(mix(vec3(1.0, 0.5, 0.17), vec3(1.0, 0.72, 0.38), one), mix(vec3(1.0, 0.64, 0.3), vec3(0.62, 0.78, 1.0), step(0.72, winHash(vec3(floor(level / 2.0), variant, 8.0)))), office);
+      // Ceiling lights: brighter toward the top of the window.
+      bulb *= mix(0.6 + 0.6 * smoothstep(lo, hi, fract(row)), 0.9, far);
+      totalEmissiveRadiance += bulb * cover * on * (0.25 + 0.85 * one * one) * lookWindowLight * mix(1.0, 0.8, far);
+    }
   }
 }
 `;
@@ -139,6 +175,6 @@ export function createBuildingMaterial(): MeshLambertMaterial {
       .replace('#include <common>', `#include <common>\n${FUNCTIONS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${PAINT}`);
   };
-  m.customProgramCacheKey = () => 'building-windows-v4';
+  m.customProgramCacheKey = () => 'building-windows-v5';
   return m;
 }

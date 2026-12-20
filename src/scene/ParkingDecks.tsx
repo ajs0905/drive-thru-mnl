@@ -6,10 +6,10 @@
  *
  * - Out in the daylight the materials take the sun and its shadows. Under the decks they
  *   don't: each building's `...In` materials are lit by its own baked light map instead
- *   (deckLight.ts, geometry/parkingLight.ts: the lamps' pools, daylight at the open sides,
+ *   (deckLight.ts, geometry/parkingLight.ts: the lamps, daylight at the open sides,
  *   the entrances and the ramp hole, shade under the cars and round the columns), so no
- *   sunlight shows through a slab and no shadow flickers there. The lamps glow (a soft
- *   sprite under each). Only the concrete (and the light posts) cast shadows.
+ *   sunlight shows through a slab and no shadow flickers there. The lamps are slim tubes
+ *   flat on the ceiling that only light themselves. Only the concrete (and the light posts) cast shadows.
  * - The hiding bays show only while they matter, during a chase's COOLDOWN and while the
  *   cops are alerted (game/session.ts `baysShown`): the lit mark and its green glow, or the
  *   unlit mark in a building a cop saw the player go into.
@@ -19,9 +19,9 @@
  */
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
-import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, PointsMaterial, Quaternion, Vector3, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Quaternion, Vector3, type Material } from 'three';
 import type { GameSession } from '../game/session';
-import { DECK, decksOf, levelY } from '../geometry/parkingDecks';
+import { decksOf, levelY } from '../geometry/parkingDecks';
 import { deckMeshOf, type DeckLayer, type DeckMaterial } from '../geometry/parkingMesh';
 import type { MapData } from '../map/types';
 import { deckLight, deckLitMaterial, type DeckLight } from './deckLight';
@@ -33,8 +33,6 @@ import { parkingTextures } from './parkingTextures';
 const CASTS: DeckMaterial[] = ['concrete'];
 /** The bays' glow pulses between these opacities, this fast (rad/s). */
 const GLOW = { low: 0.22, high: 0.42, rate: 3.3, color: 0x14ff5e };
-/** A ceiling lamp's glow: its size (m), colour (cool white) and strength, just under the fitting. */
-const LAMP_GLOW = { size: 2.6, color: 0xe6f0ff, opacity: 0.5, below: 0.2 };
 /** The materials each building has its own of: lit by its light map, under the decks. */
 const INSIDE: DeckMaterial[] = ['concreteIn', 'floorIn', 'atlasIn', 'metalIn', 'lineIn', 'ceiling'];
 
@@ -58,7 +56,7 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
       atlas: new MeshLambertMaterial({ map: textures.atlas, alphaTest: 0.5, side: DoubleSide }),
       metal: new MeshLambertMaterial({ color: 0x5f666e }),
       line: new MeshLambertMaterial({ color: 0xf2c230 }),
-      lamp: new MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      lamp: new MeshBasicMaterial({ color: 0xf1f6ff, toneMapped: false }),
       bayOn: new MeshBasicMaterial({ map: textures.atlas }),
       bayOff: new MeshBasicMaterial({ map: textures.atlas, color: 0x9a9ea3 }),
       glow: new MeshBasicMaterial({ color: GLOW.color, transparent: true, opacity: GLOW.high, depthWrite: false }),
@@ -74,7 +72,6 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
       ceiling: deckLitMaterial({ map: textures.ceiling, color: 0xd4d8dd }, light),
     }));
     const materialFor = (deck: number, m: DeckMaterial): Material => (INSIDE.includes(m) ? insides[deck][m as keyof (typeof insides)[number]] : shared[m]!);
-    const glowMaterial = new PointsMaterial({ map: textures.glow, color: LAMP_GLOW.color, size: LAMP_GLOW.size, sizeAttenuation: true, transparent: true, opacity: LAMP_GLOW.opacity, depthWrite: false, blending: AdditiveBlending, toneMapped: false });
     const root = new Group();
     const casters: Mesh[] = [];
     const bays = decks.map(() => ({ on: [] as Mesh[], off: [] as Mesh[] }));
@@ -94,17 +91,6 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
         if (m === 'bayOff') bays[i].off.push(mesh);
         if (m === 'bayOn' || m === 'bayOff' || m === 'glow') mesh.visible = false;
         root.add(mesh);
-      }
-      // A soft glow under each ceiling lamp.
-      if (deck.lamps.length) {
-        const pts = new Float32Array(deck.lamps.flatMap((l) => [l.p[0], levelY(l.k + 1) - DECK.slab - LAMP_GLOW.below, -l.p[1]]));
-        const g = new BufferGeometry();
-        g.setAttribute('position', new BufferAttribute(pts, 3));
-        g.computeBoundingSphere();
-        geometries.push(g);
-        const glows = new Points(g, glowMaterial);
-        glows.renderOrder = 3;
-        root.add(glows);
       }
     });
     // What can be knocked over, as instances: by building, look and part, inside or out.
@@ -132,7 +118,7 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
       }
     }
     for (const parts of models.values()) for (const part of parts) geometries.push(part.geometry);
-    const materials = [...Object.values(shared), ...insides.flatMap((x) => Object.values(x)), glowMaterial].filter((m): m is Material => m !== undefined);
+    const materials = [...Object.values(shared), ...insides.flatMap((x) => Object.values(x))].filter((m): m is Material => m !== undefined);
     return { root, materials, glow: shared.glow as MeshBasicMaterial, textures, lights, casters, bays, geometries, list, instances, version: -1, shown: '' };
   }, [map]);
 

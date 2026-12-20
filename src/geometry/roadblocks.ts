@@ -97,7 +97,7 @@ export const ROADBLOCK = {
 
 /** Road surface heights (three.js y) per class, as drawn (scene/cityGeometry.ts `ROAD_Y`); a deck's surface is this plus its `z`. */
 export type SurfaceY = Record<RoadClass, number>;
-const FLAT_SURFACE: SurfaceY = { path: 0.12, service: 0.16, minor: 0.2, major: 0.24 };
+const FLAT_SURFACE: SurfaceY = { path: 0.12, service: 0.18, minor: 0.2, major: 0.215 };
 
 /** Physics of the loose pieces (scene/roadblockBodies.ts): mass (kg) and collider half sizes (m, before `ROADBLOCK.scale`: x along the row, y up, z across). */
 export const ROADBLOCK_BODIES: Record<LooseKind, { mass: number; half: [number, number, number] }> = {

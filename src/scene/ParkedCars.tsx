@@ -22,7 +22,7 @@ import { parkedCarShape } from '../geometry/parkedCarShape';
 import type { ParkedCar } from '../map/types';
 import { paintMaterial, parkedGeometries } from './carPaint';
 import { setCarIndoor } from './carShine';
-import { CONTACT, SHADOW_LIFT, shadowQuad, softShadowMaterial } from './contactShadow';
+import { contactMaterial, SHADOW_LIFT, shadowQuad } from './contactShadow';
 import { geometryFromArrays } from './meshUtils';
 import { homePose, PARKED_Y, type ParkedPoses } from './parkedPoses';
 
@@ -63,7 +63,7 @@ export function ParkedCars({
     boxGeometry.setAttribute('shine', new BufferAttribute(box.shine, 1));
     const farMesh = new InstancedMesh(boxGeometry, material, Math.max(1, cars.length));
     const shadowGeometry = shadowQuad();
-    const shadowMaterial = softShadowMaterial(CONTACT);
+    const shadowMaterial = contactMaterial();
     const blobs = new InstancedMesh(shadowGeometry, shadowMaterial, Math.max(1, cars.length));
     blobs.count = 0;
     blobs.frustumCulled = false;

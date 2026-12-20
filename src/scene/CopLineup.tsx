@@ -16,7 +16,7 @@ import { COP_IDS, COP_LOD, COPS, lineupSpots } from '../car/cops';
 import { sirenGlow, SIRENS } from '../car/sirens';
 import { headingOfDirection } from '../car/spawn';
 import type { FindReset } from '../car/vehicle';
-import { contactShadow, placeShadow, prepareCarModel, updateHalos, updateSirens, type CarModel } from './carModel';
+import { contactShadow, placeShadow, placeSunShadow, prepareCarModel, sunShadowMesh, updateHalos, updateSirens, type CarModel } from './carModel';
 
 const URLS = COP_IDS.flatMap((id) => [COPS[id].model, COPS[id].farModel!]).map((path) => `${import.meta.env.BASE_URL}${path}`);
 
@@ -60,15 +60,19 @@ export function CopLineup({
       lod.rotation.set(0, yaw, 0);
       const shadow = contactShadow(spec);
       placeShadow(shadow, x, surface, z, yaw);
-      return { lod, shadow, models: [near, far], forward: new Vector3(Math.sin(yaw), 0, Math.cos(yaw)) };
+      const sunShadow = sunShadowMesh();
+      placeSunShadow(sunShadow, x, surface, z, yaw, spec);
+      return { lod, shadow, sunShadow, models: [near, far], forward: new Vector3(Math.sin(yaw), 0, Math.cos(yaw)) };
     });
   }, [gltfs, spawn, groundY, findReset]);
   useEffect(
     () => () =>
       cars.forEach((c) => {
         c.models.forEach((m) => m.dispose());
-        c.shadow.geometry.dispose();
-        c.shadow.material.dispose();
+        for (const s of [c.shadow, c.sunShadow]) {
+          s.geometry.dispose();
+          s.material.dispose();
+        }
       }),
     [cars],
   );
@@ -93,6 +97,7 @@ export function CopLineup({
         <group key={c.lod.name}>
           <primitive object={c.lod} />
           <primitive object={c.shadow} />
+          <primitive object={c.sunShadow} />
         </group>
       ))}
     </>
