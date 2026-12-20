@@ -13,8 +13,8 @@ import type { Route } from '../../routing/route';
 import { PURSUIT, slotPoint, type Moving } from '../pursuit';
 import { PARK, pursue, SWING } from './brain';
 import { CROWD, keepClear } from './crowd';
-import { cornerSpeed, newDriver, setRoute } from './driver';
-import { tacticFor } from './moves';
+import { CLEAR, cornerSpeed, newDriver, planFrom, setRoute, takeRoute } from './driver';
+import { endMove, tacticFor } from './moves';
 import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec } from './pace';
 
 const DT = 1 / 60;
@@ -208,6 +208,99 @@ describe('getting unstuck', () => {
     expect(tries.length).toBeGreaterThanOrEqual(3);
     expect(tries[1].for).toBeGreaterThan(tries[0].for + 0.3);
     expect(tries[1].steer).toBe(-tries[0].steer);
+  });
+});
+
+describe('not driving oddly', () => {
+  const at = (p: Point, heading = 0, speed = 0): Moving => ({ p, heading, speed });
+
+  it('backs off a parked car right in front of it, instead of standing there for good', () => {
+    const d = newDriver();
+    const out = input();
+    let backed = false;
+    for (let t = 0; t < PURSUIT.stuckAfter + 1; t += DT) {
+      pursue(d, at([0, 0]), at([200, 0], 0, 10), false, TOP, DT, out, { left: 2, ahead: 2, right: 2 });
+      backed ||= d.mode === 'back';
+    }
+    expect(backed).toBe(true);
+  });
+
+  it('keeps to its road after a fast player, though they have driven on since the route was planned', () => {
+    const d = newDriver();
+    // Planned to where the player was, 20 m back: that isn't the player leaving the road.
+    setRoute(d, route([[0, 0], [0, 60], [60, 60]]), [60, 60]);
+    pursue(d, at([0, 0], Math.PI / 2, 20), at([80, 60], 0, 30), true, TOP, DT, input());
+    expect(d.mode).toBe('route');
+    // Planned to a player in a plaza, 40 m off the road's end: straight in after them.
+    setRoute(d, route([[0, 0], [0, 60], [60, 60]]), [80, 25]);
+    pursue(d, at([0, 0], Math.PI / 2, 20), at([80, 25], 0, 5), true, TOP, DT, input());
+    expect(d.mode).toBe('close');
+  });
+
+  it("drives on past a row of parked cars without swerving, and leans off one it's about to scrape", () => {
+    const steer = (left: number) => pursue(newDriver(), at([0, 0], 0, 25), at([300, 0], 0, 25), false, TOP, DT, input(), { ...CLEAR, left }).steer;
+    expect(steer(7)).toBeCloseTo(0, 6);
+    expect(steer(3)).toBeLessThan(-0.3);
+  });
+
+  it('only turns back for a new route that is much shorter than the one it is on', () => {
+    const cop = at([0, 0], 0, 20);
+    const on = route([[0, 0], [100, 0], [100, 100], [0, 100]]);
+    const back = (length: number) => route([[0, 0], [-length / 2 + 50, 0], [-length / 2 + 50, 100], [0, 100]]);
+    const taken = (length: number) => {
+      const d = newDriver();
+      setRoute(d, on, [0, 100]);
+      const next = back(length);
+      takeRoute(d, cop, next, [0, 100]);
+      return d.route === next;
+    };
+    expect(taken(280)).toBe(false);
+    expect(taken(140)).toBe(true);
+  });
+
+  it('plans from the road it is on, not from the way its nose points halfway round a corner', () => {
+    const d = newDriver();
+    setRoute(d, route([[-50, 0], [0, 0], [0, 50]]), [0, 50]);
+    d.s = 50;
+    const from = planFrom(d, at([1, 2], 0.6, 12));
+    expect(from.heading).toBeCloseTo(Math.PI / 2, 6);
+    expect(from.p[0]).toBeCloseTo(0, 6);
+    // Knocked well off it: from where it is.
+    const off = at([30, 2], 0.6, 12);
+    expect(planFrom(d, off)).toBe(off);
+  });
+
+  it('turns round one way to the end, and gives up reversing with something behind it', () => {
+    const d = newDriver();
+    const out = input();
+    const steers = new Set<number>();
+    // What it's after right behind it, a hair to one side, then the other.
+    for (let i = 0; i < 20; i++) {
+      pursue(d, at([0, 0], 0, -2), at([-200, i % 2 ? 1 : -1], Math.PI), false, TOP, DT, out);
+      steers.add(Math.sign(out.steer));
+    }
+    expect(d.mode).toBe('turn');
+    expect(steers.size).toBe(1);
+    for (let t = 0; t < PURSUIT.turnHeld + 0.2; t += DT) pursue(d, at([0, 0]), at([-200, 1], Math.PI), false, TOP, DT, out);
+    expect(d.mode).not.toBe('turn');
+    expect(out.throttle).toBeGreaterThan(0);
+  });
+
+  it('lands one hit in a door squeeze, not one every step they touch', () => {
+    const d = newDriver();
+    const squeeze = { ...tacticFor(4, false, false), squeeze: true };
+    const side = () => pursue(d, at([0, 2.2], 0, 20), at([0, 0], 0, 20), true, TOP, DT, input(), undefined, 'left', false, squeeze);
+    side();
+    expect(d.move).toBe('swipe');
+    endMove(d, true);
+    for (let i = 0; i < 30; i++) side();
+    expect(d.move).toBeNull();
+    // The next squeeze is a new one.
+    squeeze.squeeze = false;
+    side();
+    squeeze.squeeze = true;
+    side();
+    expect(d.move).toBe('swipe');
   });
 });
 

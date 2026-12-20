@@ -34,6 +34,10 @@ export interface Driver {
   /** The route to the player, and how far along it the cop is (m). */
   route: Route | null;
   s: number;
+  /** Where the route was planned to (the player, or a spot by them, as they were then). */
+  goal: Point | null;
+  /** Going straight for the player, not along its route (it keeps at it a little past where it would start to: `PURSUIT.direct`). */
+  direct: boolean;
   /** Seconds until it wants a new route. */
   replanIn: number;
   stuck: number;
@@ -49,6 +53,10 @@ export interface Driver {
   /** Seconds into a turn round (reversing), or 0; and seconds before it may start another. */
   turning: number;
   turnRest: number;
+  /** The way it's turning round (+1 left, 0: it isn't), kept until it's round; how long it has tried to reverse in it and couldn't (s); and whether it's turning to go the player's way ahead of them (the brain's `swing`). */
+  turnSide: number;
+  turnHeld: number;
+  swinging: boolean;
   mode: CopMode;
   /** A move under way, which side of the player it's on (+1 left), its seconds left, the level it started at, and seconds before the next may start; `swiped`: its last side move was a swipe (the next is a ram). */
   move: MoveName | null;
@@ -57,6 +65,8 @@ export interface Driver {
   moveLevel: number;
   moveRest: number;
   swiped: boolean;
+  /** It has landed its hit in this squeeze or charge: no more until the next one. */
+  struck: boolean;
   /** Stopped dead ahead of the player, in its way (a front block), or rolling ahead of them slowing them down. */
   stopping: boolean;
   /** A rear shunt last time it was behind (the next is a PIT). */
@@ -66,7 +76,7 @@ export interface Driver {
 }
 
 export function newDriver(): Driver {
-  return { route: null, s: 0, replanIn: 0, stuck: 0, backing: 0, from: [Infinity, 0], nowhere: 0, tries: 0, reckoned: null, parked: false, turning: 0, turnRest: 0, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveLevel: 1, moveRest: 0, swiped: false, stopping: false, shunted: false, aim: [0, 0] };
+  return { route: null, s: 0, goal: null, direct: false, replanIn: 0, stuck: 0, backing: 0, from: [Infinity, 0], nowhere: 0, tries: 0, reckoned: null, parked: false, turning: 0, turnRest: 0, turnSide: 0, turnHeld: 0, swinging: false, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveLevel: 1, moveRest: 0, swiped: false, struck: false, stopping: false, shunted: false, aim: [0, 0] };
 }
 
 /** How far (m) the three feelers reach before hitting something: ahead-left, ahead, ahead-right (Infinity: clear). */
@@ -117,14 +127,51 @@ export function wantsRoute(d: Driver, dt: number): boolean {
   return true;
 }
 
-/** A new route to the player (or none found: the cop then drives straight for the player). */
-export function setRoute(d: Driver, route: Route | null) {
+/** A new route to `goal` (or none found: the cop then drives straight for the player). */
+export function setRoute(d: Driver, route: Route | null, goal: Point | null = null) {
   d.route = route;
   d.s = 0;
+  d.goal = goal;
+}
+
+/**
+ * Where to plan a cop's next route from: on the one it's driving, a moment on, facing the
+ * way that goes. From the car itself, halfway round a corner, the nearest road could be the
+ * one across, and the new route began by turning back.
+ */
+export function planFrom(d: Driver, cop: Moving): { p: Point; heading: number } {
+  if (!d.route || d.backing > 0 || d.turning > 0) return cop;
+  const s = trackRoute(d.route, cop.p, d.s - PURSUIT.trackBack, d.s + PURSUIT.trackAhead);
+  const on = pointOnRoute(d.route, s);
+  if (s > d.route.length - 1 || dist(on.p, cop.p) > PURSUIT.onRoute || Math.cos(on.heading - cop.heading) < 0.3) return cop;
+  return pointOnRoute(d.route, Math.min(d.route.length, s + 1));
+}
+
+/**
+ * Takes a newly planned route, unless it starts by turning back and the one it's driving
+ * gets it there about as well: with two ways round as long as each other, the pick changed
+ * every second, and the cop swung round each time.
+ */
+export function takeRoute(d: Driver, cop: Moving, route: Route | null, goal: Point) {
+  const P = PURSUIT;
+  const old = d.route;
+  if (old && route && cop.speed > P.turnSpeed && turnsBack(route, 0, cop)) {
+    const s = trackRoute(old, cop.p, d.s - P.trackBack, d.s + P.trackAhead);
+    const left = old.length - s;
+    if (left > P.look && !turnsBack(old, s, cop) && left + dist(old.points[old.points.length - 1], goal) < route.length + P.turnBack + cop.speed * P.turnBackPerSpeed) return;
+  }
+  setRoute(d, route, goal);
+}
+
+/** Does a route go off behind the cop from `s` m along it? */
+function turnsBack(route: Route, s: number, cop: Moving): boolean {
+  const to = pointOnRoute(route, Math.min(route.length, s + PURSUIT.look + PURSUIT.lookPerSpeed * Math.max(0, cop.speed))).p;
+  return Math.abs(wrap(Math.atan2(to[1] - cop.p[1], to[0] - cop.p[0]) - cop.heading)) > PURSUIT.turnFrom * 0.8;
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /** How far along a route a point is (m), looking only from `from` to `to` m along it. */
 export function trackRoute(route: Route, p: Point, from: number, to: number): number {
@@ -168,7 +215,10 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
     // Feelers: steer away from the nearer side, slow for what's in front.
     const reach = feelerReach(cop.speed);
     const near = (x: number) => (x < reach ? 1 - x / reach : 0);
-    const [l, c, r] = [near(feel.left), near(feel.ahead), near(feel.right)];
+    // With the way ahead clear, what's off to a side only matters once it's about to be scraped: a row of parked cars alongside is no reason to swerve.
+    const beside = (x: number) => clamp((P.beside - x * Math.sin(FEELER_ANGLE)) / (P.beside - P.scrape), 0, 1);
+    const c = near(feel.ahead);
+    const [l, r] = c > 0 ? [near(feel.left), near(feel.right)] : [beside(feel.left), beside(feel.right)];
     if (c > 0 && Math.max(feel.left, feel.right) >= reach) {
       // Something ahead and a side clear: round it on that side (the freer one), without braking as if it were standing still.
       const side = feel.left >= feel.right ? 1 : -1;
@@ -207,7 +257,7 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
   }
 
   turnRound(d, cop, order, err, dt, out);
-  unstick(d, cop, order, want, steer, dt, out);
+  unstick(d, cop, order, steer, feel.ahead, dt, out);
   d.aim = aim;
   return out;
 }
@@ -216,32 +266,40 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
 function turnRound(d: Driver, cop: Moving, order: Order, err: number, dt: number, out: DriveInput) {
   const P = PURSUIT;
   d.turnRest = Math.max(0, d.turnRest - dt);
-  if (order.set || d.backing > 0 || d.turnRest > 0 || !(d.turning > 0 || Math.abs(err) > P.turnFrom)) return;
+  if (order.set || d.backing > 0 || d.turnRest > 0 || !(d.turning > 0 || Math.abs(err) > (d.turnSide ? P.turnDone : P.turnFrom))) {
+    d.turnSide = 0;
+    return;
+  }
   d.mode = 'turn';
+  // One way round, to the end: with the target right behind it, the shorter way keeps changing.
+  if (!d.turnSide) [d.turnSide, d.turnHeld] = [Math.sign(err) || 1, 0];
   if (d.turning === 0 && cop.speed > P.jTurnFrom) {
     // Fast: spun round on the handbrake, toward what it's after.
     out.handbrake = true;
     out.throttle = 0.4;
     out.brake = 0;
-    out.steer = Math.sign(err);
+    out.steer = d.turnSide;
   } else if (d.turning === 0 && cop.speed > P.turnSpeed) {
     out.throttle = 0;
     out.brake = 1;
-  } else if (d.turning < P.turnFor && Math.abs(err) > P.turnDone) {
+  } else if (d.turning < P.turnFor && Math.abs(err) > P.turnDone && d.turnHeld < P.turnHeld) {
     d.turning += dt;
+    // Something's behind it: round forward then.
+    d.turnHeld = Math.abs(cop.speed) < P.stuckSpeed ? d.turnHeld + dt : 0;
     out.throttle = 0;
     out.brake = 1; // stopped, the brake pedal reverses
-    out.steer = -Math.sign(err);
+    out.steer = -d.turnSide;
   } else {
-    d.turning = 0;
+    d.turning = d.turnSide = 0;
     d.turnRest = P.turnRest;
   }
 }
 
 /** Stuck against something: back up, turning the other way; again soon after, longer and to the other side. */
-function unstick(d: Driver, cop: Moving, order: Order, want: number, steer: number, dt: number, out: DriveInput) {
+function unstick(d: Driver, cop: Moving, order: Order, steer: number, ahead: number, dt: number, out: DriveInput) {
   const P = PURSUIT;
-  const trying = !order.set && want > P.stuckWant;
+  // By what it was ordered, not by what the feelers leave of it: nose against a parked car they leave nothing, and it stood there for good.
+  const trying = !order.set && order.want > P.stuckWant;
   // Really on its way: that far from where it last was.
   if (!trying || Math.hypot(cop.p[0] - d.from[0], cop.p[1] - d.from[1]) > P.nowhere) {
     if (trying && d.backing <= 0 && d.nowhere < P.nowhereFor) d.tries = Math.max(0, d.tries - dt * 0.2);
@@ -256,7 +314,8 @@ function unstick(d: Driver, cop: Moving, order: Order, want: number, steer: numb
   }
   if (d.backing <= 0) return;
   d.mode = 'back';
-  d.backing -= dt;
+  // Still nose to it: on back until there's room to steer round (or it can't go further back).
+  if (d.backing > dt || ahead > P.backRoom || Math.abs(cop.speed) < P.stuckSpeed) d.backing -= dt;
   out.handbrake = false;
   out.throttle = 0;
   out.brake = 1;

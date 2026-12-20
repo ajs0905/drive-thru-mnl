@@ -17,6 +17,8 @@ export const PURSUIT = {
   direct: 60,
   closeAlways: 30,
   shortcut: 1.3,
+  /** Once going straight it keeps at it until this much further off (a share of those), so it doesn't change its mind at the edge. */
+  keepDirect: 1.2,
   /** The player off the roads (more than `offRoad` m from where its route ends: a plaza, a lot, an open space): in sight within `directOffRoad` m it goes straight for them; and at its route's end (within `routeEnd` m) it drives on for them, seen or not, instead of circling there. */
   offRoad: 12,
   directOffRoad: 120,
@@ -48,6 +50,10 @@ export const PURSUIT = {
   /** Following a route: where it is along it is looked for this far back and ahead (m) of the last answer. */
   trackBack: 10,
   trackAhead: 45,
+  /** A new route is planned from the one it's on while within this far of it (m); one that begins by turning back is only taken if it's shorter by `turnBack` m and `turnBackPerSpeed` s of its speed. */
+  onRoute: 6,
+  turnBack: 25,
+  turnBackPerSpeed: 3,
   /**
    * Following a route: the speed for the bends ahead, like a player brakes for a corner
    * (`cornerSpeed`): each bend taken at what `cornerGrip` m/s^2 sideways allows for how
@@ -77,12 +83,17 @@ export const PURSUIT = {
   turnFor: 2.5,
   /** Seconds it drives forward after a turn round before it may reverse again. */
   turnRest: 1.5,
+  /** Turning round and unable to reverse for this long (s: something's behind it): forward instead. */
+  turnHeld: 0.7,
   /** Feelers: how far ahead they reach (m: base plus seconds of speed, clamped), how hard it steers away (full lock at 1), and the room it keeps (m). Reaching well ahead, it starts round traffic and off walls early, gently. */
   feel: 6,
   feelPerSpeed: 1.1,
   feelMax: 42,
   avoid: 1.5,
   room: 2.5,
+  /** With nothing ahead, it leans off what's this far to its side (m from its middle), hardest at `scrape`. */
+  beside: 2.4,
+  scrape: 1.1,
   /** Something ahead with one side clear: it goes round on that side, harder (`pass` times the steer), braking as if what's ahead were moving at `passSpeed` m/s (traffic usually is) with `passBrake` m/s^2 of braking. */
   pass: 1.4,
   passSpeed: 6,
@@ -96,6 +107,8 @@ export const PURSUIT = {
   nowhere: 3,
   nowhereFor: 3,
   backMost: 4,
+  /** Backing up, it goes on until this much is clear ahead of it (m). */
+  backRoom: 5,
 };
 
 /**

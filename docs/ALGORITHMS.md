@@ -54,7 +54,7 @@ Kamote Mode, in `src/kamote/`: plain TypeScript with no rendering, stepped by th
 - **Closest approach between cops**: each looks 1.5 s ahead at where it and the cops near it will be, steers off the ones it would touch, and brakes to the pace of one in front, instead of treating them like walls.
 - **Corner speed from the bend and the road's width**: the radius a car can take through a turn of the route when it may cut it by 2 m, so a kink where two roads join costs nothing and a right-angled corner is braked for.
 - **Stuck by distance, not by speed**: on the gas and under 3 m from where it was 3 s ago, a cop backs up, longer and to the other side each time in a row.
-- **Ray feelers**: three rays ahead 15 times a second against buildings, parked cars and traffic, steering for the freer side.
+- **Ray feelers**: three rays ahead 15 times a second against buildings, parked cars and traffic, steering for the freer side. With the way ahead clear, a side ray only counts by how far off the cop's side what it hit is, so a row of parked cars along the curb doesn't make it swerve.
 - **Sampling across the road for gaps**: a roadblock's width sampled across, each sample taken or open by the cars, barricades and drums there, and the open runs kept as gaps; a cop goes through only one its car fits.
 - **A move budget**: one cop making a move (PIT, ram, swipe, pin, intercept) at a time at levels 1 and 2, two at 3 and 4, and a breather after each hit.
 

@@ -71,6 +71,7 @@ export function tacticFor(level: number, suv: boolean, moves = true): Tactic {
 export function endMove(d: Driver, hit: boolean) {
   if (!d.move) return;
   const l = d.moveLevel;
+  if (hit) d.struck = true;
   d.moveRest = d.move === 'pit' ? pitRest(l) : d.move === 'ram' ? (hit ? ramRest(l) : PURSUIT_MOVES.ram.miss) : d.move === 'swipe' ? swipeRest(l) : d.move === 'pin' || d.move === 'reverse' ? TACTICS.pin.rest : d.move === 'shunt' ? swipeRest(l) : TACTICS.intercept.rest;
   d.move = null;
 }

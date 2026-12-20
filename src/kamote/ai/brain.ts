@@ -147,8 +147,11 @@ const block: Action = {
 const swing: Action = {
   name: 'swing',
   wants(s) {
-    const { cop, player } = s;
-    if (!s.seen || s.tactic.charge || s.along < SWING.from || player.speed < SWING.faster || Math.cos(cop.heading - player.heading) > -0.2) return 0;
+    const { d, cop, player } = s;
+    // Once it's at it, all the way round: halfway, its route pulled it back again.
+    const same = Math.cos(cop.heading - player.heading);
+    if (!s.seen || s.tactic.charge || s.along < (d.swinging ? 0 : SWING.from) || player.speed < SWING.faster || same > (d.swinging ? 0.6 : -0.2)) return 0;
+    if (d.swinging) return 70;
     return s.gap / (player.speed + Math.max(0, cop.speed)) < SWING.before ? 70 : 0;
   },
   // Round to the player's way, where it stands: the driver turns it for a point behind it.
@@ -237,16 +240,19 @@ function past(spot: Point, g: Point, along: number, pace: number): Point {
 /** Whether the cop goes straight for the player (or its slot) instead of along its route. */
 function withinReach(d: Driver, cop: Moving, player: Moving, seen: boolean, gap: number, road: RoadSpot | null): boolean {
   const P = PURSUIT;
+  // Already at it: a little more room before it goes back to its route.
+  const keep = d.direct ? P.keepDirect : 1;
   const route = d.route;
   if (!route) return true;
   if (road) {
     // For a spot ahead along the road: only once it's close, or the road there is near enough straight.
     const to = dist(road.p, cop.p);
-    return seen && (to < P.closeAlways || (gap < P.direct && route.length - d.s < 1.15 * to));
+    return seen && (to < P.closeAlways * keep || (gap < P.direct * keep && route.length - d.s < 1.15 * keep * to));
   }
   const end = route.points[route.points.length - 1];
-  const offRoad = dist(end, player.p) > P.offRoad;
-  if (seen && (gap < P.direct || (offRoad && gap < P.directOffRoad)) && (gap < P.closeAlways || offRoad || route.length - d.s > P.shortcut * gap)) return true;
+  // By where the player was when it was planned: since then they've driven on, which isn't leaving the road.
+  const offRoad = dist(end, d.goal ?? player.p) > P.offRoad;
+  if (seen && (gap < P.direct * keep || (offRoad && gap < P.directOffRoad)) && (gap < P.closeAlways * keep || offRoad || route.length - d.s > (P.shortcut / keep) * gap)) return true;
   // At the end of the road way to a player off the roads: on in, seen or not.
   return offRoad && gap < P.directOffRoad && dist(end, cop.p) < P.routeEnd;
 }
@@ -271,12 +277,14 @@ function blocking(s: Situation) {
 function moving(s: Situation, dt: number) {
   const { d, cop, player, tactic } = s;
   d.moveRest = Math.max(0, d.moveRest - dt);
+  // A squeeze or a charge is one hit each: it starts whatever the rest between moves, so it landed again every step they touched.
+  if (!tactic.squeeze && !tactic.charge) d.struck = false;
   const still = stopped(s) && s.gap < PURSUIT.hold;
   if (d.move) {
     d.moveFor -= dt;
     const passed = d.move === 'intercept' && (player.p[0] - cop.p[0]) * Math.cos(cop.heading) + (player.p[1] - cop.p[1]) * Math.sin(cop.heading) < -3;
     if (d.moveFor <= 0 || !(s.reach || still) || !s.seen || passed) endMove(d, false);
-  } else if ((s.reach || still) && s.seen && ((tactic.moves && d.moveRest <= 0) || tactic.squeeze || tactic.charge)) startMove(d, cop, player, tactic, s.gap, still || (stopped(s) && !!tactic.place));
+  } else if ((s.reach || still) && s.seen && ((tactic.moves && d.moveRest <= 0) || ((tactic.squeeze || tactic.charge) && !d.struck))) startMove(d, cop, player, tactic, s.gap, still || (stopped(s) && !!tactic.place));
   if (d.move) d.stopping = false;
 }
 
@@ -287,6 +295,7 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
   const gap = Math.hypot(dx, dy);
   const road = spotAt && aheadSlot(slot) ? spotAt : null;
   const s: Situation = { d, cop, player, seen, top, feel, slot, loose, tactic, road, gap, f, along: dx * f[0] + dy * f[1], left: -dx * f[1] + dy * f[0], pace: notice(d, player.speed, tactic.level, dt), reach: withinReach(d, cop, player, seen, gap, road) };
+  d.direct = s.reach;
   blocking(s);
   moving(s, dt);
   let best = ACTIONS[0];
@@ -295,5 +304,6 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
     const w = a.wants(s);
     if (w > most) [best, most] = [a, w];
   }
+  d.swinging = best === swing;
   return steerTo(d, cop, best.order(s), top, dt, out, feel, others);
 }

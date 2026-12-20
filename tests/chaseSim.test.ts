@@ -39,8 +39,20 @@ describe('a whole chase', () => {
     expect(s.lasted).toBeLessThan(45);
   }, 60_000);
 
+  it('drives sensibly through traffic, past parked cars and street furniture', () => {
+    const s = runChase(RAPIER, map, { level: 4, car: PLAYER_CARS['hot-hatch'], seconds: 60, seed: '15', pace: 24, street: true });
+    expect(s.counted).toBeGreaterThan(20);
+    expect(s.near1).toBeGreaterThan(0.4);
+    expect(s.standing).toBeLessThan(0.06);
+    expect(s.leaving).toBeLessThan(0.03);
+    expect(s.swerving).toBeLessThan(0.04);
+    expect(s.spinning).toBeLessThan(0.02);
+    // No hit landing over and over while they touch.
+    expect(s.hits).toBeLessThan(25);
+  }, 60_000);
+
   it('plays out the same every time', () => {
-    const run = () => ({ ...runChase(RAPIER, map, { level: 3, car: PLAYER_CARS['compact-coupe'], seconds: 25, seed: 'same', pace: 28 }), ms: 0 });
+    const run = () => ({ ...runChase(RAPIER, map, { level: 3, car: PLAYER_CARS['compact-coupe'], seconds: 25, seed: 'same', pace: 28, street: true }), ms: 0 });
     expect(run()).toEqual(run());
   }, 60_000);
 });

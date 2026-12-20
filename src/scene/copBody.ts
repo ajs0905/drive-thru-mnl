@@ -13,7 +13,7 @@ import { chassisCollider, newDriveState, poseLost, resetOnGround, setupWheels, s
 import type { GameSession } from '../game/session';
 import { CHASE, COOLDOWN } from '../kamote/chase';
 import { pursue, OVERTAKE } from '../kamote/ai/brain';
-import { FEELER_ANGLE, feelerReach, newDriver, setRoute, wantsRoute, type Feelers } from '../kamote/ai/driver';
+import { FEELER_ANGLE, feelerReach, newDriver, planFrom, setRoute, takeRoute, wantsRoute, type Feelers } from '../kamote/ai/driver';
 import { CROWD, type Neighbour } from '../kamote/ai/crowd';
 import { endMove, PURSUIT_MOVES, tacticFor } from '../kamote/ai/moves';
 import { catchingUp, catchUp, catchUpDistance, pacedSpec } from '../kamote/ai/pace';
@@ -249,10 +249,11 @@ export class CopBody {
     const lead = clamp(gap / C.closing, C.lead[0], C.lead[1]);
     const z = Math.max(0, session.car.height - 0.6);
     const to = roadGuess(game.graph, { ...player, z, speed: Math.max(C.pace, player.speed) }, lead);
-    const route = game.copRoute({ p: cop.p, heading: cop.heading, z: Math.max(0, this.body.translation().y - 0.6) }, { p: to.p, heading: to.heading, z });
-    if (route && route.length / (this.paced(alert, s.more).tuning.topSpeed * C.share) < lead + C.late) {
+    const route = game.copRoute({ ...planFrom(s.driver, cop), z: Math.max(0, this.body.translation().y - 0.6) }, { p: to.p, heading: to.heading, z });
+    // One already cutting them off gets a little more leeway, so it doesn't turn back halfway.
+    if (route && route.length / (this.paced(alert, s.more).tuning.topSpeed * C.share) < lead + C.late * (s.cutoff ? 2 : 1)) {
       s.cutoff = to;
-      setRoute(s.driver, route);
+      takeRoute(s.driver, cop, route, to.p);
       s.driver.replanIn = PURSUIT.replan + dt;
     } else s.cutoff = null;
   }
@@ -312,7 +313,7 @@ export class CopBody {
     if (unit.role !== 'idle' && unit.role !== 'block' && unit.role !== 'lurk') {
       const chase = game.chase;
       const toward = (to: { p: [number, number]; heading: number; speed: number }, z: number) => {
-        if (wantsRoute(s.driver, dt)) setRoute(s.driver, game.copRoute({ p: cop.p, heading, z: Math.max(0, t.y - 0.6) }, { p: to.p, heading: to.heading, z }));
+        if (wantsRoute(s.driver, dt)) takeRoute(s.driver, cop, game.copRoute({ ...planFrom(s.driver, cop), z: Math.max(0, t.y - 0.6) }, { p: to.p, heading: to.heading, z }), to.p);
       };
       // The feelers ignore the player's car, but for a cop getting past it to a spot ahead (it has to go round).
       const copAlong = (cop.p[0] - player.p[0]) * Math.cos(player.heading) + (cop.p[1] - player.p[1]) * Math.sin(player.heading);

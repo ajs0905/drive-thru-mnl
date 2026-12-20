@@ -5,11 +5,14 @@
  * how they drive can be measured before it's played (`npm run bench:chase`, and
  * tests/chaseSim.test.ts).
  *
- * Left out: traffic, parked cars, props and the roadblocks' pieces (the cops' cars are there).
+ * With `street`, the traffic, parked cars, street furniture and roadblock pieces are there
+ * too (tools/street.ts), and the odd things a player notices are counted: cops standing on
+ * an open road, driving away, spinning round, swerving, or driving into what's in the way.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { inputFromKeys, NO_KEYS } from '../src/car/controls';
 import { COPS } from '../src/car/cops';
+import { isCarBody } from '../src/car/parked';
 import type { CarSpec } from '../src/car/spec';
 import { resetOnGround, stepVehicle } from '../src/car/vehicle';
 import { GameSession, type CarState } from '../src/game/session';
@@ -22,6 +25,7 @@ import { DriveSession } from '../src/scene/driveSession';
 import { rollPush } from '../src/scene/takedownBodies';
 import { AUTOPILOT, drive, newPilot, type Pilot } from '../src/sim/autopilot';
 import { createSim, GROUND_Y, startAt, stepSimRead } from '../src/sim/headless';
+import { Street } from './street';
 
 export interface ChaseRun {
   level: number;
@@ -32,7 +36,40 @@ export interface ChaseRun {
   pace: number;
   /** The player stops for good after this long (s): how the cops box in a stopped car. */
   stopAt?: number;
+  /** With traffic, parked cars, street furniture and roadblock pieces (slower to run). */
+  street?: boolean;
+  /** Told what every chasing cop is doing, each frame (to trace a chase). */
+  watch?: (now: CopNow) => void;
 }
+
+/** A chasing cop in a frame, for `ChaseRun.watch`; `odd`, what's wrong with its driving now. */
+export interface CopNow {
+  time: number;
+  id: number;
+  slot: string;
+  mode: string;
+  odd: Odd | null;
+  gap: number;
+  cop: { p: [number, number]; heading: number; speed: number };
+  player: { p: [number, number]; heading: number; speed: number };
+  body: CopBody;
+}
+
+/** Driving that looks wrong: standing still while the chase drives on, going away from a player it sees, turning round and round, swerving from side to side. */
+export type Odd = 'standing' | 'leaving' | 'spinning' | 'swerving';
+const ODD = {
+  /** Over this long (s), on a road of its own this far from the player (m), the player faster than `moving` (m/s). */
+  over: 2,
+  gap: 15,
+  moving: 4,
+  /** Standing: moved less than this (m). Leaving: further off by this (m), by its own driving. Spinning: turned this much in all (rad). Swerving: this many changes of side with the wheels over `lock` of full lock, at `fast` m/s or more. */
+  still: 2,
+  away: 22,
+  turned: 5,
+  sides: 4,
+  lock: 0.5,
+  fast: 8,
+};
 
 /** What the cops did in a run. Shares are of the chasing cops' time, or of the chase's (`seconds` left after `SETTLE`). */
 export interface ChaseStats {
@@ -59,6 +96,14 @@ export interface ChaseStats {
   /** Hits that landed on the player a minute, and the player's average speed (m/s). */
   hits: number;
   speed: number;
+  /** Shares of the cops' time spent driving oddly (`Odd`). */
+  standing: number;
+  leaving: number;
+  spinning: number;
+  swerving: number;
+  /** Cars (traffic and parked) and street furniture each cop drives into a minute. */
+  carHits: number;
+  propHits: number;
   /** Time a physics step takes for the cops' own driving (ms), all of them together. */
   ms: number;
 }
@@ -93,8 +138,10 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
   session.spec = run.car;
   const player = { current: sim.body };
   const blockers = [{ current: sim.walls }, { current: sim.structures }, { current: null }];
-  const bodies = new Map<number, { cop: CopBody; body: RAPIER.RigidBody; track: { p: [number, number]; t: number; trying: boolean }[]; nowhere: number; onWall: boolean }>();
+  const bodies = new Map<number, { cop: CopBody; body: RAPIER.RigidBody; track: { p: [number, number]; t: number; trying: boolean; heading: number; side: number; gap: number; toward: number; free: boolean }[]; nowhere: number; onWall: boolean; hit: Map<number, number> }>();
 
+  const street = run.street ? new Street(rapier, world, map, game, [from.p[0], from.p[1]]) : null;
+  let aside = 0;
   const keys = { ...NO_KEYS };
   const roll = newCrashRoll();
   let pilot: Pilot | null = null;
@@ -113,7 +160,9 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
       }
     }
     if (!pilot) return keys;
-    drive(pilot, [c.x, c.y], c.heading, c.speed, keys);
+    // Round the traffic: the route followed that much to the side.
+    aside += Math.max(-0.12, Math.min(0.12, (street?.dodge({ p: [c.x, c.y], heading: c.heading }, c.speed) ?? 0) - aside));
+    drive(pilot, [c.x + Math.sin(c.heading) * aside, c.y - Math.cos(c.heading) * aside], c.heading, c.speed, keys);
     // Held up: back off a moment, then on (by another way if it lost its route).
     still.for = Math.abs(c.speed) < 1.2 ? still.for + world.timestep : 0;
     if (still.for > 1.2) [still.back, still.for] = [1.4, 0];
@@ -130,7 +179,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
   let endedAt: number | null = null;
   let busted = false;
   const gaps: number[] = [];
-  const sum = { cops: 0, copTime: 0, near1: 0, near3: 0, copOnCop: 0, onWall: 0, wallCrashes: 0, stuck: 0, longestStuck: 0, wrecked: 0, dropped: 0, hits: 0, speed: 0, time: 0, ms: 0, steps: 0 };
+  const sum = { cops: 0, copTime: 0, near1: 0, near3: 0, copOnCop: 0, onWall: 0, wallCrashes: 0, stuck: 0, longestStuck: 0, wrecked: 0, dropped: 0, hits: 0, standing: 0, leaving: 0, spinning: 0, swerving: 0, carHits: 0, propHits: 0, speed: 0, time: 0, ms: 0, steps: 0 };
   const chasingWas = new Set<number>();
   const end = game.moves.end.bind(game.moves);
   game.moves.end = (id, hit, now, level) => {
@@ -148,6 +197,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     for (const b of bodies.values()) b.cop.step();
     sum.ms += performance.now() - t0;
     sum.steps++;
+    street?.step(sim.body, session);
     world.step();
     stepSimRead(sim, dt);
     if (sim.stuck > 2) {
@@ -159,6 +209,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
 
     // A frame, 30 a second: the reports, the game, the cars in and out.
     const frame = dt * 2;
+    street?.frame({ p: [sim.x, sim.y], heading: sim.heading }, frame);
     for (const b of bodies.values()) {
       const t = b.body.translation();
       const r = b.body.rotation();
@@ -193,7 +244,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
       const start = CopBody.start(u, undefined, GROUND_Y);
       const { tuning } = COPS[u.kind];
       const body = world.createRigidBody(rapier.RigidBodyDesc.dynamic().setTranslation(start.x, start.y + 0.3, start.z).setAngularDamping(tuning.angularDamping).setLinearDamping(tuning.linearDamping).setCcdEnabled(true).setCanSleep(false));
-      bodies.set(u.id, { cop: new CopBody(u, body, start, { world, rapier, game, session, groundY: GROUND_Y, blockers, player }), body, track: [], nowhere: 0, onWall: false });
+      bodies.set(u.id, { cop: new CopBody(u, body, start, { world, rapier, game, session, groundY: GROUND_Y, blockers, player }), body, track: [], nowhere: 0, onWall: false, hit: new Map() });
     }
 
     // What they did.
@@ -224,6 +275,11 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
         if (!touching || Math.max(Math.abs(b.cop.s.vc.currentVehicleSpeed()), Math.hypot(v?.x ?? 0, v?.z ?? 0)) < 1.5) return;
         if (session.copColliders.has(o.handle)) cop = true;
         else if (o.handle === sim.walls?.handle || o.handle === sim.structures?.handle) wall = true;
+        else if (street && o.parent() && o.parent()?.handle !== sim.body.handle && !o.parent()?.isFixed()) {
+          // Once for each thing, unless it's a while later.
+          if (sim.time - (b.hit.get(o.handle) ?? -9) > 2) sum[isCarBody(o.parent()?.userData) ? 'carHits' : 'propHits']++;
+          b.hit.set(o.handle, sim.time);
+        }
       });
       if (cop) sum.copOnCop += frame;
       if (wall) sum.onWall += frame;
@@ -232,7 +288,13 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
       // Getting nowhere: its track over the last 3 s.
       // (A cop waiting its turn behind the others isn't stuck: it has to be trying to move.)
       const { input, driver } = b.cop.s;
-      b.track.push({ p: [t.x, t.z], t: sim.time, trying: input.throttle > 0.25 || driver.mode === 'back' || driver.mode === 'turn' });
+      const report = session.cops.get(u.id);
+      const heading = report?.heading ?? 0;
+      const speed = b.cop.s.vc.currentVehicleSpeed();
+      const toward = speed * Math.cos(Math.atan2(sim.y + t.z, sim.x - t.x) - heading);
+      // Left to itself: not striking, and not just hit.
+      const free = !driver.move && !b.cop.s.drive.crashing;
+      b.track.push({ p: [t.x, t.z], t: sim.time, trying: input.throttle > 0.25 || driver.mode === 'back' || driver.mode === 'turn', heading, side: speed > ODD.fast && Math.abs(input.steer) > ODD.lock ? Math.sign(input.steer) : 0, gap, toward: toward * frame, free });
       while (b.track[0].t < sim.time - 3) b.track.shift();
       const moved = Math.max(...b.track.map((q) => Math.hypot(q.p[0] - t.x, q.p[1] - t.z)));
       if (sim.time - b.track[0].t > 2.8 && moved < 3 && gap > 12 && b.track.filter((q) => q.trying).length > b.track.length * 0.6) {
@@ -240,6 +302,9 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
         sum.stuck += frame;
         sum.longestStuck = Math.max(sum.longestStuck, b.nowhere);
       } else b.nowhere = 0;
+      const odd = oddity(b.track, sim.time, Math.abs(sim.speed), report?.seen ?? false);
+      if (odd) sum[odd] += frame;
+      run.watch?.({ time: sim.time, id: u.id, slot: u.slot, mode: report?.mode ?? '', odd, gap, cop: { p: [t.x, -t.z], heading, speed }, player: { p: [sim.x, sim.y], heading: sim.heading, speed: sim.speed }, body: b.cop });
     }
     if (close >= 1) sum.near1 += frame;
     if (close >= 3) sum.near3 += frame;
@@ -267,7 +332,31 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     wrecked: sum.wrecked / minutes,
     dropped: sum.dropped / minutes,
     hits: sum.hits / minutes,
+    standing: sum.standing / sum.copTime,
+    leaving: sum.leaving / sum.copTime,
+    spinning: sum.spinning / sum.copTime,
+    swerving: sum.swerving / sum.copTime,
+    carHits: sum.carHits / (sum.copTime / 60),
+    propHits: sum.propHits / (sum.copTime / 60),
     speed: sum.speed / sum.time,
     ms: sum.ms / sum.steps,
   };
+}
+
+/** What's odd about a cop's last few seconds (`ODD`), if anything. */
+function oddity(track: { p: [number, number]; t: number; heading: number; side: number; gap: number; toward: number; free: boolean }[], time: number, playerSpeed: number, seen: boolean): Odd | null {
+  const last = track.filter((q) => q.t >= time - ODD.over);
+  const [a, z] = [last[0], last[last.length - 1]];
+  if (z.t - a.t < ODD.over * 0.9 || last.some((q) => !q.free)) return null;
+  let [turned, sides, side] = [0, 0, 0];
+  for (let i = 1; i < last.length; i++) {
+    const d = last[i].heading - last[i - 1].heading;
+    turned += Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+    if (last[i].side && last[i].side !== side) [sides, side] = [sides + 1, last[i].side];
+  }
+  if (turned > ODD.turned) return 'spinning';
+  if (sides >= ODD.sides) return 'swerving';
+  if (last.some((q) => q.gap < ODD.gap) || playerSpeed < ODD.moving) return null;
+  if (Math.hypot(z.p[0] - a.p[0], z.p[1] - a.p[1]) < ODD.still) return 'standing';
+  return seen && -last.reduce((n, q) => n + q.toward, 0) > ODD.away ? 'leaving' : null;
 }
