@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sirenGlow, sirenSpots, SIRENS } from './sirens';
+import { lampFlash, sirenGlow, sirenSpots, SIRENS } from './sirens';
 
 /** Each stretch (start, end in seconds) that `color` is over half bright, over `seconds`, sampled finely. */
 function litSpans(seconds: number, color: 'red' | 'blue'): [number, number][] {
@@ -16,6 +16,42 @@ function litSpans(seconds: number, color: 'red' | 'blue'): [number, number][] {
   }
   return spans;
 }
+
+describe('the head and tail lamps', () => {
+  const round = Array.from({ length: 400 }, (_, i) => (i / 400) * SIRENS.period);
+
+  it('flash exactly with the light bar, the left side with its left half', () => {
+    for (const t of round) {
+      const bar = sirenGlow(t, 'flash');
+      const s = lampFlash(t, true);
+      expect(s.head).toEqual([bar.red, bar.blue]);
+      expect(s.tail).toEqual([bar.red, bar.blue]);
+      // Never both sides at once.
+      expect(Math.min(...s.head)).toBe(0);
+    }
+  });
+
+  it('light the white section on only the last flash of each side', () => {
+    for (const side of [0, 1]) {
+      const white = round.filter((t) => lampFlash(t, true).white[side] > 0.5).length;
+      const red = round.filter((t) => lampFlash(t, true).tail[side] > 0.5).length;
+      expect(white).toBeGreaterThan(0);
+      expect(red / white).toBeCloseTo(SIRENS.pulses, 0);
+    }
+  });
+
+  it('leave a braking cop its brake lights', () => {
+    for (const t of round) {
+      const s = lampFlash(t, true, true);
+      expect(s.tail).toEqual([0, 0]);
+      expect(s.head).toEqual(lampFlash(t, true).head);
+    }
+  });
+
+  it('are as usual with the light bar off', () => {
+    for (const t of round) expect(lampFlash(t, false)).toEqual({ head: [0, 0], tail: [0, 0], white: [0, 0] });
+  });
+});
 
 describe('the light bar', () => {
   it('flashes red, then blue, never both at once', () => {

@@ -74,6 +74,8 @@ export interface CopSighting {
   p: Point;
   seen: boolean;
   distance: number;
+  /** In the camera's view, buildings aside (left out: it may be). */
+  onScreen?: boolean;
 }
 
 /**
@@ -166,16 +168,9 @@ export class GameSession {
   unitsChange = 0;
   /** COPS ALERTED after a run with violations: the LAY LOW bar. */
   layLow: LayLow | null = null;
-  /** The most cop cars on the road at once (the quality's: `setCopCap`). */
-  copCap = 6;
 
   setTeleport(fn: (pose: Pose) => void) {
     this.teleport = fn;
-  }
-
-  /** The most cop cars on the road at once (the graphics quality's). */
-  setCopCap(n: number) {
-    this.copCap = n;
   }
 
   private map: MapData | null = null;
@@ -654,7 +649,7 @@ export class GameSession {
       changed = true;
     }
     const reports = new Map<number, UnitReport>();
-    for (const c of car.cops ?? []) reports.set(c.id, { p: c.p, seen: c.seen });
+    for (const c of car.cops ?? []) reports.set(c.id, { p: c.p, seen: c.seen, onScreen: c.onScreen });
     if (this.watchViolations && this.map) {
       this.watch ??= new ViolationWatch({ graph: this.graph, roads: this.map.roads, signals: this.signals, stopEdges: stopSignEdges(this.graph, this.map.dressing ?? []) });
       // While alerted, speeding goes by the posted limits.
@@ -672,7 +667,7 @@ export class GameSession {
       // The chasing cops on the road (none yet: the chase waits for its first).
       const active = new Set(this.units.active.map((u) => u.id));
       // A patrol or a parked unit that sees the player joins in.
-      for (const u of this.units.watching(reports, car.p)) this.units.spotted(u.id, car.p, reports);
+      for (const u of this.units.watching(reports, car.p)) this.units.spotted(u.id);
       const on = (car.cops ?? []).filter((c) => active.has(c.id) || this.units.get(c.id)?.role === 'chase');
       // Waiting for its first cop to be on the road; after that it goes on even with none
       // (all dropped out, backup on its way).
@@ -689,7 +684,7 @@ export class GameSession {
     }
     if (this.map) {
       const running = this.run !== null;
-      for (const e of this.units.step({ player: this.player, mode: running ? 'run' : this.layLow ? 'alerted' : 'free', level: this.chasing ? this.chase!.level : null, cap: this.copCap, reports, seen: this.chase?.seen ?? false, lastSeen: this.searchCenter() }, dt)) {
+      for (const e of this.units.step({ player: this.player, mode: running ? 'run' : this.layLow ? 'alerted' : 'free', level: this.chasing ? this.chase!.level : null, reports, seen: this.chase?.seen ?? false, lastSeen: this.searchCenter() }, dt)) {
         if (e.type === 'ambush') this.ambushUntil = this.clock + KAMOTE_HUD.ambush;
       }
       if (this.units.roadblockVersion !== this.roadblockVersion) {

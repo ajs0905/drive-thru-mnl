@@ -4,7 +4,8 @@ import { groundNoiseData, tiledNoise } from './groundNoise';
 import { CAR_LIGHT_LIFT, lampsOn, ROAD_LIGHT_Y } from './lightMaterials';
 import { setLook } from './look';
 import { mixLooks } from './looks';
-import { RoadLights } from './roadLights';
+import { PATROL, mostCops, UNITS } from '../kamote/units';
+import { LIT_CARS, RoadLights } from './roadLights';
 import { LENS, streetLights } from './streetLights';
 import { CROSSING_Y, ROAD_LIFT, ROAD_Y } from './cityGeometry';
 
@@ -42,8 +43,10 @@ describe('light on the road', () => {
 
   it('has a place for the player and every cop, gives places back, and does without when full', () => {
     const lights = new RoadLights();
-    const slots = Array.from({ length: 16 }, () => lights.claim());
-    expect(new Set(slots).size).toBe(16);
+    const slots = Array.from({ length: LIT_CARS }, () => lights.claim());
+    expect(new Set(slots).size).toBe(LIT_CARS);
+    // The player, the top level's force, a roadblock waiting, the parked and roaming cops and the wrecks.
+    expect(LIT_CARS).toBeGreaterThanOrEqual(1 + mostCops(4) + 3 + UNITS.idleCount + PATROL.count + UNITS.wrecks);
     expect(slots).not.toContain(-1);
     expect(lights.claim()).toBe(-1);
     lights.release(slots[3]);

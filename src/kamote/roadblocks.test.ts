@@ -52,7 +52,7 @@ describe('chase roadblocks', () => {
 
   it('park cars across the road side by side in a wall, cones in front toward the player', () => {
     const site = { p: [100, 50] as Point, heading: 0, z: 0, w: 10 };
-    const { cars, pieces } = roadblockLayout(site, seeded(), 3, 'tuner', 'wall');
+    const { cars, pieces } = roadblockLayout(site, seeded(), 3, 'highway-sedan', 'wall');
     expect(cars.length).toBe(2);
     for (const c of cars) {
       // Across the road: square to it, give or take.
@@ -68,12 +68,12 @@ describe('chase roadblocks', () => {
       expect(Math.abs(c.p[1] - 50)).toBeLessThanOrEqual(site.w / 2);
     }
     // A wide road: three cars.
-    const wide = roadblockLayout({ ...site, w: 22 }, seeded(), 3, 'tuner', 'wall');
+    const wide = roadblockLayout({ ...site, w: 22 }, seeded(), 3, 'highway-sedan', 'wall');
     expect(wide.cars.length).toBe(3);
   });
 
   /** The widest open stretch across a roadblock (site at the origin facing +x, so across is +y). */
-  function widestGap(site: RoadblockSite, level: number, chaser: 'tuner' | 'interceptor', shape: (typeof ROADBLOCK_SHAPES)[number], seed: number): number {
+  function widestGap(site: RoadblockSite, level: number, chaser: 'highway-sedan' | 'patrol-sedan', shape: (typeof ROADBLOCK_SHAPES)[number], seed: number): number {
     const { cars, pieces } = roadblockLayout(site, seeded(seed), level, chaser, shape);
     const spans = [
       ...cars.map((c) => {
@@ -96,15 +96,15 @@ describe('chase roadblocks', () => {
   it('close the whole road: what the cars leave open gets barricades and drums, with no gap a car fits through', () => {
     for (const shape of ROADBLOCK_SHAPES)
       for (const w of [9, 12, 16, 22])
-        for (const [level, chaser] of [[3, 'tuner'], [4, 'interceptor']] as const) expect(widestGap({ p: [0, 0], heading: 0, z: 0, w }, level, chaser, shape, w)).toBeLessThan(1.2);
+        for (const [level, chaser] of [[3, 'highway-sedan'], [4, 'highway-sedan']] as const) expect(widestGap({ p: [0, 0], heading: 0, z: 0, w }, level, chaser, shape, w)).toBeLessThan(1.2);
   });
 
   it('on a divided road, close the median and the other carriageway beside it too', () => {
     // The carriageway 10 m wide, a 3 m median, the other one 9 m wide on its left.
     for (const shape of ROADBLOCK_SHAPES) {
       const site: RoadblockSite = { p: [0, 0], heading: 0, z: 0, w: 10, span: [-5, 17] };
-      expect(widestGap(site, 4, 'interceptor', shape, 3)).toBeLessThan(1.2);
-      const { pieces } = roadblockLayout(site, seeded(3), 4, 'interceptor', shape);
+      expect(widestGap(site, 4, 'highway-sedan', shape, 3)).toBeLessThan(1.2);
+      const { pieces } = roadblockLayout(site, seeded(3), 4, 'highway-sedan', shape);
       expect(pieces.some((p) => p.kind !== 'cone' && p.p[1] > 9)).toBe(true);
     }
     // On the real map: most roadblock spots on a divided road reach across both carriageways.
@@ -130,22 +130,22 @@ describe('chase roadblocks', () => {
     const site = { p: [0, 0] as Point, heading: 0, z: 0, w: 16 };
     for (const shape of ROADBLOCK_SHAPES) {
       for (let seed = 1; seed < 6; seed++) {
-        const { cars } = roadblockLayout(site, seeded(seed), 4, 'interceptor', shape);
+        const { cars } = roadblockLayout(site, seeded(seed), 4, 'highway-sedan', shape);
         expect(cars.length).toBeGreaterThanOrEqual(2);
         for (const c of cars) expect(Math.abs(c.spot.p[1])).toBeLessThan(site.w / 2);
         for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) expect(dist(cars[i].spot.p, cars[j].spot.p)).toBeGreaterThan(3);
       }
     }
     // Angled: all facing the same way.
-    const angled = roadblockLayout(site, seeded(), 3, 'tuner', 'angled').cars.map((c) => c.spot.heading);
+    const angled = roadblockLayout(site, seeded(), 3, 'highway-sedan', 'angled').cars.map((c) => c.spot.heading);
     for (const h of angled) expect(Math.cos(h - angled[0])).toBeGreaterThan(0.9);
   });
 
   it("are made of the level's cop car or SUVs: light at level 3, light or heavy at 4", () => {
     const site = { p: [0, 0] as Point, heading: 0, z: 0, w: 16 };
-    const kinds = (level: number, chaser: 'tuner' | 'interceptor') => new Set(Array.from({ length: 40 }, (_, i) => roadblockLayout(site, seeded(i + 1), level, chaser).cars.map((c) => c.kind)).flat());
-    expect([...kinds(3, 'tuner')].sort()).toEqual(['light-suv', 'tuner']);
-    expect([...kinds(4, 'interceptor')].sort()).toEqual(['interceptor', 'light-suv', 'suv']);
+    const kinds = (level: number, chaser: 'highway-sedan' | 'patrol-sedan') => new Set(Array.from({ length: 40 }, (_, i) => roadblockLayout(site, seeded(i + 1), level, chaser).cars.map((c) => c.kind)).flat());
+    expect([...kinds(3, 'highway-sedan')].sort()).toEqual(['highway-sedan', 'light-suv']);
+    expect([...kinds(4, 'highway-sedan')].sort()).toEqual(['heavy-suv', 'highway-sedan', 'light-suv']);
   });
 });
 

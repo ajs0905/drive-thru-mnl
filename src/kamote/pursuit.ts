@@ -217,6 +217,7 @@ export const PURSUIT_MOVES = {
  * `squeeze`: a door squeeze is on (both doors swipe at once, whatever the budget);
  * `charge`: it's charging the player (an ambusher, a cop out of a side street): an
  * intercept even from a standstill.
+ * `back`: following behind others, how much further back (m) than the first (`queueBack`).
  */
 export interface Tactic {
   level: number;
@@ -224,6 +225,13 @@ export interface Tactic {
   moves: boolean;
   squeeze?: boolean;
   charge?: boolean;
+  back?: number;
+}
+
+/** Cops following behind hang back for the ones in front: this much (m) each, at most `most` (so a full chase isn't one heap on the player's bumper). */
+export const QUEUE = { each: 7, most: 28 };
+export function queueBack(place: number): number {
+  return Math.min(QUEUE.most, Math.max(0, place) * QUEUE.each);
 }
 
 /** No moves, the usual gap (what tests of the plain driving use). */
@@ -522,7 +530,7 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
       // Already between the player and its block spot: stop right here, facing the player.
       want = 0;
     } else {
-      const back = inFront ? -blockAt : -slotOffset('behind', ahead, false, gap)[0];
+      const back = inFront ? -blockAt : -slotOffset('behind', ahead, false, gap)[0] + (tactic.back ?? 0);
       const spot: Point = [player.p[0] - fx * back, player.p[1] - fy * back];
       aim = spot;
       if (!inFront) {

@@ -24,6 +24,11 @@ describe('QUALITY', () => {
     expect(low.treeDistance).toBeLessThanOrEqual(medium.treeDistance);
     expect(medium.treeDistance).toBeLessThanOrEqual(high.treeDistance);
   });
+  it('has as many cops on every setting, only drawn lighter from nearer on the lower ones', () => {
+    expect(Object.keys(QUALITY.low)).not.toContain('cops');
+    expect(QUALITY.low.copsNear).toBeLessThan(QUALITY.medium.copsNear);
+    expect(QUALITY.medium.copsNear).toBeLessThan(QUALITY.high.copsNear);
+  });
   it('keeps the simple trees on low', () => {
     expect([QUALITY.low.treeModels, QUALITY.medium.treeModels, QUALITY.high.treeModels]).toEqual([false, true, true]);
   });

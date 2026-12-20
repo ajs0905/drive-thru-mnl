@@ -17,7 +17,7 @@
  * - Hot Hatch (the free starter, unupgraded): slower than the Sedan (119 km/h) and gentle
  *   off the line, but light and quick to turn.
  * - Compact Coupe: quicker (144 km/h), with a looser rear that swings out on the throttle.
- * - Supercar: the fastest, low and planted, about an Interceptor's top speed (187 km/h).
+ * - Supercar: the fastest, low and planted (187 km/h), a bit over a Highway Sedan's top speed.
  */
 import { SEDAN, type CarSpec, type Tuning, type WheelSpec } from './spec';
 

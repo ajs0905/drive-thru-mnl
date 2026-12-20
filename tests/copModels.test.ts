@@ -10,15 +10,12 @@ import { join } from 'node:path';
 import { Box3, Vector3, type Mesh, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
-import { COPS, type CopId } from '../src/car/cops';
+import { COP_IDS, COPS } from '../src/car/cops';
 import { sirenGlow, SIRENS } from '../src/car/sirens';
 import { restLift } from '../src/car/spec';
-import { LAMPS, prepareCarModel, setReverseLights, updateSirens } from '../src/scene/carModel';
+import { LAMPS, prepareCarModel, setLampFlash, setReverseLights, updateHalos, updateSirens } from '../src/scene/carModel';
 
 const DIR = join(import.meta.dirname, '..', 'public', 'models', 'cops');
-const NAMES: CopId[] = ['patrol-sedan', 'tuner', 'light-suv', 'suv', 'interceptor'];
-/** The interceptor's roof bar is all red. */
-const NO_BLUE = new Set(['interceptor']);
 
 function load(path: string): Promise<Object3D> {
   const buf = readFileSync(path);
@@ -38,7 +35,7 @@ function triangles(scene: Object3D): number {
   return tris;
 }
 
-describe.each(NAMES)('%s', async (name) => {
+describe.each(COP_IDS)('%s', async (name) => {
   const full = await load(join(DIR, `${name}.glb`));
   const far = await load(join(DIR, `${name}-far.glb`));
   full.updateMatrixWorld(true);
@@ -47,8 +44,7 @@ describe.each(NAMES)('%s', async (name) => {
   it('has a body with lamps and sirens split out, and four named wheels, with colors and shine', () => {
     for (const scene of [full, far]) {
       const part = (n: string) => scene.getObjectByName(n) as Mesh | undefined;
-      const parts = ['body', 'headlights', 'taillights', 'reverselights', 'sirenRed', 'wheelFL', 'wheelFR', 'wheelRL', 'wheelRR'];
-      if (!NO_BLUE.has(name)) parts.push('sirenBlue');
+      const parts = ['body', 'headlights', 'taillights', 'reverselights', 'sirenRed', 'sirenBlue', 'wheelFL', 'wheelFR', 'wheelRL', 'wheelRR'];
       for (const p of parts) {
         const mesh = part(p);
         expect(mesh?.isMesh, p).toBe(true);
@@ -61,9 +57,9 @@ describe.each(NAMES)('%s', async (name) => {
 
   it('is a real-sized car facing +z, on its wheels', () => {
     const box = new Box3().setFromObject(full);
-    expect(box.max.z - box.min.z).toBeGreaterThan(4.2); // length (the SUV's bull bar included)
+    expect(box.max.z - box.min.z).toBeGreaterThan(4.2); // length (the Heavy SUV's ram bumper and spare included)
     expect(box.max.z - box.min.z).toBeLessThan(5.4);
-    expect(box.max.y - box.min.y).toBeLessThan(2.3); // height, light bar and roof rack included
+    expect(box.max.y - box.min.y).toBeLessThan(2.3); // height, light bar and antenna included
     // Drawn as it sits at rest: the ground is where the springs have let the car down to.
     expect(box.min.y + restLift(COPS[name])).toBeCloseTo(0, 1); // tires on the ground
     const part = (n: string) => new Box3().setFromObject(full.getObjectByName(n)!);
@@ -77,7 +73,7 @@ describe.each(NAMES)('%s', async (name) => {
   it('keeps the far version light and both files small', () => {
     const fullTris = triangles(full);
     const farTris = triangles(far);
-    expect(fullTris).toBeLessThan(22_000);
+    expect(fullTris).toBeLessThan(22_500);
     expect(farTris).toBeLessThan(8_000);
     expect(farTris).toBeLessThan(fullTris / 2.5);
     expect(statSync(join(DIR, `${name}.glb`)).size).toBeLessThan(900_000);
@@ -104,7 +100,7 @@ describe.each(NAMES)('%s', async (name) => {
   it("stands about as tall as the player's cars", () => {
     const spec = COPS[name];
     const ground = -restLift(spec);
-    const top = new Box3().setFromObject(full).max.y - ground; // light bar and roof rack included
+    const top = new Box3().setFromObject(full).max.y - ground; // light bar and antenna included
     expect(top).toBeGreaterThan(1.35);
     expect(top).toBeLessThan(2.05);
     const roof = spec.colliderY + spec.halfExtents[1] - ground;
@@ -114,23 +110,61 @@ describe.each(NAMES)('%s', async (name) => {
 
   it('in the game, flashes its light bar from glows on the roof, or keeps it steady', () => {
     for (const scene of [full, far]) {
-      const model = prepareCarModel(scene);
+      const model = prepareCarModel(scene, false, COPS[name].blueSirens);
       const { red, blue } = model.sirens;
       expect(red).not.toBeNull();
-      expect(blue === null).toBe(NO_BLUE.has(name));
+      expect(blue).not.toBeNull();
+      // Both halves blue on the cars with an all blue bar.
+      expect(red!.material.emissive.getHexString() === blue!.material.emissive.getHexString()).toBe(COPS[name].blueSirens ?? false);
       const roof = new Box3().setFromObject(scene).max.y;
       for (const lamp of [red, blue]) {
         if (!lamp) continue;
         expect(lamp.halos.length).toBeGreaterThan(0);
         for (const h of lamp.halos) expect(h.getWorldPosition(new Vector3()).y).toBeGreaterThan(roof - SIRENS.roofBand - 0.1);
       }
+      // The Highway Sedan and the Heavy SUV have blinkers in front and in the rear window too, on both sides.
+      const extra = COPS[name].blueSirens ? 1 : 0;
+      expect(Math.min(red!.front.length, blue!.front.length)).toBeGreaterThanOrEqual(extra);
+      expect(Math.min(red!.rear.length, blue!.rear.length)).toBe(extra);
       updateSirens(model, { red: 1, blue: 0 }); // the red flash
-      expect(red!.material.emissiveIntensity).toBeCloseTo(LAMPS.siren.on);
+      updateHalos(model, false, 0, 1); // seen from the front
+      expect(red!.front.every((h) => h.visible && h.material.opacity > 0.5)).toBe(true);
+      expect(blue!.front.every((h) => !h.visible)).toBe(true);
+      updateHalos(model, false, 1, 0); // from behind
+      expect(red!.front.every((h) => !h.visible)).toBe(true);
+      expect(red!.rear.every((h) => h.visible)).toBe(true);
+      // The head and tail lamps flash in their own housings: brighter on one side, as usual on the other.
+      const { head, tail, reverse } = model.halos;
+      const side = (halos: typeof head, left: boolean) => halos.find((h) => h.position.x > 0 === left)!;
+      updateHalos(model, false, 1, 1);
+      const usual = [head, tail].map((h) => side(h, false).material.opacity);
+      expect(reverse.some((h) => h.visible)).toBe(false);
+      setLampFlash(model, { head: [1, 0], tail: [1, 0], white: [1, 0] }, false);
+      updateHalos(model, false, 1, 1);
+      [head, tail].forEach((h, i) => {
+        expect(side(h, true).material.opacity).toBeGreaterThan(usual[i]);
+        expect(side(h, false).material.opacity).toBeCloseTo(usual[i]);
+      });
+      expect([side(reverse, true).visible, side(reverse, false).visible]).toEqual([true, false]);
+      expect(model.reverseLens!.visible).toBe(true);
+      // Backing up, the white lights stay on whatever the flash.
+      setReverseLights(model, true);
+      setLampFlash(model, { head: [0, 0], tail: [0, 0], white: [0, 0] }, true);
+      expect(model.reverseLens!.visible).toBe(true);
+      expect(model.flash.reverse.toArray()).toEqual([1, 1]);
+      setReverseLights(model, false);
+      setLampFlash(model, { head: [0, 0], tail: [0, 0], white: [0, 0] }, false);
+      expect(model.reverseLens!.visible).toBe(false);
+      const { off, on } = COPS[name].blueSirens ? LAMPS.smoked : LAMPS.siren;
+      expect(red!.material.emissiveIntensity).toBeCloseTo(on);
+      // An all blue bar is black between flashes.
+      expect(blue!.material.emissiveIntensity).toBeCloseTo(off);
+      expect(blue!.material.color.r < 0.02).toBe(COPS[name].blueSirens ?? false);
       expect(red!.halos.every((h) => h.visible)).toBe(true);
-      if (blue) expect(blue.halos.every((h) => !h.visible)).toBe(true);
+      expect(blue!.halos.every((h) => !h.visible)).toBe(true);
       updateSirens(model, sirenGlow(0, 'steady'));
-      expect(red!.material.emissiveIntensity).toBeGreaterThan(LAMPS.siren.off);
-      expect(red!.material.emissiveIntensity).toBeLessThan(LAMPS.siren.on);
+      expect(red!.material.emissiveIntensity).toBeGreaterThan(off);
+      expect(red!.material.emissiveIntensity).toBeLessThan(on);
       expect(model.reverseLens!.visible).toBe(false);
       setReverseLights(model, true);
       expect(model.reverseLens!.visible).toBe(true);

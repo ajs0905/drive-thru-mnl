@@ -65,12 +65,14 @@ describe('cop specs', () => {
       expect(COPS[id].farModel).toBe(`models/cops/${id}-far.glb`);
       expect(COPS[id].sirens).toBe(true);
     }
+    // All blue light bars tell the level 3 and 4 cars from the ones they share a body with.
+    expect(COP_IDS.filter((id) => COPS[id].blueSirens)).toEqual(['highway-sedan', 'heavy-suv']);
   });
 
   it('are found by id for ?drive=, and nothing else is', () => {
-    expect(copById('tuner')).toBe(COPS.tuner);
-    expect(copById('interceptor')).toBe(COPS.interceptor);
-    for (const bad of [null, undefined, '', 'sedan', 'TUNER', 'toString', '__proto__']) expect(copById(bad)).toBeNull();
+    expect(copById('highway-sedan')).toBe(COPS['highway-sedan']);
+    expect(copById('heavy-suv')).toBe(COPS['heavy-suv']);
+    for (const bad of [null, undefined, '', 'sedan', 'LIGHT-SUV', 'tuner', 'toString', '__proto__']) expect(copById(bad)).toBeNull();
   });
 
   it('line up one behind the other behind the start, facing the same way', () => {

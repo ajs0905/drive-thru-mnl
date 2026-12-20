@@ -38,7 +38,7 @@ export const TAKEDOWN = {
 };
 
 /** Each cop car's HP. */
-export const COP_HP: Record<CopId, number> = { 'patrol-sedan': 165, tuner: 180, interceptor: 225, 'light-suv': 285, suv: 390 };
+export const COP_HP: Record<CopId, number> = { 'patrol-sedan': 165, 'highway-sedan': 200, 'light-suv': 285, 'heavy-suv': 390 };
 
 /** What a cop hit, for its damage. */
 export type HitBy = 'player' | 'cop' | 'traffic' | 'wall';
@@ -60,8 +60,8 @@ export const SMOKE = { light: 0.5, heavy: 0.25 };
 export const WEIGHT = {
   base: 0.7,
   cruise: 0.75,
-  attack: { 'patrol-sedan': 1.4, tuner: 1.4, interceptor: 1.6, 'light-suv': 1.8, suv: 2.5 } as Record<CopId, number>,
-  roadblock: { 'patrol-sedan': 0.8, tuner: 0.8, interceptor: 0.9, 'light-suv': 1.4, suv: 3 } as Record<CopId, number>,
+  attack: { 'patrol-sedan': 1.4, 'highway-sedan': 1.5, 'light-suv': 1.8, 'heavy-suv': 2.5 } as Record<CopId, number>,
+  roadblock: { 'patrol-sedan': 0.8, 'highway-sedan': 0.85, 'light-suv': 1.4, 'heavy-suv': 3 } as Record<CopId, number>,
   ease: 3,
 };
 

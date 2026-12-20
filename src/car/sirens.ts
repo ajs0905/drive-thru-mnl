@@ -7,6 +7,11 @@
  * stays lit and dark long enough to show at 30 frames a second. The bar is a small part
  * of the screen; for anyone sensitive to flashing lights, a device set to reduce motion
  * makes it glow steady instead.
+ *
+ * The head and tail lamps flash with it (`lampFlash`), from inside their own housings: the
+ * car's left side with the bar's left half, then the right, so the whole car pulses as one.
+ * They only ever get brighter than usual, never darker: at night the road stays lit by
+ * lamps that are on, and a braking cop still looks like one.
  */
 
 export type SirenMode = 'off' | 'flash' | 'steady';
@@ -22,8 +27,8 @@ export const SIRENS = {
   fade: 0.12,
   /** Both colors' glow in steady mode (0..1). */
   steady: 0.65,
-  /** Lamps lower than this far below the top of the bar (m) get no glow sprite (grille lights). */
-  roofBand: 0.3,
+  /** Lamps lower than this far below the top of the bar (m) aren't the bar's: the blinkers in the grille, bumper and rear window. */
+  roofBand: 0.2,
   /** Lamp pieces closer than this (m) count as one lamp. */
   join: 0.3,
 };
@@ -55,16 +60,40 @@ export function sirenGlow(time: number, mode: SirenMode, out: SirenGlow = { red:
   return out;
 }
 
+/** How far into a flash a car's lamps are (0: as usual, to 1), left and right: headlights, the tail lamps' red, and their white reverse section. */
+export interface LampFlash {
+  head: [number, number];
+  tail: [number, number];
+  white: [number, number];
+}
+
+/**
+ * The lamps `time` seconds in, in step with `sirenGlow` (`on`: the light bar is flashing).
+ * Each side flashes in its half's turn; the white section joins in on the last flash of it.
+ * Braking, the red stays at its brake light.
+ */
+export function lampFlash(time: number, on: boolean, braking = false, out: LampFlash = { head: [0, 0], tail: [0, 0], white: [0, 0] }): LampFlash {
+  const phase = (((time / SIRENS.period) % 1) + 1) % 1;
+  for (const side of [0, 1]) {
+    const h = phase * 2 - side;
+    const level = on && h >= 0 && h < 1 ? flashes(h) : 0;
+    out.head[side] = level;
+    out.tail[side] = braking ? 0 : level;
+    out.white[side] = h * SIRENS.pulses >= SIRENS.pulses - 1 ? level : 0;
+  }
+  return out;
+}
+
 type Vec3 = [number, number, number];
 
 /**
  * Where a siren mesh's glows go: the separate lamps on the roof bar. Triangles that share
  * corners make a piece; pieces close together are one lamp; lamps well below the top of
- * the bar (grille or bumper lights) are left out; and a lamp across both sides of the car
- * gets a glow on each side. Positions are xyz triples; `index` lists triangle corners
+ * the bar (blinkers in the grille, bumper and rear window) are left out, or with `low` they're the only
+ * ones; and a lamp across both sides of the car gets a glow on each side. Positions are xyz triples; `index` lists triangle corners
  * (null: every three vertices make a triangle).
  */
-export function sirenSpots(position: ArrayLike<number>, index: ArrayLike<number> | null): Vec3[] {
+export function sirenSpots(position: ArrayLike<number>, index: ArrayLike<number> | null, low = false): Vec3[] {
   const count = position.length / 3;
   if (count === 0) return [];
   // Pieces: union-find over shared corners.
@@ -111,7 +140,7 @@ export function sirenSpots(position: ArrayLike<number>, index: ArrayLike<number>
       return c;
     };
     const all = center(verts);
-    if (all[1] < barTop - SIRENS.roofBand) continue;
+    if (all[1] < barTop - SIRENS.roofBand !== low) continue;
     const xs = verts.map((v) => position[v * 3]);
     if (Math.min(...xs) < -0.1 && Math.max(...xs) > 0.1) {
       spots.push(center(verts.filter((v) => position[v * 3] >= 0)), center(verts.filter((v) => position[v * 3] < 0)));

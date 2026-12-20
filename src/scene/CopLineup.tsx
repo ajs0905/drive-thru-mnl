@@ -1,5 +1,5 @@
 /**
- * For testing the cop cars (`?cops`): the five of them parked in a row behind where the
+ * For testing the cop cars (`?cops`): the four of them parked in a row behind where the
  * drive starts, light bars on. Each is a level of detail switch between its full model and
  * its lighter `-far` one (COP_LOD), so driving away shows the swap. They're only drawn
  * (no physics), so the car drives through them.
@@ -13,10 +13,10 @@ import { useEffect, useMemo } from 'react';
 import { Box3, LOD, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { COP_IDS, COP_LOD, COPS, lineupSpots } from '../car/cops';
-import { sirenGlow, SIRENS } from '../car/sirens';
+import { lampFlash, sirenGlow, SIRENS } from '../car/sirens';
 import { headingOfDirection } from '../car/spawn';
 import type { FindReset } from '../car/vehicle';
-import { contactShadow, placeShadow, placeSunShadow, prepareCarModel, sunShadowMesh, updateHalos, updateSirens, type CarModel } from './carModel';
+import { contactShadow, placeShadow, placeSunShadow, prepareCarModel, setLampFlash, sunShadowMesh, updateHalos, updateSirens, type CarModel } from './carModel';
 
 const URLS = COP_IDS.flatMap((id) => [COPS[id].model, COPS[id].farModel!]).map((path) => `${import.meta.env.BASE_URL}${path}`);
 
@@ -47,8 +47,8 @@ export function CopLineup({
     const spots = lineupSpots(spawn.position[0], spawn.position[2], spawn.yaw, COP_IDS.length);
     return COP_IDS.map((id, i) => {
       const spec = COPS[id];
-      const near = prepareCarModel(gltfs[i * 2].scene);
-      const far = prepareCarModel(gltfs[i * 2 + 1].scene);
+      const near = prepareCarModel(gltfs[i * 2].scene, false, spec.blueSirens);
+      const far = prepareCarModel(gltfs[i * 2 + 1].scene, false, spec.blueSirens);
       const [x, z, yaw] = spots[i];
       const pose = findReset?.(x, groundY, z, headingOfDirection(Math.sin(yaw), Math.cos(yaw)));
       const surface = pose && Math.hypot(pose.x - x, pose.z - z) < SURFACE_REACH ? pose.y : groundY;
@@ -86,6 +86,7 @@ export function CopLineup({
       const facing = c.forward.dot(toCamera.copy(state.camera.position).sub(c.lod.position).normalize());
       for (const m of c.models) {
         updateSirens(m, glow);
+        setLampFlash(m, lampFlash(state.clock.elapsedTime + i * SIRENS.period * 0.37, !reduceFlashing), false);
         updateHalos(m, false, -facing, facing);
       }
     });

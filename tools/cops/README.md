@@ -1,22 +1,27 @@
 # Cop car models (Kamote Mode)
 
-The five police cars in `public/models/cops/` are not modelled by hand: these scripts
+The four police cars in `public/models/cops/` are not modelled by hand: these scripts
 generate them. To change a car, edit its numbers in `build.py` and rebuild.
 
 | Car | File | Role |
 | --- | --- | --- |
-| Patrol sedan | `patrol-sedan.glb` | Alert 1 |
-| Tuner | `tuner.glb` | Alert 2 |
-| Light SUV | `light-suv.glb` | Alert 3 ambusher |
-| SUV | `suv.glb` | Heavy |
-| Interceptor | `interceptor.glb` | Fast |
+| Patrol Sedan | `patrol-sedan.glb` | Chases at alert 1 and 2 |
+| Highway Sedan | `highway-sedan.glb` | Chases at alert 3 and 4 |
+| Light SUV | `light-suv.glb` | Rams at alert 3 |
+| Heavy SUV | `heavy-suv.glb` | Rams at alert 4 |
+
+The Highway Sedan is the Patrol Sedan's body with its own kit (`highway_kit`: grille, push
+bumper, wheels), and the Heavy SUV the Light SUV's (`heavy_kit`: ram bumper, bigger wheels);
+both have blue strobes in the rear window (`window_strobes`).
+Their light bars are blue on both halves, and the game smokes the lenses (`LAMPS.smoked` in
+`src/scene/carModel.ts`), so they look black until they flash; the other two are red and blue.
 
 Each car also has a `-far.glb`: the same car with about a quarter of the triangles (no door
 lines, handles or raised edges, simpler wheels), for cops far from the camera.
 
 All shapes are original. The real cars named in the Kamote Mode plan were only references
 for proportions; there are no logos, badges or real insignia, and the seal, the
-"POLICE" text and the `RP-` unit numbers (on the number plates too) are made up.
+"POLICE" text and the `CTP-` unit numbers (on the number plates too) are made up.
 
 ## Rebuilding
 
@@ -29,7 +34,7 @@ bodies are drawn as they sit on their springs (`sag`, like the player's cars in 
 Needs Python 3 with numpy, scipy and Pillow (`python3 -m pip install numpy scipy pillow`).
 
 ```sh
-python3 tools/cops/build.py public/models/cops              # all five, full and far
+python3 tools/cops/build.py public/models/cops              # all four, full and far
 python3 tools/cops/build.py public/models/cops light-suv    # just one car
 ```
 
@@ -51,11 +56,11 @@ DejaVu fonts). Delete the PNGs before committing.
 ## The files
 
 - `build.py`: one function per car (body shape as key points along its length, livery,
-  lamps, kit), the shared parts (light bar, mirrors, handles, wings, exhausts) and the
+  lamps, kit), the shared parts (light bar, mirrors, handles, exhausts) and the
   overlap check.
 - `geom.py`: the body generator (cross-sections lofted along the car, rounded, bent so the
   nose, tail and glass curve in plan view), decals projected onto the body, stripes, text.
-- `wheels.py`: the five wheel designs (lathed tires, spokes, brake discs, calipers).
+- `wheels.py`: the four wheel designs (lathed tires, spokes, brake discs).
 - `glbio.py`: reads and writes the game's car format (below), with smooth normals.
 - `render.py`, `sheet.py`: previews.
 
@@ -65,7 +70,8 @@ Same as `public/models/sedan.glb` (see `tools/car-to-glb.ts`): one material, col
 per vertex, a `_SHINE` value per vertex (0 matte, 1 paint, 2 glass, 3 metal), indexed
 triangles with smooth normals and crisp creases. Nodes:
 
-- `car` > `body` > `headlights`, `taillights`, `sirenRed`, `sirenBlue` (the interceptor's
-  bar is all red, so it has no `sirenBlue`), and `wheelFL`, `wheelFR`, `wheelRL`, `wheelRR`
+- `car` > `body` > `headlights`, `taillights`, `sirenRed`, `sirenBlue` (the bar's two halves,
+  flashing in turn: on an all blue bar `sirenRed` glows blue too), `runninglights`
+  (light blades and bumper lamps that don't flash, on the cars that have them), and `wheelFL`, `wheelFR`, `wheelRL`, `wheelRR`
   under `car`.
 - +Y up, +Z forward, +X the car's left, meters.

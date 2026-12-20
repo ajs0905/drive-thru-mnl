@@ -7,7 +7,7 @@
  *   player, and a violation in its sight starts a chase (game/session.ts).
  * - **Patrol**: lights off, cruising by the rules (one-ways kept, right-hand lane) to its
  *   next stop; it looks for the player too.
- * - **Chase** and **ambush**: lights on. It plans a route about once a second (on the
+ * - **Chase** and **ambush** (a rammer coming in): lights on. It plans a route about once a second (on the
  *   cops' roads, which go against one-ways) to the player while it sees them; to the
  *   radio's last call while another cop does (kamote/chase.ts `RADIO`: where they were and
  *   on the way they were going since); else to where they were last seen and on down
@@ -49,9 +49,10 @@
  * flyover structures. What it sees and how close it is goes to the drive session each
  * frame, and a crash of the player's while touching it counts as a hit on a cop (ramming).
  *
- * Drawn like the parked test cops: full model near, the lighter one past COP_LOD.far,
- * light bar flashing (steady with reduced motion), lamp halos, brake lights, a blob
- * shadow. Flipped or lost, a chasing cop is put back behind the player, an idle one where
+ * Drawn like the parked test cops: full model near, the lighter one past the quality's
+ * `copsNear`, light bar flashing and the head and tail lamps with it (all steady with
+ * reduced motion), lamp halos, brake lights, a blob shadow. It also reports whether it's in the
+ * camera's view: a cop's car is never taken away in plain view (kamote/units.ts). Flipped or lost, a chasing cop is put back behind the player, an idle one where
  * it was parked.
  *
  * The two models and their level of detail switch are made in one `useMemo`: React's
@@ -61,22 +62,22 @@
 import { useFrame, useLoader } from '@react-three/fiber';
 import { RigidBody, useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
-import { LOD, Quaternion, Vector3 } from 'three';
+import { Frustum, LOD, Matrix4, Quaternion, Sphere, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { DriveInput } from '../car/controls';
-import { COP_LOD, COPS } from '../car/cops';
-import { sirenGlow } from '../car/sirens';
+import { COPS, isSuv } from '../car/cops';
+import { lampFlash, sirenGlow, SIRENS } from '../car/sirens';
 import { headingOfDirection, yawForHeading } from '../car/spawn';
 import { wheelHardPoint, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, poseLost, resetOnGround, setupWheels, stepVehicle, type FindReset, type ResetPose, type VehicleController } from '../car/vehicle';
 import type { GameSession } from '../game/session';
 import { CHASE, COOLDOWN } from '../kamote/chase';
-import { aheadSlot, boosted, catchUp, catchUpDistance, cutoffTarget, OVERTAKE, roadSlot, type RoadSpot, endMove, FEELER_ANGLE, feelerReach, huntTarget, newCatchUp, newDriver, pursue, PURSUIT, PURSUIT_MOVES, roadGuess, SEARCH, searchRing, travelling, setRoute, spawnBehind, tacticFor, wantsRoute, type Feelers, type Moving, type Spot } from '../kamote/pursuit';
+import { aheadSlot, boosted, catchUp, catchUpDistance, cutoffTarget, OVERTAKE, roadSlot, type RoadSpot, endMove, FEELER_ANGLE, feelerReach, huntTarget, newCatchUp, newDriver, pursue, PURSUIT, PURSUIT_MOVES, queueBack, roadGuess, SEARCH, searchRing, travelling, setRoute, spawnBehind, tacticFor, wantsRoute, type Feelers, type Moving, type Spot } from '../kamote/pursuit';
 import { pitSpin, ramRoll, ramShove, swipeShove } from '../kamote/tactics';
 import { COP_HP, copRoll, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, smokeStage, tiltStep, weighted, weightFor, WEIGHT, type HitBy } from '../kamote/takedowns';
 import { PATROL, type Unit } from '../kamote/units';
 import { drivePassing, openGaps, PASSING, passRoadblock, roadblockAhead, sampleAcross, type ChaseRoadblock, type Gap } from '../kamote/roadblocks';
-import { contactShadow, placeShadow, placeSunShadow, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
+import { contactShadow, placeShadow, placeSunShadow, prepareCarModel, setBrakeLights, setLampFlash, setReverseLights, sunShadowMesh, updateHalos, updateSirens, type CarModel } from './carModel';
 import { CarSurroundings } from './carSurroundings';
 import { lampsOn } from './lightMaterials';
 import { setCarIndoor } from './carShine';
@@ -134,6 +135,7 @@ export function CopCar({
   reduceFlashing = false,
   roadLights,
   shades = false,
+  near: nearest,
 }: {
   /** Its unit (kamote/units.ts), read every frame: the role and slot change under it. */
   unit: Unit;
@@ -152,17 +154,19 @@ export function CopCar({
   roadLights?: RoadLights;
   /** Buildings throw shadows (Medium and High): a car in one throws none of its own. */
   shades?: boolean;
+  /** From this far from the camera (m) it's drawn with its lighter model. */
+  near: number;
 }) {
   const spec = COPS[unit.kind];
   const [nearGltf, farGltf] = useLoader(GLTFLoader, [spec.model, spec.farModel ?? spec.model].map((m) => `${import.meta.env.BASE_URL}${m}`));
   const { models, lod } = useMemo(() => {
-    const near = prepareCarModel(nearGltf.scene);
-    const far = prepareCarModel(farGltf.scene);
+    const near = prepareCarModel(nearGltf.scene, false, spec.blueSirens);
+    const far = prepareCarModel(farGltf.scene, false, spec.blueSirens);
     const l = new LOD();
     l.addLevel(near.root, 0);
-    l.addLevel(far.root, COP_LOD.far);
+    l.addLevel(far.root, nearest);
     return { models: [near, far], lod: l };
-  }, [nearGltf, farGltf]);
+  }, [nearGltf, farGltf, spec, nearest]);
   const shadow = useMemo(() => contactShadow(spec), [spec]);
   const sunShadow = useMemo(() => sunShadowMesh(), []);
   const around = useMemo(() => new CarSurroundings((unit.id % 7) / 7), [unit.id]);
@@ -324,10 +328,10 @@ export function CopCar({
         // spot like a hive mind. Nobody seeing them: where they were last seen and on, then
         // searching round there.
         let target = player;
-        const suv = unit.kind === 'suv' || unit.kind === 'light-suv';
+        const suv = isSuv(unit.kind);
         // The chase's move budget says whether it may start a move; an ambusher always may (charging the player is what it's for).
         const charging = unit.role === 'ambush' || unit.charge > 0;
-        const tactic = { ...tacticFor(alert, suv, charging || game.moves.free(unit.id, game.clock, alert)), squeeze: unit.squeeze > 0, charge: charging };
+        const tactic = { ...tacticFor(alert, suv, charging || game.moves.free(unit.id, game.clock, alert)), squeeze: unit.squeeze > 0, charge: charging, back: queueBack(unit.queue) };
         if (s.seen || !chase?.lastSeen) s.search = null;
         else if (chase.seen && chase.radio) {
           s.search = null;
@@ -433,6 +437,8 @@ export function CopCar({
 
   const at = useMemo(() => ({ cop: new Vector3(), from: new Vector3(), toCamera: new Vector3(), fwd: new Vector3(), quat: new Quaternion() }), []);
   const glow = useMemo(() => ({ red: 0, blue: 0 }), []);
+  const flash = useMemo(() => lampFlash(0, false), []);
+  const view = useMemo(() => ({ frustum: new Frustum(), matrix: new Matrix4(), ball: new Sphere(new Vector3(), spec.halfExtents[2] + 0.5) }), [spec]);
   useFrame((state, frameDt) => {
     const s = sim.current;
     const vc = s.vc;
@@ -459,7 +465,9 @@ export function CopCar({
       smoke.burst(hood.x, hood.y, hood.z);
     }
     smoke.update(paused ? 0 : Math.min(frameDt, 0.1), hood.x, hood.y, hood.z, unit.role === 'disabled' ? 3 : smokeStage(s.hp, COP_HP[unit.kind]));
-    sirenGlow(state.clock.elapsedTime, !lights ? 'off' : reduceFlashing ? 'steady' : 'flash', glow);
+    // Each cop in its own time, so a line of them doesn't flash as one.
+    const flashTime = state.clock.elapsedTime + unit.id * SIRENS.period * 0.37;
+    sirenGlow(flashTime, !lights ? 'off' : reduceFlashing ? 'steady' : 'flash', glow);
     const decks = game.hideouts?.decks ?? [];
     const inside = decks.length > 0 && underDeck(decks, [at.cop.x, -at.cop.z], at.cop.y - BODY_ABOVE_GROUND) ? 1 : 0;
     s.indoor += (inside - s.indoor) * Math.min(1, frameDt * 5);
@@ -468,10 +476,13 @@ export function CopCar({
     // Backing up, the brake key is the reverse: white lights, no brake lights.
     const reversing = vc.currentVehicleSpeed() < -0.3 && !dark;
     const braking = s.drive.braking && !reversing && !dark;
+    // The head and tail lamps flash with the light bar, a side at a time.
+    lampFlash(flashTime, lights && !reduceFlashing, braking, flash);
     for (const m of models) {
       updateSirens(m, glow);
       setBrakeLights(m, braking);
       setReverseLights(m, reversing);
+      setLampFlash(m, flash, reversing);
       updateHalos(m, braking, dark ? 0 : -facing, dark ? 0 : facing, reversing);
       if (dark) lampsOff(m);
       setCarIndoor(m.shell, s.indoor);
@@ -485,7 +496,7 @@ export function CopCar({
       n++;
     }
     around.update(rapier, blockers[0], at.cop.x, n > 0 ? y / n : at.cop.y, at.cop.z, at.fwd.x, at.fwd.z, spec.halfExtents[2], lampsOn() && !dark, shades, Math.min(frameDt, 0.1));
-    roadLights?.set(slot.current, { x: at.cop.x, z: at.cop.z, fx: at.fwd.x, fz: at.fwd.z, half: spec.halfExtents[2], ground: n > 0 ? y / n : null, braking, walls: around.walls, dark, siren: glow }, Math.min(frameDt, 0.1));
+    roadLights?.set(slot.current, { x: at.cop.x, z: at.cop.z, fx: at.fwd.x, fz: at.fwd.z, half: spec.halfExtents[2], ground: n > 0 ? y / n : null, braking, walls: around.walls, dark, siren: glow, blueSirens: spec.blueSirens }, Math.min(frameDt, 0.1));
     placeShadow(shadow, at.cop.x, n > 0 ? y / n : null, at.cop.z, Math.atan2(at.fwd.x, at.fwd.z));
     placeSunShadow(sunShadow, at.cop.x, n > 0 ? y / n : null, at.cop.z, Math.atan2(at.fwd.x, at.fwd.z), spec, around.sun);
 
@@ -501,7 +512,9 @@ export function CopCar({
     const mode = unit.role === 'idle' || unit.role === 'patrol' || unit.role === 'disabled' ? unit.role : unit.role === 'block' ? 'roadblock' : unit.role === 'lurk' ? 'side street' : unit.role === 'leave' ? 'leaving' : `${unit.role === 'ambush' ? 'ambush' : unit.slot} ${s.search ? 'search' : s.driver.mode}${unit.squeeze > 0 ? ' squeeze' : ''}`;
     const doing = s.boost > 0.005 ? `${mode}, +${Math.round(s.boost * 100)}%` : mode;
     const parked = unit.role === 'idle' || unit.role === 'block' || unit.role === 'lurk' || unit.role === 'disabled';
-    report(session, unit.id, at.cop, headingOfDirection(at.fwd.x, at.fwd.z), vc.currentVehicleSpeed(), s.seen, distance, lights, doing, parked ? null : (s.driver.route?.points ?? null), parked || unit.role === 'patrol' ? null : s.driver.aim);
+    view.ball.center.copy(at.cop);
+    const onScreen = view.frustum.setFromProjectionMatrix(view.matrix.multiplyMatrices(state.camera.projectionMatrix, state.camera.matrixWorldInverse)).intersectsSphere(view.ball);
+    report(session, unit.id, at.cop, headingOfDirection(at.fwd.x, at.fwd.z), vc.currentVehicleSpeed(), s.seen, distance, lights, onScreen, doing, parked ? null : (s.driver.route?.points ?? null), parked || unit.role === 'patrol' ? null : s.driver.aim);
   });
 
   return (
@@ -517,9 +530,9 @@ export function CopCar({
 }
 
 /** The cop's report to the drive session, for the chase (game/session.ts) and the maps, and what it's doing and its route for the `?debug` minimap. */
-function report(session: DriveSession, id: number, at: Vector3, heading: number, speed: number, seen: boolean, distance: number, lights: boolean, mode: string, route: CopReport['route'], aim: CopReport['aim']) {
+function report(session: DriveSession, id: number, at: Vector3, heading: number, speed: number, seen: boolean, distance: number, lights: boolean, onScreen: boolean, mode: string, route: CopReport['route'], aim: CopReport['aim']) {
   const r = session.cops.get(id);
-  const now = { x: at.x, y: -at.z, heading, speed, seen, distance, lights, mode, route, aim };
+  const now = { x: at.x, y: -at.z, heading, speed, seen, distance, lights, onScreen, mode, route, aim };
   if (r) Object.assign(r, now);
   else session.cops.set(id, now);
 }
@@ -671,8 +684,9 @@ function gapsAt(world: ReturnType<typeof useRapier>['world'], rapier: ReturnType
 }
 
 /** Head and tail lamps off (a disabled cop). */
-function lampsOff(m: { lamps: { head: { emissiveIntensity: number }; tail: { emissiveIntensity: number } } }) {
+function lampsOff(m: CarModel) {
   m.lamps.head.emissiveIntensity = m.lamps.tail.emissiveIntensity = 0;
+  if (m.lamps.running) m.lamps.running.emissiveIntensity = 0;
 }
 
 /** A crash of the player's into the cop. */

@@ -8,7 +8,7 @@ import type { GameSession } from '../../game/session';
 import type { MapViewData } from '../../geometry/mapView';
 import type { Point } from '../../map/types';
 import { FINES, PAYOUT } from '../../kamote/chase';
-import { LINEUP } from '../../kamote/units';
+import { mostCops } from '../../kamote/units';
 import { VIOLATIONS, type ViolationKind } from '../../kamote/violations';
 import { clock, distance, price, sentence } from '../format';
 import { AppMap } from './AppMap';
@@ -216,7 +216,7 @@ const CARDS: { title: string; body: ReactNode }[] = [
             <div key={n}>
               <b>ALERT {n}</b>
               <Bars level={n} />
-              <strong>{LINEUP[n - 1].chasers}</strong>
+              <strong>{mostCops(n)}</strong>
               <small>cops max</small>
               <strong className="fine">{price(FINES[n - 1])}</strong>
               <small>fine</small>

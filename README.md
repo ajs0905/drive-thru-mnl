@@ -26,7 +26,7 @@ Free-roam low-poly arcade driving across Metro Manila's real streets, starting i
 
 | | |
 | :---: | :---: |
-| ![A Hot Hatch pulling into a glowing green drop-off bay on 34th Street, BGC](docs/images/cargo.jpg) | ![A Compact Coupe side rammed by an Interceptor on 34th Street, BGC, with more cop cars spread out behind, light bars on](docs/images/pursuit.jpg) |
+| ![A Hot Hatch pulling into a glowing green drop-off bay on 34th Street, BGC](docs/images/cargo.jpg) | ![A Compact Coupe side rammed by a cop car on 34th Street, BGC, with more cop cars spread out behind, light bars on](docs/images/pursuit.jpg) |
 | Cargo runs | Police pursuit |
 
 W A S D or the arrow keys to drive, Space for the handbrake, R to reset, M for the map, Esc for the tablet (it pauses the game); Touch controls for mobile are supported as well. All controls, the modes and the testing options: [Controls & modes](docs/PLAYING.md).
@@ -146,7 +146,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1173 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1174 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 

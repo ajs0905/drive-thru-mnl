@@ -15,8 +15,11 @@
  * (a lit lens lying over the unlit one in the body). A lamp's glow is tinted by its vertex
  * colors, so one material lights a tail lamp's red lens and the brighter line in it. Halos fade out as their lamp turns away from the
  * camera, so headlights don't glow through the car seen from behind. A cop's roof light
- * bar (car/sirens.ts) has a red and a blue lamp material whose glow `updateSirens` sets each
- * frame, with a halo over each lamp of the bar, seen from all around. Each halo is drawn
+ * bar (car/sirens.ts) has a lamp material for each half (red and blue, or both blue) whose
+ * glow `updateSirens` sets each frame, with a halo over each lamp of the bar, seen from all
+ * around; with it on, the head and tail lamps and the white reverse section flash a side at a
+ * time inside their housings (`setLampFlash`: one material for both sides still, its shader
+ * brightens the side it's told to). Each halo is drawn
  * pulled toward the camera (`HALO.toward`): it used to sit just in front of its lamp and
  * the car's own bumper cut it off at most angles; buildings, always farther away than
  * that, still hide it.
@@ -42,11 +45,12 @@ import {
   ShaderMaterial,
   Sprite,
   SpriteMaterial,
+  Vector2,
   Vector3,
   type Object3D,
 } from 'three';
 import type { CarSpec, WheelName } from '../car/spec';
-import { sirenSpots, type SirenGlow } from '../car/sirens';
+import { sirenSpots, type LampFlash, type SirenGlow } from '../car/sirens';
 import { contactMaterial, OVER_LIGHTS, SHADOW_LIFT, shadowQuad, sunShadowMaterial } from './contactShadow';
 import { LOOK } from './look';
 import { withCarShine } from './carShine';
@@ -56,11 +60,13 @@ export interface CarModel {
   /** The body (with its lamps), posed separately from the wheels for pitch and roll. */
   body: Object3D;
   wheels: Record<WheelName, Object3D>;
-  lamps: { head: MeshLambertMaterial; tail: MeshLambertMaterial; reverse: MeshBasicMaterial };
+  lamps: { head: MeshLambertMaterial; tail: MeshLambertMaterial; reverse: MeshBasicMaterial; running: MeshLambertMaterial | null };
   halos: { head: Sprite[]; tail: Sprite[]; reverse: Sprite[] };
+  /** How far into a flash the lamps are (0..1), x on the car's left and y on its right (car/sirens.ts `lampFlash`); for the reverse lights, how lit each is. */
+  flash: { head: Vector2; tail: Vector2; reverse: Vector2 };
   /** The lit reverse lenses, shown while backing up (the unlit ones are part of the body). */
   reverseLens: Mesh | null;
-  /** The roof light bar's red and blue lamps, on the cars that have one. */
+  /** The roof light bar's two halves, on the cars that have one (`red` may be a blue one too: `blueSirens`). */
   sirens: { red: SirenLamp | null; blue: SirenLamp | null };
   /** The painted shell's material (everything but the lamps): its indoor setting (carShine.ts `setCarIndoor`). */
   shell: MeshLambertMaterial;
@@ -70,6 +76,13 @@ export interface CarModel {
 export interface SirenLamp {
   material: MeshLambertMaterial;
   halos: Sprite[];
+  /** Over its blinkers in the grille and bumper, and in the rear window, if it has any: smaller, seen from that end (`updateHalos`). */
+  front: Sprite[];
+  rear: Sprite[];
+  /** Its glow when off and at full flash. */
+  glow: { off: number; on: number };
+  /** This frame's glow (0..1). */
+  level: number;
 }
 
 /** Halo size (m) and strength: tail halos dim and small, bigger and full while braking; headlights in between. */
@@ -80,6 +93,10 @@ export const HALO = {
   reverse: { color: '#ffffff', size: 0.45, opacity: 0.55 },
   /** Light bar halos at full flash (they shrink and fade with the lamp). */
   siren: { red: '#ff2a1a', blue: '#2f62ff', size: 1.1, opacity: 0.85 },
+  /** The same over the blinkers in the grille, bumper and rear window. */
+  blinker: { size: 0.6, opacity: 0.8 },
+  /** At the height of a cop's flash: the headlights' and tail lamps' halos, and the white section's. */
+  flash: { head: { size: 1.35, opacity: 1 }, tail: { size: 0.85, opacity: 0.75 }, white: { size: 0.75, opacity: 0.95 } },
   /** How far in front of the lamp face the glow sits (m). */
   offset: 0.15,
   /** How far toward the camera the glow is drawn (m), so the car's own body never cuts it off. */
@@ -91,8 +108,12 @@ export const LAMPS = {
   head: { color: '#fff1d0', intensity: 0.85 },
   tail: { color: '#ffffff', idle: 0.7, braking: 2.6 },
   reverse: { color: '#ffffff' },
+  /** How much brighter a cop's lamps get at the height of a flash (added, in shares of their usual glow). */
+  flash: { head: 3.2, tail: 2.8 },
   /** Light bar lamps: a faint glow when off, `on` at full flash. */
   siren: { red: '#ff1a10', blue: '#2a5cff', off: 0.06, on: 3 },
+  /** An all blue bar's lamps (`blueSirens`), smoked: black until they flash (`color` times the lens's blue). */
+  smoked: { color: '#141414', off: 0, on: 4.5 },
 };
 
 /** The headlight flare texture: a round core and a horizontal streak, `aspect` times as wide as tall. */
@@ -110,22 +131,27 @@ export function restoreShine(geometry: BufferGeometry) {
 
 /**
  * A copy of the loaded model with the city's flat Lambert look (colors are per vertex), plus
- * the shine. `studio`: for the Showroom, always in bright light (carShine.ts).
+ * the shine. `studio`: for the Showroom, always in bright light (carShine.ts). `blueSirens`:
+ * both halves of its light bar are blue.
  */
-export function prepareCarModel(scene: Object3D, studio = false): CarModel {
+export function prepareCarModel(scene: Object3D, studio = false, blueSirens = false): CarModel {
   const root = new Group();
   root.add(scene.clone(true));
   // Both sides: the model is a thin shell, and from a camera pressed close to it (backing
   // into a wall) the inside of the far panels would otherwise show through as holes.
   const material = withCarShine(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), 'player', undefined, studio);
-  const lamp = (color: string, intensity: number) =>
-    tintedGlow(new MeshLambertMaterial({ vertexColors: true, emissive: color, emissiveIntensity: intensity, toneMapped: false }));
-  const head = lamp(LAMPS.head.color, LAMPS.head.intensity);
-  const tail = lamp(LAMPS.tail.color, LAMPS.tail.idle);
-  const reverse = new MeshBasicMaterial({ color: LAMPS.reverse.color, toneMapped: false });
-  const sirenRed = root.getObjectByName('sirenRed') ? lamp(LAMPS.siren.red, LAMPS.siren.off) : null;
-  const sirenBlue = root.getObjectByName('sirenBlue') ? lamp(LAMPS.siren.blue, LAMPS.siren.off) : null;
-  const lampMaterials: Record<string, Material | null> = { headlights: head, taillights: tail, reverselights: reverse, sirenRed, sirenBlue };
+  const lamp = (color: string, intensity: number, sides?: Flashing) =>
+    tintedGlow(new MeshLambertMaterial({ vertexColors: true, emissive: color, emissiveIntensity: intensity, toneMapped: false }), sides);
+  const flash = { head: new Vector2(), tail: new Vector2(), reverse: new Vector2() };
+  const head = lamp(LAMPS.head.color, LAMPS.head.intensity, { level: flash.head, gain: LAMPS.flash.head });
+  const tail = lamp(LAMPS.tail.color, LAMPS.tail.idle, { level: flash.tail, gain: LAMPS.flash.tail });
+  // The light blades and bumper lamps some cops have: on like the headlights, but never flashing.
+  const running = root.getObjectByName('runninglights') ? lamp(LAMPS.head.color, LAMPS.head.intensity) : null;
+  const reverse = oneSideLit(new MeshBasicMaterial({ color: LAMPS.reverse.color, toneMapped: false }), flash.reverse);
+  const sirenRed = root.getObjectByName('sirenRed') ? lamp(blueSirens ? LAMPS.siren.blue : LAMPS.siren.red, blueSirens ? LAMPS.smoked.off : LAMPS.siren.off) : null;
+  const sirenBlue = root.getObjectByName('sirenBlue') ? lamp(LAMPS.siren.blue, blueSirens ? LAMPS.smoked.off : LAMPS.siren.off) : null;
+  if (blueSirens) for (const m of [sirenRed, sirenBlue]) m?.color.set(LAMPS.smoked.color);
+  const lampMaterials: Record<string, Material | null> = { headlights: head, taillights: tail, reverselights: reverse, runninglights: running, sirenRed, sirenBlue };
   root.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
@@ -139,9 +165,11 @@ export function prepareCarModel(scene: Object3D, studio = false): CarModel {
   const glow = haloTexture();
   const flare = flareTexture();
   const haloMaterial = (color: string, map: DataTexture) => towardCamera(new SpriteMaterial({ map, color, blending: AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
-  const tailHalo = haloMaterial(HALO.tail.color, glow);
-  const headHalo = haloMaterial(HALO.head.color, flare);
-  const reverseHalo = haloMaterial(HALO.reverse.color, glow);
+  // A material each side, so each can flash on its own.
+  const pair = (color: string, map: DataTexture) => [haloMaterial(color, map), haloMaterial(color, map)];
+  const tailHalo = pair(HALO.tail.color, glow);
+  const headHalo = pair(HALO.head.color, flare);
+  const reverseHalo = pair(HALO.reverse.color, glow);
   const part = (name: string) => root.getObjectByName(name) as Mesh | undefined;
   const halos = {
     tail: addHalos(part('taillights'), tailHalo, -HALO.offset),
@@ -150,21 +178,25 @@ export function prepareCarModel(scene: Object3D, studio = false): CarModel {
   };
   const reverseLens = part('reverselights') ?? null;
   if (reverseLens) reverseLens.visible = false;
-  const redHalo = sirenRed && haloMaterial(HALO.siren.red, glow);
-  const blueHalo = sirenBlue && haloMaterial(HALO.siren.blue, glow);
-  const sirenLamp = (name: string, m: MeshLambertMaterial | null, haloMat: SpriteMaterial | null): SirenLamp | null => {
+  // A material for the roof bar's, and one each for the front and the rear blinkers', which also fade with the angle.
+  const sirenHalo = (color: string) => [0, 1, 2].map(() => haloMaterial(color, glow));
+  const redHalo = sirenRed && sirenHalo(blueSirens ? HALO.siren.blue : HALO.siren.red);
+  const blueHalo = sirenBlue && sirenHalo(HALO.siren.blue);
+  const sirenLamp = (name: string, m: MeshLambertMaterial | null, haloMats: SpriteMaterial[] | null): SirenLamp | null => {
     const mesh = root.getObjectByName(name) as Mesh | undefined;
-    if (!m || !haloMat || !mesh?.isMesh) return null;
+    if (!m || !haloMats || !mesh?.isMesh) return null;
     const g = mesh.geometry;
-    const halos = sirenSpots(g.getAttribute('position').array, g.getIndex()?.array ?? null).map(([x, y, z]) => {
-      const sprite = new Sprite(haloMat);
+    const spots = (low: boolean) => sirenSpots(g.getAttribute('position').array, g.getIndex()?.array ?? null, low);
+    const low = spots(true);
+    const [halos, front, rear] = [spots(false), low.filter((p) => p[2] > 0), low.filter((p) => p[2] <= 0)].map((at, i) => at.map(([x, y, z]) => {
+      const sprite = new Sprite(haloMats[i]);
       sprite.position.set(x, y, z);
       sprite.renderOrder = 2;
       sprite.visible = false;
       mesh.add(sprite);
       return sprite;
-    });
-    return { material: m, halos };
+    }));
+    return { material: m, halos, front, rear, glow: blueSirens ? LAMPS.smoked : LAMPS.siren, level: 0 };
   };
   const sirens = { red: sirenLamp('sirenRed', sirenRed, redHalo), blue: sirenLamp('sirenBlue', sirenBlue, blueHalo) };
   const wheels = {} as Record<WheelName, Object3D>;
@@ -178,25 +210,60 @@ export function prepareCarModel(scene: Object3D, studio = false): CarModel {
     root,
     body,
     wheels,
-    lamps: { head, tail, reverse },
+    lamps: { head, tail, reverse, running },
     halos,
+    flash,
     reverseLens,
     sirens,
     shell: material,
     dispose: () => {
-      [material, head, tail, reverse, tailHalo, headHalo, reverseHalo, sirenRed, sirenBlue, redHalo, blueHalo].forEach((m) => m?.dispose());
+      [material, head, tail, reverse, running, ...tailHalo, ...headHalo, ...reverseHalo, sirenRed, sirenBlue, ...(redHalo ?? []), ...(blueHalo ?? [])].forEach((m) => m?.dispose());
       [glow, flare].forEach((t) => t.dispose());
     },
   };
 }
 
-/** Tints a lamp's glow with its vertex colors. */
-function tintedGlow<M extends MeshLambertMaterial>(material: M): M {
+/** A lamp that flashes a side at a time: `level` x on the car's left and y on its right (0..1), `gain` the glow added at 1, in shares of the usual. */
+interface Flashing {
+  level: Vector2;
+  gain: number;
+}
+
+const SIDE_VERTEX = '#include <begin_vertex>\nvLampSide = position.x;';
+
+/** Draws a flat lamp only on the sides that are on (x the car's left, y its right): off, the unlit lens under it shows. */
+function oneSideLit(material: MeshBasicMaterial, sides: Vector2): MeshBasicMaterial {
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.rgb;');
+    shader.uniforms.uSides = { value: sides };
+    shader.vertexShader = `varying float vLampSide;\n${shader.vertexShader.replace('#include <begin_vertex>', SIDE_VERTEX)}`;
+    shader.fragmentShader = `uniform vec2 uSides;\nvarying float vLampSide;\n${shader.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif ((vLampSide > 0.0 ? uSides.x : uSides.y) < 0.5) discard;')}`;
   };
-  material.customProgramCacheKey = () => 'lamp-tinted-glow';
+  material.customProgramCacheKey = () => 'lamp-one-side';
   return material;
+}
+
+/** Tints a lamp's glow with its vertex colors, and flashes it (`sides`). */
+function tintedGlow<M extends MeshLambertMaterial>(material: M, sides?: Flashing): M {
+  material.onBeforeCompile = (shader) => {
+    const glow = '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.rgb;';
+    if (sides) {
+      shader.uniforms.uSides = { value: sides.level };
+      shader.uniforms.uGain = { value: sides.gain };
+      shader.vertexShader = `varying float vLampSide;\n${shader.vertexShader.replace('#include <begin_vertex>', SIDE_VERTEX)}`;
+      shader.fragmentShader = `uniform vec2 uSides;\nuniform float uGain;\nvarying float vLampSide;\n${shader.fragmentShader.replace('#include <emissivemap_fragment>', `${glow}\ntotalEmissiveRadiance *= 1.0 + uGain * (vLampSide > 0.0 ? uSides.x : uSides.y);`)}`;
+    } else shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', glow);
+  };
+  material.customProgramCacheKey = () => (sides ? 'lamp-tinted-glow-sides' : 'lamp-tinted-glow');
+  return material;
+}
+
+/** The lamps' flash for this frame (car/sirens.ts `lampFlash`), after `setReverseLights`; the halos follow in `updateHalos`. Backing up, the white section just stays on. */
+export function setLampFlash(model: CarModel, flash: LampFlash, reversing: boolean) {
+  model.flash.head.set(flash.head[0], flash.head[1]);
+  model.flash.tail.set(flash.tail[0], flash.tail[1]);
+  if (reversing) return;
+  model.flash.reverse.set(flash.white[0], flash.white[1]);
+  if (model.reverseLens) model.reverseLens.visible = Math.max(flash.white[0], flash.white[1]) >= 0.5;
 }
 
 /** Brake lights on or off. */
@@ -206,6 +273,7 @@ export function setBrakeLights(model: CarModel, on: boolean) {
 
 /** Reverse lights on (backing up) or off. */
 export function setReverseLights(model: CarModel, on: boolean) {
+  model.flash.reverse.setScalar(on ? 1 : 0);
   if (model.reverseLens) model.reverseLens.visible = on;
 }
 
@@ -217,7 +285,8 @@ export function updateSirens(model: CarModel, glow: SirenGlow) {
 
 function setSiren(lamp: SirenLamp | null, level: number) {
   if (!lamp) return;
-  lamp.material.emissiveIntensity = LAMPS.siren.off + (LAMPS.siren.on - LAMPS.siren.off) * level;
+  lamp.level = level;
+  lamp.material.emissiveIntensity = lamp.glow.off + (lamp.glow.on - lamp.glow.off) * level;
   setHalos(lamp.halos, HALO.siren.size * (0.6 + 0.4 * level), HALO.siren.opacity * level);
 }
 
@@ -227,17 +296,41 @@ function setSiren(lamp: SirenLamp | null, level: number) {
  */
 export function updateHalos(model: CarModel, braking: boolean, facingTail: number, facingHead: number, reversing = false) {
   const t = braking ? HALO.tail.braking : HALO.tail.idle;
-  setHalos(model.halos.tail, t.size, t.opacity * Math.sqrt(Math.max(0, facingTail)));
-  setHalos(model.halos.head, HALO.head.size, HALO.head.opacity * Math.sqrt(Math.max(0, facingHead)), FLARE.aspect);
-  setHalos(model.halos.reverse, HALO.reverse.size, reversing ? HALO.reverse.opacity * Math.sqrt(Math.max(0, facingTail)) : 0);
+  const fromBack = Math.sqrt(Math.max(0, facingTail));
+  const fromFront = Math.sqrt(Math.max(0, facingHead));
+  flashHalos(model.halos.tail, t, HALO.flash.tail, model.flash.tail, fromBack);
+  flashHalos(model.halos.head, HALO.head, HALO.flash.head, model.flash.head, fromFront, FLARE.aspect);
+  for (const s of [model.sirens.red, model.sirens.blue]) {
+    if (!s) continue;
+    const size = HALO.blinker.size * (0.6 + 0.4 * s.level);
+    setHalos(s.front, size, HALO.blinker.opacity * s.level * fromFront);
+    setHalos(s.rear, size, HALO.blinker.opacity * s.level * fromBack);
+  }
+  if (reversing) setHalos(model.halos.reverse, HALO.reverse.size, HALO.reverse.opacity * fromBack);
+  else flashHalos(model.halos.reverse, { size: HALO.reverse.size, opacity: 0 }, HALO.flash.white, model.flash.reverse, fromBack);
 }
 
-function setHalos(sprites: Sprite[], size: number, opacity: number, aspect = 1) {
+interface Glow {
+  size: number;
+  opacity: number;
+}
+
+/** Halos between their usual look and a flash's, by how far into it their side is (`level`, 0..1); `facing` fades them with the angle. */
+function flashHalos(sprites: Sprite[], usual: Glow, flash: Glow, level: Vector2, facing: number, aspect = 1) {
   for (const sprite of sprites) {
-    sprite.scale.set(size * aspect, size, 1);
-    sprite.material.opacity = opacity;
-    sprite.visible = opacity > 0.01;
+    const u = sprite.position.x >= 0 ? level.x : level.y;
+    setHalo(sprite, usual.size + (flash.size - usual.size) * u, (usual.opacity + (flash.opacity - usual.opacity) * u) * facing, aspect);
   }
+}
+
+function setHalos(sprites: Sprite[], size: number, opacity: number) {
+  for (const sprite of sprites) setHalo(sprite, size, opacity);
+}
+
+function setHalo(sprite: Sprite, size: number, opacity: number, aspect = 1) {
+  sprite.scale.set(size * aspect, size, 1);
+  sprite.material.opacity = opacity;
+  sprite.visible = opacity > 0.01;
 }
 
 /** Pitch and roll of the body (radians; see car/bodyMotion.ts). */
@@ -314,11 +407,11 @@ export function lampCenters(geometry: BufferGeometry): Vector3[] {
   return sums.flatMap((v, i) => (counts[i] > 0 ? [v.divideScalar(counts[i])] : []));
 }
 
-/** One halo sprite per lamp, `dz` meters in front of (or behind) it, attached to the lamp mesh. */
-function addHalos(lamp: Mesh | undefined, material: SpriteMaterial, dz: number): Sprite[] {
+/** One halo sprite per lamp (the left one's material first, if the sides have their own), `dz` meters in front of (or behind) it, attached to the lamp mesh. */
+function addHalos(lamp: Mesh | undefined, materials: SpriteMaterial[], dz: number): Sprite[] {
   if (!lamp) return [];
   return lampCenters(lamp.geometry).map((c) => {
-    const sprite = new Sprite(material);
+    const sprite = new Sprite(materials[c.x >= 0 ? 0 : materials.length - 1]);
     sprite.position.set(c.x, c.y, c.z + dz);
     sprite.renderOrder = 2;
     lamp.add(sprite);

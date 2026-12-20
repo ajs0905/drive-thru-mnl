@@ -94,13 +94,11 @@ DESIGNS = {
     # rim size as a share of the radius, spoke layout, colors
     'sedan': dict(rim=0.64, kind='double', count=5, spread=0.16, w=(0.030, 0.024), color='#3a3f45', lip='#4a5058',
                   cap='#151617', concave=0.012, rotor='#7d8187'),
-    'tuner': dict(rim=0.70, kind='single', count=10, w=(0.026, 0.020), color='#b38b3a', lip='#cfae62',
-                  cap='#2a2b2e', concave=0.024, rotor='#7d8187'),
-    'suv': dict(rim=0.56, kind='wide', count=6, w=(0.055, 0.085), color='#1f2124', lip='#2b2e32',
-                cap='#2b2e32', concave=0.0, rotor='#5f6368', beadlock=True, tread=True),
+    'heavy': dict(rim=0.56, kind='wide', count=6, w=(0.055, 0.085), color='#1f2124', lip='#2b2e32',
+                cap='#2b2e32', concave=0.0, rotor='#5f6368', tread=True),
     'light-suv': dict(rim=0.64, kind='split', count=6, spread=0.20, w=(0.042, 0.022), color='#c3c8ce', lip='#d6dade',
                       cap='#2a2c30', concave=0.016, rotor='#7d8187'),
-    'interceptor': dict(rim=0.72, kind='split', count=6, spread=0.14, w=(0.034, 0.020), color='#17181a', lip='#26282b',
+    'highway': dict(rim=0.72, kind='split', count=6, spread=0.14, w=(0.034, 0.020), color='#17181a', lip='#26282b',
                         cap='#0f1011', concave=0.030, rotor='#8a8e94'),
 }
 
@@ -165,28 +163,4 @@ def make_wheel(radius, width, design, lod=False):
         pts = [c + (x_hub - 0.005, -s, -s), c + (x_hub - 0.005, s, -s), c + (x_hub - 0.005, s, s), c + (x_hub - 0.005, -s, s),
                c + (x_hub + 0.012, -s, -s), c + (x_hub + 0.012, s, -s), c + (x_hub + 0.012, s, s), c + (x_hub + 0.012, -s, s)]
         m.add(hexa(pts, '#9aa0a8', 3))
-    if D.get('beadlock') and not lod:
-        for k in range(16):
-            a = k * 2 * np.pi / 16
-            c = np.array([0, np.cos(a), np.sin(a)]) * (rim_r - 0.004)
-            s = 0.009
-            pts = [c + (xo - 0.012, -s, -s), c + (xo - 0.012, s, -s), c + (xo - 0.012, s, s), c + (xo - 0.012, -s, s),
-                   c + (xo + 0.002, -s, -s), c + (xo + 0.002, s, -s), c + (xo + 0.002, s, s), c + (xo + 0.002, -s, s)]
-            m.add(hexa(pts, '#9aa0a8', 3))
     return m.clean(), dict(face=face, rotor_x=rotor_x, rim_r=rim_r, x_hub=x_hub)
-
-
-def caliper(design_info, radius, color):
-    """Brake caliper for a left wheel at angle `a` (wheel space), fixed to the body."""
-    rr = design_info['rim_r'] * 0.70
-    x0 = design_info['rotor_x'] - 0.022
-    x1 = design_info['rotor_x'] + 0.030
-    m = Mesh()
-    angs = np.linspace(-0.42, 0.42, 4)
-    for a0, a1 in zip(angs[:-1], angs[1:]):
-        pts = []
-        for x in (x0, x1):
-            for (a, r) in ((a0, rr - 0.04), (a0, rr + 0.045), (a1, rr + 0.045), (a1, rr - 0.04)):
-                pts.append((x, r * np.cos(a), r * np.sin(a)))
-        m.add(hexa(pts, color, 1))
-    return m

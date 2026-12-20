@@ -8,8 +8,8 @@ import { Color, Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three
 import type { SirenGlow } from '../car/sirens';
 import { beamFan, beamMaterial, CAR_LIGHT_LIFT, lampsOn, lightQuad, tailMaterial, washMaterial } from './lightMaterials';
 
-/** The player, the cops (eight at most), and the parked line-up for testing. */
-const CARS = 16;
+/** The player and the cops: a full chase at the top level, a roadblock waiting, the cops about and the wrecks. */
+export const LIT_CARS = 32;
 export const ROAD_LIGHTS = {
   /** Headlights: color, how far they reach and how wide the light gets (m, half). */
   beam: { color: [0.74, 0.67, 0.53], reach: 11, wide: 8.5 },
@@ -34,6 +34,8 @@ export interface CarLights {
   /** Disabled, or hiding with its lights off. */
   dark?: boolean;
   siren?: SirenGlow;
+  /** Its light bar is all blue. */
+  blueSirens?: boolean;
 }
 
 const [m, q, at, size, up, none, c] = [new Matrix4(), new Quaternion(), new Vector3(), new Vector3(), new Vector3(0, 1, 0), new Quaternion(), new Color()];
@@ -48,8 +50,8 @@ export class RoadLights {
   private readonly beams: InstancedMesh;
   private readonly tails: InstancedMesh;
   private readonly washes: InstancedMesh;
-  private readonly free = Array.from({ length: CARS }, (_, i) => CARS - 1 - i);
-  private readonly red = new Float32Array(CARS);
+  private readonly free = Array.from({ length: LIT_CARS }, (_, i) => LIT_CARS - 1 - i);
+  private readonly red = new Float32Array(LIT_CARS);
 
   constructor() {
     const quad = lightQuad();
@@ -64,9 +66,9 @@ export class RoadLights {
       this.group.add(out);
       return out;
     };
-    this.beams = mesh(beamMaterial(), CARS, beamFan());
-    this.tails = mesh(tailMaterial(), CARS);
-    this.washes = mesh(washMaterial(), CARS * 2);
+    this.beams = mesh(beamMaterial(), LIT_CARS, beamFan());
+    this.tails = mesh(tailMaterial(), LIT_CARS);
+    this.washes = mesh(washMaterial(), LIT_CARS * 2);
     this.group.visible = false;
   }
 
@@ -108,7 +110,7 @@ export class RoadLights {
     this.tails.setColorAt(slot, c.setRGB(tail.color[0], tail.color[1], tail.color[2]).multiplyScalar(this.red[slot]));
     for (const i of [0, 1]) {
       const glow = (i === 0 ? car.siren?.red : car.siren?.blue) ?? 0;
-      const color = i === 0 ? siren.red : siren.blue;
+      const color = i === 0 && !car.blueSirens ? siren.red : siren.blue;
       put(this.washes, slot * 2 + i, 0, i === 0 ? siren.side : -siren.side, glow > 0 ? siren.reach : 0, siren.reach, false);
       this.washes.setColorAt(slot * 2 + i, c.setRGB(color[0], color[1], color[2]).multiplyScalar(glow));
     }

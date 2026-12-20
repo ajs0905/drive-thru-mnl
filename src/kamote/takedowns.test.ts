@@ -26,7 +26,7 @@ describe('hard crashes', () => {
 
   it('still rolls a cop braced for a move from a hard hit, less the heavier it is', () => {
     // A heavy SUV ramming (the heaviest a chasing cop gets): a 15 m/s hit (54 km/h) still tips it.
-    expect(copRoll(crashRoll(15, TAKEDOWN.byPlayer), WEIGHT.attack.suv)).toBeGreaterThan(2.7);
+    expect(copRoll(crashRoll(15, TAKEDOWN.byPlayer), WEIGHT.attack['heavy-suv'])).toBeGreaterThan(2.7);
     expect(copRoll(4, 2)).toBeLessThan(copRoll(4, 1));
     expect(copRoll(4, 0.75)).toBe(4);
   });
@@ -72,8 +72,9 @@ describe('cop HP', () => {
     expect(crashDamage(25, damageShare('player', true, false))).toBeGreaterThanOrEqual(COP_HP['patrol-sedan']);
     // Ramming traffic hard doesn't do it on its own.
     expect(crashDamage(30, damageShare('traffic', false, false))).toBeLessThan(COP_HP['patrol-sedan'] / 2);
-    expect(COP_HP.suv).toBeGreaterThan(COP_HP.interceptor);
-    expect(COP_HP['light-suv']).toBeGreaterThan(COP_HP['patrol-sedan']);
+    expect(COP_HP['heavy-suv']).toBeGreaterThan(COP_HP['light-suv']);
+    expect(COP_HP['light-suv']).toBeGreaterThan(COP_HP['highway-sedan']);
+    expect(COP_HP['highway-sedan']).toBeGreaterThan(COP_HP['patrol-sedan']);
   });
 
   it('smokes as it goes, disabled at none or tilted over long enough', () => {
@@ -108,12 +109,12 @@ describe('cop HP', () => {
 
 describe('cop weights', () => {
   it('light just driving, heavy in a move (the heavy SUV most), by car at a roadblock', () => {
-    expect(weightFor('tuner', 'cruise')).toBeLessThan(1);
-    expect(weightFor('tuner', 'cruise')).toBeGreaterThanOrEqual(WEIGHT.base);
-    expect(weightFor('suv', 'attack')).toBeGreaterThan(weightFor('light-suv', 'attack'));
-    expect(weightFor('light-suv', 'attack')).toBeGreaterThan(weightFor('tuner', 'attack'));
-    expect(weightFor('suv', 'roadblock')).toBeGreaterThan(1);
-    expect(weightFor('tuner', 'roadblock')).toBeLessThan(1);
+    expect(weightFor('highway-sedan', 'cruise')).toBeLessThan(1);
+    expect(weightFor('highway-sedan', 'cruise')).toBeGreaterThanOrEqual(WEIGHT.base);
+    expect(weightFor('heavy-suv', 'attack')).toBeGreaterThan(weightFor('light-suv', 'attack'));
+    expect(weightFor('light-suv', 'attack')).toBeGreaterThan(weightFor('highway-sedan', 'attack'));
+    expect(weightFor('heavy-suv', 'roadblock')).toBeGreaterThan(1);
+    expect(weightFor('highway-sedan', 'roadblock')).toBeLessThan(1);
   });
 
   it('scale the engine and brakes with the mass, so a heavier car drives the same', () => {

@@ -66,7 +66,7 @@ const PARAMS = new URLSearchParams(window.location.search);
 const MAP_VIEW = PARAMS.has('cam') || PARAMS.get('view') === 'map';
 /** Frame rate, draw calls and triangles in a corner: `?debug` (and always in the map view), or turned on in Settings. */
 const DEBUG = MAP_VIEW || PARAMS.has('debug');
-/** For testing the cars: `?drive=tuner` (or another cop id) drives that cop, `?drive=supercar` (or another player's car) drives it without buying it, `?cops` parks all five cops behind the start. */
+/** For testing the cars: `?drive=highway-sedan` (or another cop id) drives that cop, `?drive=supercar` (or another player's car) drives it without buying it, `?cops` parks all four cops behind the start. */
 const DRIVE_CAR = PARAMS.get('drive');
 const COP_LINEUP = PARAMS.has('cops');
 /** For testing Kamote Mode's chase: `?chase` starts one a moment after driving starts (as Go live in KamoteCam does). */
@@ -410,7 +410,6 @@ export default function App() {
     if (map) game.setMap(map);
     game.setTeleport((pose) => session.requestTeleport(pose));
   }, [map, game, session]);
-  useEffect(() => game.setCopCap(settings.cops), [game, settings]);
   const viewData = useMemo(() => (map ? mapViewData(map) : null), [map]);
   const streetAt = useMemo(() => (map ? streetNameLookup(map) : null), [map]);
   const roadblocks = useMemo(() => (map ? roadblocksFor(map, ROAD_Y) : null), [map]);
@@ -774,6 +773,7 @@ export default function App() {
                 game={game}
                 traffic={MAP_VIEW ? 0 : settings.traffic}
                 trafficNear={settings.trafficNear}
+                copsNear={settings.copsNear}
                 signalsNear={settings.dressingMid}
                 car={DRIVE_CAR}
                 playerCar={playerCar}

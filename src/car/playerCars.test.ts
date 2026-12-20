@@ -11,7 +11,7 @@ describe("the player's cars", () => {
 
   it('finds a car to test by id (`?drive=`), and nothing for anything else', () => {
     for (const id of PLAYER_CAR_IDS) expect(playerCarById(id)).toBe(PLAYER_CARS[id]);
-    for (const id of [null, '', 'sedan', 'tuner', '__proto__']) expect(playerCarById(id)).toBeUndefined();
+    for (const id of [null, '', 'sedan', 'highway-sedan', '__proto__']) expect(playerCarById(id)).toBeUndefined();
   });
 
   const ratio = (s: typeof SEDAN) => s.tuning.engineForce / 2 / ((s.tuning.frictionSlip * s.mass * GRAVITY) / 4);

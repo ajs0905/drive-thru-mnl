@@ -23,6 +23,7 @@ export function Cops({
   reduceFlashing,
   roadLights,
   shades,
+  near,
 }: {
   game: GameSession;
   session: DriveSession;
@@ -37,6 +38,8 @@ export function Cops({
   roadLights?: RoadLights;
   /** Buildings throw shadows (Medium and High): a car in one throws none of its own. */
   shades?: boolean;
+  /** From this far from the camera (m) they're drawn with their lighter models (the quality's `copsNear`). */
+  near: number;
 }) {
   useSyncExternalStore(game.subscribe, () => (game.ready ? game.units.version : -1));
   if (!game.ready) return null;
@@ -46,7 +49,7 @@ export function Cops({
         .filter((u) => u.live)
         .map((u) => (
           <Suspense key={u.id} fallback={null}>
-            <CopCar unit={u} game={game} session={session} groundY={groundY} findReset={findReset} blockers={blockers} player={player} paused={paused} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} />
+            <CopCar unit={u} game={game} session={session} groundY={groundY} findReset={findReset} blockers={blockers} player={player} paused={paused} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} near={near} />
           </Suspense>
         ))}
     </>

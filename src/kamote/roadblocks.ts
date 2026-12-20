@@ -200,7 +200,7 @@ export const ROADBLOCK_SHAPES: RoadblockShape[] = ['wall', 'vee', 'stagger', 'an
 
 /** The cars a roadblock is made of, by alert level: the level's own cop car, or SUVs (light ones at level 3, light or heavy at 4). */
 function carsFor(level: number, chaser: CopId): CopId[] {
-  return level >= 4 ? [chaser, 'light-suv', 'suv'] : [chaser, 'light-suv'];
+  return level >= 4 ? [chaser, 'light-suv', 'heavy-suv'] : [chaser, 'light-suv'];
 }
 
 /**
@@ -208,7 +208,7 @@ function carsFor(level: number, chaser: CopId): CopId[] {
  * `ROADBLOCKS`), by alert level (`level`, its cop car `chaser`): a layout picked by chance
  * (`shape` to choose one), each car a little off its exact place.
  */
-export function roadblockLayout(site: RoadblockSite, random: () => number, level = 3, chaser: CopId = 'tuner', shape?: RoadblockShape): { shape: RoadblockShape; cars: { spot: Spot; kind: CopId }[]; pieces: (RoadblockProp & { kind: LooseKind })[] } {
+export function roadblockLayout(site: RoadblockSite, random: () => number, level = 3, chaser: CopId = 'highway-sedan', shape?: RoadblockShape): { shape: RoadblockShape; cars: { spot: Spot; kind: CopId }[]; pieces: (RoadblockProp & { kind: LooseKind })[] } {
   const R = ROADBLOCKS;
   const [fx, fy] = [Math.cos(site.heading), Math.sin(site.heading)];
   const [lx, ly] = [-fy, fx];

@@ -21,6 +21,8 @@ export interface CopReport {
   seen: boolean;
   distance: number;
   lights: boolean;
+  /** In the camera's view (buildings aside). */
+  onScreen: boolean;
   mode: string;
   route: [number, number][] | null;
   /** Where it's steering for right now (`?debug`), or null. */

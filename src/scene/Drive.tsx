@@ -21,7 +21,7 @@
  * columns and gate posts in a third one (`posts`: the cops' feelers feel them, the camera
  * doesn't), their light posts, signs and gate arms knockable like the street furniture
  * (deckProps.ts), and the cars in their stalls pooled like the street's. For testing its
- * cars, `car` swaps the player's car (`?drive=` a cop or any player's car) and `lineup` parks the five cops
+ * cars, `car` swaps the player's car (`?drive=` a cop or any player's car) and `lineup` parks the four cops
  * behind the start (`?cops`, CopLineup.tsx).
  *
  * The player's car is the one picked in the Showroom (`playerCar`, car/playerCars.ts).
@@ -92,6 +92,7 @@ export default function Drive({
   game,
   traffic = 0,
   trafficNear = 90,
+  copsNear = 60,
   signalsNear = 300,
   car,
   playerCar,
@@ -119,6 +120,8 @@ export default function Drive({
   /** Cars of traffic to keep around the player (0: none), and how far (m) they're drawn as full models. */
   traffic?: number;
   trafficNear?: number;
+  /** Cop cars are drawn with their full model out to this distance (m, the quality's). */
+  copsNear?: number;
   /** How far (m) the traffic lights' lamps are drawn lit (as far as the poles themselves). */
   signalsNear?: number;
   /** For testing: the id of a cop car (car/cops.ts) or a player's car (car/playerCars.ts, owned or not) to drive instead of the picked one; anything else means the picked one. */
@@ -220,7 +223,7 @@ export default function Drive({
       )}
       {game && session && <RunDriver game={game} session={session} paused={paused} />}
       {session && damageStores.length > 0 && <DamageCount stores={damageStores} session={session} />}
-      {game && session && <Cops game={game} session={session} groundY={GROUND_Y} findReset={findReset} blockers={sightBlockers} player={carBody} paused={paused} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} />}
+      {game && session && <Cops game={game} session={session} groundY={GROUND_Y} findReset={findReset} blockers={sightBlockers} player={carBody} paused={paused} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} near={copsNear} />}
       {game && <ChaseRoadblocks game={game} spawn={spawnAt} />}
       {game && <RunMarkers game={game} />}
       {game && map.dressing && <SignalLights game={game} pieces={map.dressing} near={signalsNear} paused={paused} knock={props?.knock} knockPoses={props?.knockPoses} />}

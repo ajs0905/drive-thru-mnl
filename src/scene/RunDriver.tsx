@@ -55,6 +55,7 @@ function sightings(session: DriveSession, car: CarState) {
     s.p[1] = c.y;
     s.seen = c.seen;
     s.distance = c.distance;
+    s.onScreen = c.onScreen;
     i++;
   }
   list.length = i;

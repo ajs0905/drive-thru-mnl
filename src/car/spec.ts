@@ -84,6 +84,8 @@ export interface CarSpec {
   farModel?: string;
   /** A roof light bar: the model has `sirenRed` (and `sirenBlue`) parts that flash (car/sirens.ts). */
   sirens?: boolean;
+  /** Its light bar is blue on both halves, not red and blue. */
+  blueSirens?: boolean;
   mass: number;
   /** Chassis collider: half extents and the height of its center. */
   halfExtents: [number, number, number];
