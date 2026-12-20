@@ -4,6 +4,7 @@
  * and maps), the touch buttons held down, and one-off requests such as a reset.
  */
 import { NO_KEYS, type DriveKeys } from '../car/controls';
+import type { CarSpec } from '../car/spec';
 
 /** Where to move the car: map position, heading (radians counter-clockwise from east), height of the road there (m). */
 export interface MapPose {
@@ -35,11 +36,11 @@ export class DriveSession {
    * speed (m/s); and for the cargo runs, its smoothed forward acceleration (m/s^2), drifting,
    * and its crash counter, the last crash's speed change (m/s) and whether one is going on;
    * and for Kamote Mode, the street furniture knocked over or broken so far (DamageCount.tsx)
-   * the crashes into a cop so far (CopCar.tsx), and into traffic and parked cars so far (Car.tsx).
+   * the crashes into a cop so far (copBody.ts), and into traffic and parked cars so far (Car.tsx).
    */
   readonly car = { x: 0, y: 0, height: 0, heading: 0, speed: 0, placed: false, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false, damage: 0, copHits: 0, carHits: 0 };
   /**
-   * Written by each cop car on the road every frame (CopCar.tsx), by its unit's id
+   * Written by each cop car on the road every frame (copBody.ts), by its unit's id
    * (kamote/units.ts): where it is (map position, heading, forward speed), whether it
    * sees the player and how far it is (center to center, m), whether its lights are on
    * (in a chase); and for the `?debug` minimap, what it's doing and its route. Removed
@@ -50,13 +51,18 @@ export class DriveSession {
   readonly touch: DriveKeys = { ...NO_KEYS };
   /** The car is held still (a run's countdown): input is ignored, the handbrake is on. */
   hold = false;
+  setCar(spec: CarSpec) {
+    this.spec = spec;
+  }
   /** The car's lights are off (parked in a parking deck's hiding bay, Kamote Mode). */
   lightsOff = false;
+  /** The car the player drives (`setCar`, Car.tsx): the cops' pace goes by it (kamote/ai/pace.ts). */
+  spec: CarSpec | null = null;
   /** A Kamote Mode chase is on: big hits can roll the player's car (kamote/takedowns.ts). */
   bigHits = false;
-  /** The cop cars' chassis colliders (handles), so a cop can tell another cop from traffic when it crashes (CopCar.tsx). */
+  /** The cop cars' chassis colliders (handles), so a cop can tell another cop from traffic when it crashes (copBody.ts). */
   readonly copColliders = new Set<number>();
-  /** Cop cars disabled since the game last took them (unit ids, CopCar.tsx). */
+  /** Cop cars disabled since the game last took them (unit ids, copBody.ts). */
   private disabledIds: number[] = [];
   /** Put the car back on its wheels at the next physics step. */
   private resetAsked = false;

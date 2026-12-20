@@ -19,6 +19,7 @@
     "qa": "tsx pipeline/qa.ts",
     "qa:check": "tsx pipeline/qa.ts --check data/qa-baseline.json",
     "bench": "tsx tools/bench.ts",
+    "bench:chase": "tsx tools/bench-chase.ts",
     "replay": "tsx tools/replay.ts",
     "thumbs": "tsx tools/car-thumbs.ts",
     "data:check": "tsx pipeline/build.ts && git diff --exit-code -- public/data/bgc.json",

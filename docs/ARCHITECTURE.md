@@ -76,7 +76,8 @@ src/
               counterflow, speeding, stop signs, damage), the
               chase (seen, BUSTED bar), how cops drive,
               hiding in the parking decks' bays, tactics
-              by level, roadblocks, takedowns
+              by level, roadblocks, takedowns; `ai/`: a cop's
+              brain, driver, moves, pace, keeping apart
   routing/    road graph, closures, A* and ALT routes, tracking  pure TS, no three.js, no React
   sim/        headless drive (the game's physics without a       pure TS, no three.js, no React
               screen), replays, autopilot                          (Rapier passed in)
@@ -358,6 +359,7 @@ Budgets per tier: [PERFORMANCE.md](PERFORMANCE.md).
 | Pipeline steps | Small hand-built fixtures per edge case (multipolygons, indoor ways, creek bridges, skywalks, alleys) | `pipeline/*.test.ts`, `pipeline/__fixtures__/` |
 | Whole map | `npm run qa`: counts of known problem kinds on the real output, with camera links. Road checks rasterize what the renderer paves to find enclosed holes | `pipeline/qa.ts`, `pipeline/qaRoads.ts` |
 | Whole drives | Golden replays: cargo runs driven by an autopilot in the real physics and collision, recorded as keys per step; played back twice (must agree exactly) and against where they ended. A tuning or collision change shows up as a replay ending elsewhere (`npm run replay` records them again). One is also scored as a delivery | `tests/replay.test.ts`, `tests/replays/`, `src/sim` |
+| Whole chases | The real police force on the real map and physics against a player on the autopilot (`tools/chaseSim.ts`): the cops keep up with a slow and a fast car, don't get stuck, bust a player who stops, and play out the same every time | `tests/chaseSim.test.ts` |
 | Traffic | The IDM's behavior (free road, stopping behind a car), lanes and the room parked cars leave, and the simulation on the real map: four minutes around a moving player with no footprints overlapping and none touching a parked car, smooth headings and no jumps, the same every time for a seed, going round a car at the curb, stopping for the player's car, lanes kept off an oncoming carriageway, the bicycle pose, lane changes with signals over 12 to 20 m, roundabout exits (no car goes round twice), rejoining after a knock, dodging the player head-on, to the side away from where it'll pass, nose first and never sliding at a standstill, and nobody swerving into the next lane with the lights cycling; the bump's impulse (rear corner, square from behind, sideswipe, applied off the middle), and bumps in Rapier: a rear-quarter tap turns the car without spinning it, a hit from behind shoves it straight on and it rejoins; the signal cycle (never green both ways), every pole on a junction, and queues at red on the real map with almost nobody entering on red | `src/traffic/traffic.test.ts`, `src/traffic/impact.test.ts`, `src/scene/trafficBodies.test.ts`, `src/traffic/signals.test.ts` |
 | Car parts and pictures | Wheels and lamps found on every model in the vehicle file, the bicycle-model steering, the shadows under cars, the walls that stop their headlights, and the Showroom's pictures | `src/car/carParts.test.ts`, `src/scene/contactShadow.test.ts`, `src/scene/carSurroundings.test.ts`, `tools/cars.test.ts` |
 | Performance | `npm run bench`: routing (Dijkstra, A*, ALT on 1,000 seeded routes, checked to agree), headless physics speed, and traffic (cost per step, cars moving, overlaps, lane changes, longest stay on a roundabout) at each tier's count | `tools/bench.ts` |

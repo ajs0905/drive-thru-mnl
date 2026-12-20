@@ -133,6 +133,9 @@ export function Car({
     toCamera: new Vector3(),
   });
 
+  // The cops' pace goes by the car driven.
+  useEffect(() => session?.setCar(spec), [session, spec]);
+
   // Chassis collider and the vehicle, once the rigid body exists.
   useEffect(() => {
     const b = body.current;

@@ -26,6 +26,9 @@ export interface SimCar {
   world: RAPIER.World;
   body: RAPIER.RigidBody;
   vc: VehicleController;
+  /** The map's walls and structures (null: none). */
+  walls: RAPIER.Collider | null;
+  structures: RAPIER.Collider | null;
   state: DriveState;
   spec: CarSpec;
   time: number;
@@ -44,8 +47,8 @@ export function createSim(rapier: Rapier, map: Parameters<typeof buildCollision>
   world.timestep = 1 / 60;
   world.createCollider(rapier.ColliderDesc.cuboid(6000, 0.5, 6000).setTranslation(start.x, GROUND_Y - 0.5, start.z).setFriction(1));
   const solid = buildCollision(map, { surfaceY: SURFACE });
-  if (solid.walls.indices.length) world.createCollider(rapier.ColliderDesc.trimesh(solid.walls.vertices, solid.walls.indices).setFriction(0.2).setRestitution(0.1));
-  if (solid.structures.indices.length) world.createCollider(rapier.ColliderDesc.trimesh(solid.structures.vertices, solid.structures.indices).setFriction(1).setRestitution(0.1));
+  const walls = solid.walls.indices.length ? world.createCollider(rapier.ColliderDesc.trimesh(solid.walls.vertices, solid.walls.indices).setFriction(0.2).setRestitution(0.1)) : null;
+  const structures = solid.structures.indices.length ? world.createCollider(rapier.ColliderDesc.trimesh(solid.structures.vertices, solid.structures.indices).setFriction(1).setRestitution(0.1)) : null;
   const t = spec.tuning;
   const body = world.createRigidBody(
     rapier.RigidBodyDesc.dynamic()
@@ -59,7 +62,7 @@ export function createSim(rapier: Rapier, map: Parameters<typeof buildCollision>
   world.createCollider(chassisCollider(rapier, spec), body);
   const vc = world.createVehicleController(body);
   setupWheels(vc, spec);
-  const car: SimCar = { world, body, vc, state: newDriveState(), spec, time: 0, stuck: 0, x: 0, y: 0, height: 0, heading: 0, speed: 0 };
+  const car: SimCar = { world, body, vc, walls, structures, state: newDriveState(), spec, time: 0, stuck: 0, x: 0, y: 0, height: 0, heading: 0, speed: 0 };
   read(car);
   return car;
 }
@@ -85,9 +88,6 @@ function read(car: SimCar) {
 /** One 60 Hz step with these keys: the game's step, then the world's. */
 export function stepSim(rapier: Rapier, car: SimCar, keys: DriveKeys) {
   const dt = car.world.timestep;
-  const r = car.body.rotation();
-  const upY = 1 - 2 * (r.x * r.x + r.z * r.z);
-  car.stuck = upY < 0.3 || car.body.translation().y < -20 ? car.stuck + dt : 0;
   if (car.stuck > STUCK_RESET) {
     resetOnGround(car.world, rapier, car.body, car.spec, GROUND_Y);
     car.state = { ...newDriveState(), impacts: car.state.impacts };
@@ -95,7 +95,14 @@ export function stepSim(rapier: Rapier, car: SimCar, keys: DriveKeys) {
   }
   stepVehicle(car.vc, car.body, car.spec, car.state, inputFromKeys(keys), dt);
   car.world.step();
+  stepSimRead(car, dt);
+}
+
+/** After a step of `dt` s: the car's time, pose and speed, and how long it's been upside down. */
+export function stepSimRead(car: SimCar, dt: number) {
   car.time += dt;
+  const r = car.body.rotation();
+  car.stuck = 1 - 2 * (r.x * r.x + r.z * r.z) < 0.3 || car.body.translation().y < -20 ? car.stuck + dt : 0;
   read(car);
 }
 

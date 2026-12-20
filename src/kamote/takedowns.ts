@@ -1,6 +1,6 @@
 /**
  * Kamote Mode's big hits, cop damage and cop weights (K5). Pure numbers and rules; the
- * drive applies them to the physics bodies (scene/CopCar.tsx, scene/Car.tsx). How hard the
+ * drive applies them to the physics bodies (scene/copBody.ts, scene/Car.tsx). How hard the
  * cops' own moves hit the player is by alert level: kamote/tactics.ts.
  *
  * - **Hard crashes**: a crash changing a car's speed by more than `crash.from` m/s adds a roll

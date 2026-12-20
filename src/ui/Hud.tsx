@@ -178,7 +178,7 @@ function drawMinimap(canvas: HTMLCanvasElement | null, tiles: MapTiles, car: { x
   const spots = hideoutSpots(game);
   const nearest = nearestSpot(spots, [car.x, car.y]);
   for (const s of spots) drawHideout(ctx, s, view, 13 * dpr, 10 * dpr, s === nearest);
-  // With ?debug, each cop's route, where it's steering for and what it's doing (its spot round the player and its mode, kamote/pursuit.ts), to tell what went wrong when one does something odd.
+  // With ?debug, each cop's route, where it's steering for and what it's doing (its spot round the player and its mode, kamote/ai/brain.ts), to tell what went wrong when one does something odd.
   if (debug && cops.size) {
     ctx.save();
     ctx.font = `bold ${10 * dpr}px sans-serif`;

@@ -48,7 +48,7 @@
  *   carriageway, never the far side of a divided road), or failing that on a side street
  *   into a junction ahead, or far enough down a straight road to be hard to make out, one or
  *   two at a time, already rolling at the player, every so often by chance (`AMBUSH`), only
- *   while a cop sees the player. They charge the player head on (kamote/pursuit.ts, an
+ *   while a cop sees the player. They charge the player head on (kamote/ai/moves.ts, an
  *   intercept), and once past, turn round and chase.
  * - **Side street cops** (`LURK`, from level 2): one waits on a street coming into a
  *   junction ahead, out of sight, and charges out at the player as they get near.
@@ -62,7 +62,7 @@
  *   ahead; level 3 that second spot always; level 4 a third ahead. The order varies a
  *   little each time. The rest follow behind, each further back than the last (`queue`). A cop ahead in the player's way blocks them
  *   (a rolling roadblock at speed, a dead stop when slow); what each does by level (PITs, rams, swipes, pins, intercepts,
- *   cut-offs) is kamote/tactics.ts and kamote/pursuit.ts.
+ *   cut-offs) is kamote/tactics.ts and kamote/ai/moves.ts.
  * - **Roadblocks** (levels 3 and 4, kamote/roadblocks.ts): every so often, down the road
  *   ahead and out of sight (round a corner, or too far off to make out), while a cop sees
  *   the player: cop cars parked across the road (role `block`, lights on). Once the

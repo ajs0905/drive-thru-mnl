@@ -229,6 +229,7 @@
 .ended {
   --ink: #e5484d;
   --left: max(calc(36 * var(--r)), env(safe-area-inset-left));
+  --panel: calc(var(--left) + 294 * var(--r));
   background: rgba(10, 12, 16, 0.6);
 }
 .ended.away {
@@ -239,7 +240,7 @@
   left: 0;
   top: 0;
   bottom: 0;
-  width: calc(var(--left) + 294 * var(--r));
+  width: var(--panel);
   background: #101216;
   animation: panel-in 300ms cubic-bezier(0.33, 1, 0.68, 1) both;
 }
@@ -325,22 +326,25 @@
   opacity: 1;
 }
 
-/* The paper on the right, stamped down a little askew. */
+/* The paper, stamped down a little askew in the middle of what the panel leaves free, however wide the screen. */
 .ticket-spot {
   position: absolute;
-  right: max(calc(40 * var(--r)), env(safe-area-inset-right));
+  left: var(--panel);
+  right: env(safe-area-inset-right);
   top: 0;
   bottom: 0;
   display: flex;
   align-items: center;
-  --r2: var(--r);
+  justify-content: center;
+  /*
+   * The paper's own pixel: it fills most of its space, whichever runs out first, the width
+   * (it's 290 wide), or the height for as many lines as it has (`--lines`, set with it);
+   * and on a very big screen it stays a ticket, not a poster.
+   */
+  --wide: calc(100cqw - var(--panel));
+  --tall: 100cqh;
+  --r2: min(var(--wide) * 0.76 / 290, var(--tall) * 0.86 / (148 + 18 * var(--lines)), 1.8 * var(--r));
   animation: jolt 110ms linear 650ms;
-}
-/* Bigger screens have the room for a bigger ticket. */
-@container app (min-height: 481px) {
-  .app:not(.touch) .ticket-spot {
-    --r2: calc(1.45 * var(--r));
-  }
 }
 .ticket {
   --paper: #f3eee2;
@@ -582,10 +586,10 @@
     bottom: calc(50% + 28 * var(--r));
   }
   .ticket-spot {
-    --r2: calc(1.15 * var(--r)) !important;
+    --wide: 100cqw;
+    --tall: 50cqh;
     top: 50%;
     left: 0;
     right: 0;
-    justify-content: center;
   }
 }

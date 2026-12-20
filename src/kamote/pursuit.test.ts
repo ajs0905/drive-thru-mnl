@@ -10,7 +10,10 @@ import type { MapData, Point } from '../map/types';
 import { anchorPose, buildRoadGraph, snap } from '../routing/graph';
 import type { Route } from '../routing/route';
 import { CHASE } from './chase';
-import { boosted, CATCH_UP, catchUp, cornerSpeed, cutoffTarget, endMove, huntTarget, newCatchUp, roadGuess, SEARCH, searchRing, travelling, newDriver, pursue, PURSUIT, PURSUIT_MOVES, setRoute, catchUpDistance, slotOffset, slotPoint, SLOT, spawnAhead, spawnBehind, tacticFor, ROLLING, roadSlot, trackRoute, wantsRoute, CLEAR, type Feelers, type Moving } from './pursuit';
+import { pursue, ROLLING } from './ai/brain';
+import { CLEAR, cornerSpeed, newDriver, setRoute, trackRoute, wantsRoute, type Feelers } from './ai/driver';
+import { endMove, PURSUIT_MOVES, tacticFor } from './ai/moves';
+import { huntTarget, PURSUIT, roadGuess, roadSlot, SEARCH, searchRing, SLOT, slotOffset, slotPoint, spawnAhead, spawnBehind, travelling, type Moving } from './pursuit';
 import { followGap, MoveBudget, pitRest, pitSpin, ramRest, TACTICS } from './tactics';
 
 const DT = 1 / 60;
@@ -394,47 +397,6 @@ describe('where the cop starts, on the real map', () => {
   });
 });
 
-describe('catching up', () => {
-  /** The boost after `seconds` at a distance (it eases in). */
-  const settle = (c: ReturnType<typeof newCatchUp>, dist: number, seen: boolean, level: number, seconds = 5) => {
-    let b = 0;
-    for (let t = 0; t < seconds; t += 0.1) b = catchUp(c, dist, seen, level, 0.1);
-    return b;
-  };
-
-  it("measures from the cop's spot round the player; a spot ahead still behind the player counts as further", () => {
-    const player: Moving = { p: [0, 0], heading: 0, speed: 10 };
-    expect(catchUpDistance([-30, 0], player, 'behind')).toBeCloseTo(30, 6);
-    expect(catchUpDistance([-30, 0], player, 'ahead')).toBeGreaterThan(30 + CATCH_UP.overtake);
-    const spot = slotPoint('ahead', player);
-    expect(catchUpDistance([spot[0] + 1, spot[1]], player, 'ahead')).toBeCloseTo(1, 6);
-  });
-
-  it('always boosts a cop far behind, more at higher levels, easing in', () => {
-    const c = newCatchUp();
-    const first = catchUp(c, 300, true, 4, 0.1);
-    expect(first).toBeGreaterThan(0);
-    expect(first).toBeLessThan(CATCH_UP.most[3]);
-    expect(settle(c, 300, true, 4)).toBeCloseTo(CATCH_UP.most[3], 6);
-    expect(settle(newCatchUp(), 300, true, 1)).toBeCloseTo(CATCH_UP.most[0], 6);
-  });
-
-  it('fades out as it closes in sight, none close by; out of sight, at least part of it however close', () => {
-    const c = newCatchUp();
-    settle(c, 300, true, 2);
-    expect(settle(c, (CATCH_UP.near + CATCH_UP.far) / 2, true, 2)).toBeCloseTo(CATCH_UP.most[1] / 2, 6);
-    expect(settle(c, 20, true, 2)).toBe(0);
-    expect(settle(c, 20, false, 2)).toBeCloseTo(CATCH_UP.most[1] * CATCH_UP.unseen, 6);
-  });
-
-  it('boosts the engine and top speed together, and leaves the spec alone with none', () => {
-    const spec = { tuning: { engineForce: 10000, topSpeed: 40 } };
-    expect(boosted(spec, 0)).toBe(spec);
-    expect(boosted(spec, 0.2).tuning).toEqual({ engineForce: 12000, topSpeed: 48 });
-    expect(spec.tuning.topSpeed).toBe(40);
-  });
-});
-
 describe('slots round the player', () => {
   const input = (): DriveInput => ({ throttle: 0, brake: 0, steer: 0, handbrake: false });
   const player: Moving = { p: [0, 0], heading: 0, speed: 10 };
@@ -689,13 +651,6 @@ describe('moves by alert level', () => {
     expect(slotOffset('behind', 0, false, followGap(4))[0]).toBeGreaterThan(slotOffset('behind', 0, false, followGap(1))[0]);
     expect(slotOffset('ahead-left', 10)[1]).toBe(SLOT.aheadSide);
     expect(slotOffset('ahead-right', 10)[1]).toBe(-SLOT.aheadSide);
-  });
-
-  it('cuts the player off at where they will be', () => {
-    const at = cutoffTarget({ p: [0, 0], heading: Math.PI / 2, speed: 20 });
-    expect(at.p[0]).toBeCloseTo(0, 6);
-    expect(at.p[1]).toBeCloseTo(20 * PURSUIT_MOVES.cutoff.lead, 6);
-    expect(cutoffTarget({ p: [0, 0], heading: 0, speed: 0 }).p[0]).toBeGreaterThan(0);
   });
 });
 

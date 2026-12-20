@@ -4,7 +4,7 @@
  * Every level boxes the player in and uses every move; the levels change how many cops go
  * ahead, how hard the hits are and how often they come.
  *
- * The moves (kamote/pursuit.ts drives them, scene/CopCar.tsx lands them):
+ * The moves (kamote/ai/moves.ts starts them, kamote/ai/brain.ts drives them, scene/copBody.ts lands them):
  *
  * - **PIT**: a cop at the player's rear quarter steers its nose into their back corner;
  *   the hit spins the player (`pit.spin` rad/s by level).

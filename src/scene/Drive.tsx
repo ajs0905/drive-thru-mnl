@@ -187,7 +187,7 @@ export default function Drive({
   const walls = useRef<RapierCollider>(null);
   const structures = useRef<RapierCollider>(null);
   const columns = useRef<RapierCollider>(null);
-  // What blocks a cop's view; the cops' feelers feel the first and the last (kamote, CopCar.tsx).
+  // What blocks a cop's view; the cops' feelers feel the first and the last (kamote, copBody.ts).
   const sightBlockers = useMemo(() => [walls, structures, columns], []);
   const carBody = useRef<RapierRigidBody>(null);
   // The player's and the cops' lights on the road.

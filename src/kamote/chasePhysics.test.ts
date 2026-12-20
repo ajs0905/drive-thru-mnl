@@ -11,7 +11,8 @@ import { headingOfDirection } from '../car/spawn';
 import { SEDAN, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, setupWheels, stepVehicle } from '../car/vehicle';
 import { CHASE } from './chase';
-import { newDriver, pursue } from './pursuit';
+import { pursue } from './ai/brain';
+import { newDriver } from './ai/driver';
 
 const DT = 1 / 60;
 

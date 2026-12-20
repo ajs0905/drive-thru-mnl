@@ -122,7 +122,7 @@ function Ticket({ game, busted }: { game: GameSession; busted: boolean }) {
       <button type="button" className={now.button ? 'ended-go ready' : 'ended-go'} tabIndex={now.button ? 0 : -1} onClick={next}>
         Back to free roam
       </button>
-      <div className="ticket-spot">
+      <div className="ticket-spot" style={{ '--lines': lines.length } as CSSProperties}>
         {busted ? (
           <div className="ticket">
             <i className="ticket-holes" />

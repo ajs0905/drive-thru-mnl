@@ -1,0 +1,266 @@
+/**
+ * The one driver every cop shares: it turns an order (where to head, how fast; the brain's,
+ * kamote/ai/brain.ts) into the pedals and steering for one physics step, the same kind of
+ * input the player gives (car/controls.ts), so cops run on the same handling. Pure.
+ *
+ * - **Steering** at the order's point, and off what its **feelers** find: three rays ahead
+ *   (the drive casts them) against buildings, parked cars and traffic. With something ahead
+ *   and a side clear it goes round on the freer side without braking as if it stood still;
+ *   hemmed in, it steers away from the nearer side and slows.
+ * - **Round each other** (kamote/ai/crowd.ts): it keeps off the other cops by where they're
+ *   about to be, not by braking for them like for a wall.
+ * - **Turn**: what it's heading for is behind it: it stops, then reverses with the wheels
+ *   turned to swing its nose round, then drives on (a car can't turn standing still, and
+ *   circling forward on full lock hit the parked cars); at speed, a handbrake turn.
+ * - **Stuck**: not moving while it wants to, or on the gas and getting nowhere (under
+ *   `nowhere` m in `nowhereFor` s: grinding along a wall counts): it backs up, steering the
+ *   other way; still stuck, longer and to the other side.
+ *
+ * Following a route (`cornerSpeed`, `trackRoute`): where it is along it is looked for only a
+ * short way around the last answer (a route round a block passes near itself, and jumping
+ * to the far side sent the cop away), and it brakes for the bends like a player would.
+ */
+import type { DriveInput } from '../../car/controls';
+import type { Point } from '../../map/types';
+import { pointOnRoute, type Route } from '../../routing/route';
+import { PURSUIT, type Moving } from '../pursuit';
+import { keepClear, type Neighbour } from './crowd';
+import type { MoveName } from './moves';
+
+/** What the cop is doing (for the `?debug` minimap). */
+export type CopMode = 'route' | 'close' | 'hold' | 'turn' | 'back' | 'stop' | MoveName;
+
+export interface Driver {
+  /** The route to the player, and how far along it the cop is (m). */
+  route: Route | null;
+  s: number;
+  /** Seconds until it wants a new route. */
+  replanIn: number;
+  stuck: number;
+  backing: number;
+  /** Getting nowhere: where it was last really on its way from, for how long since (s), and how many times in a row it has had to back up (each longer, and the other way). */
+  from: Point;
+  nowhere: number;
+  tries: number;
+  /** The player's speed as it has noticed it so far (m/s): late at low levels (`REACT`). */
+  reckoned: number | null;
+  /** The player stopped, and it has parked by them for good (until they move off). */
+  parked: boolean;
+  /** Seconds into a turn round (reversing), or 0; and seconds before it may start another. */
+  turning: number;
+  turnRest: number;
+  mode: CopMode;
+  /** A move under way, which side of the player it's on (+1 left), its seconds left, the level it started at, and seconds before the next may start; `swiped`: its last side move was a swipe (the next is a ram). */
+  move: MoveName | null;
+  moveSide: number;
+  moveFor: number;
+  moveLevel: number;
+  moveRest: number;
+  swiped: boolean;
+  /** Stopped dead ahead of the player, in its way (a front block), or rolling ahead of them slowing them down. */
+  stopping: boolean;
+  /** A rear shunt last time it was behind (the next is a PIT). */
+  shunted: boolean;
+  /** Where it's steering for this step (for the `?debug` minimap). */
+  aim: Point;
+}
+
+export function newDriver(): Driver {
+  return { route: null, s: 0, replanIn: 0, stuck: 0, backing: 0, from: [Infinity, 0], nowhere: 0, tries: 0, reckoned: null, parked: false, turning: 0, turnRest: 0, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveLevel: 1, moveRest: 0, swiped: false, stopping: false, shunted: false, aim: [0, 0] };
+}
+
+/** How far (m) the three feelers reach before hitting something: ahead-left, ahead, ahead-right (Infinity: clear). */
+export interface Feelers {
+  left: number;
+  ahead: number;
+  right: number;
+  /** How fast what's ahead is going the cop's way (m/s), if the drive knows (the player's car); else traffic's usual. */
+  aheadSpeed?: number;
+}
+
+export const CLEAR: Feelers = { left: Infinity, ahead: Infinity, right: Infinity };
+
+/** The feelers' angle off the nose (rad), and how far they reach at a speed (m/s). */
+export const FEELER_ANGLE = 0.45;
+export function feelerReach(speed: number): number {
+  return Math.min(PURSUIT.feelMax, PURSUIT.feel + PURSUIT.feelPerSpeed * Math.max(0, speed));
+}
+
+/**
+ * The most a cop following `route` from `s` should be going now (m/s, up to `top`) to make
+ * every bend ahead: each taken at what the grip allows, braked for in time. How tight a bend
+ * is comes from its turn over `cornerOver` m, and from the road's width: cutting it by
+ * `cornerRoom` m makes a small kink where two roads join next to nothing, as it is for a
+ * player, and hardly helps in a right-angled turn.
+ */
+export function cornerSpeed(route: Route, s: number, speed: number, top: number): number {
+  const P = PURSUIT;
+  const look = Math.max(P.cornerLook, (speed * speed) / (2 * P.cornerBrake) + 15);
+  let want = top;
+  for (let x = 0; x <= look && s + x < route.length; x += P.cornerEvery) {
+    const a = pointOnRoute(route, s + x).heading;
+    const b = pointOnRoute(route, Math.min(route.length, s + x + P.cornerOver)).heading;
+    const turn = Math.abs(wrap(b - a));
+    if (turn < 0.02) continue;
+    const radius = Math.max(P.cornerOver / turn, P.cornerRoom / (1 - Math.cos(turn / 2)));
+    const bend = Math.max(P.slowest, Math.sqrt(P.cornerGrip * radius));
+    want = Math.min(want, Math.sqrt(bend * bend + 2 * P.cornerBrake * Math.max(0, x - P.cornerEvery)));
+  }
+  return want;
+}
+
+/** True once every `PURSUIT.replan` s: time to plan a new route to the player. */
+export function wantsRoute(d: Driver, dt: number): boolean {
+  d.replanIn -= dt;
+  if (d.replanIn > 0) return false;
+  d.replanIn = PURSUIT.replan;
+  return true;
+}
+
+/** A new route to the player (or none found: the cop then drives straight for the player). */
+export function setRoute(d: Driver, route: Route | null) {
+  d.route = route;
+  d.s = 0;
+}
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** How far along a route a point is (m), looking only from `from` to `to` m along it. */
+export function trackRoute(route: Route, p: Point, from: number, to: number): number {
+  const { points, acc } = route;
+  let best = { s: clamp(from, 0, route.length), off: Infinity };
+  for (let i = 0; i + 1 < points.length; i++) {
+    if (acc[i + 1] < from || acc[i] > to) continue;
+    const [a, b] = [points[i], points[i + 1]];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const l2 = dx * dx + dy * dy || 1;
+    const t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2, 0, 1);
+    const off = Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+    if (off < best.off) best = { s: acc[i] + t * Math.sqrt(l2), off };
+  }
+  return best.s;
+}
+
+/** What the brain wants this step: what for, where to steer, how fast (m/s). */
+export interface Order {
+  mode: CopMode;
+  aim: Point;
+  want: number;
+  /** Slide the bend ahead on the handbrake. */
+  slide?: boolean;
+  /** Standing or striking: the feelers and the other cops don't turn it aside, and it isn't stuck. */
+  set?: boolean;
+  /** Backing into the player behind it. */
+  reverse?: Point;
+}
+
+/** The pedals and steering for an order. `top` is the car's top speed (m/s); `feel`, what its feelers found; `others`, the cops near it. */
+export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR, others: readonly Neighbour[] = []): DriveInput {
+  const P = PURSUIT;
+  const { aim } = order;
+  let want = clamp(order.want, 0, top * P.topShare);
+  const err = wrap(Math.atan2(aim[1] - cop.p[1], aim[0] - cop.p[0]) - cop.heading);
+  let steer = clamp(err / P.fullLock, -1, 1);
+  d.mode = order.mode;
+
+  if (!order.set) {
+    // Feelers: steer away from the nearer side, slow for what's in front.
+    const reach = feelerReach(cop.speed);
+    const near = (x: number) => (x < reach ? 1 - x / reach : 0);
+    const [l, c, r] = [near(feel.left), near(feel.ahead), near(feel.right)];
+    if (c > 0 && Math.max(feel.left, feel.right) >= reach) {
+      // Something ahead and a side clear: round it on that side (the freer one), without braking as if it were standing still.
+      const side = feel.left >= feel.right ? 1 : -1;
+      steer = clamp(steer + P.avoid * P.pass * side * c, -1, 1);
+      want = Math.min(want, (feel.aheadSpeed ?? P.passSpeed) + Math.sqrt(2 * P.passBrake * Math.max(0, feel.ahead - P.room)));
+    } else {
+      const away = r - l || (c > 0 ? Math.sign(steer || 1) : 0);
+      steer = clamp(steer + P.avoid * (away * Math.max(l, r, c)), -1, 1);
+      want = Math.min(want, Math.sqrt(2 * P.closing * Math.max(0, feel.ahead - P.room)));
+    }
+    // The other cops: round them, and not into the one in front.
+    const clear = keepClear(cop, others);
+    steer = clamp(steer + clear.steer, -1, 1);
+    want = Math.min(want, clear.most);
+  }
+
+  out.handbrake = false;
+  out.steer = steer;
+  out.throttle = 0;
+  out.brake = 0;
+  if (cop.speed < want - 0.3) out.throttle = clamp((want - cop.speed) * 0.5, 0.3, 1);
+  // Stopping: brake all the way down (rolling on, it nudged a stopped player). Not under
+  // 0.6 m/s, where the brake pedal starts reversing.
+  else if (want < 0.5 && cop.speed > 0.6) out.brake = 1;
+  else if (cop.speed > want + 1.5 && cop.speed > 0.5) out.brake = clamp((cop.speed - want) * 0.25, 0.2, 1);
+  if (order.slide && Math.abs(err) > 0.35) {
+    out.handbrake = true;
+    out.brake = 0;
+  }
+  // Backing into the player: the brake pedal reverses once stopped; the tail steered at them (reversing, the tail goes the way the wheels turn).
+  if (order.reverse) {
+    const back = wrap(Math.atan2(order.reverse[1] - cop.p[1], order.reverse[0] - cop.p[0]) - (cop.heading + Math.PI));
+    out.throttle = 0;
+    out.brake = 1;
+    out.steer = -clamp(back / P.fullLock, -1, 1);
+  }
+
+  turnRound(d, cop, order, err, dt, out);
+  unstick(d, cop, order, want, steer, dt, out);
+  d.aim = aim;
+  return out;
+}
+
+/** What it's heading for is behind it: stop, reverse with the wheels turned to swing the nose round, then (or after `turnFor` s of it) forward again for a while before it may reverse again, so it can't back up forever. */
+function turnRound(d: Driver, cop: Moving, order: Order, err: number, dt: number, out: DriveInput) {
+  const P = PURSUIT;
+  d.turnRest = Math.max(0, d.turnRest - dt);
+  if (order.set || d.backing > 0 || d.turnRest > 0 || !(d.turning > 0 || Math.abs(err) > P.turnFrom)) return;
+  d.mode = 'turn';
+  if (d.turning === 0 && cop.speed > P.jTurnFrom) {
+    // Fast: spun round on the handbrake, toward what it's after.
+    out.handbrake = true;
+    out.throttle = 0.4;
+    out.brake = 0;
+    out.steer = Math.sign(err);
+  } else if (d.turning === 0 && cop.speed > P.turnSpeed) {
+    out.throttle = 0;
+    out.brake = 1;
+  } else if (d.turning < P.turnFor && Math.abs(err) > P.turnDone) {
+    d.turning += dt;
+    out.throttle = 0;
+    out.brake = 1; // stopped, the brake pedal reverses
+    out.steer = -Math.sign(err);
+  } else {
+    d.turning = 0;
+    d.turnRest = P.turnRest;
+  }
+}
+
+/** Stuck against something: back up, turning the other way; again soon after, longer and to the other side. */
+function unstick(d: Driver, cop: Moving, order: Order, want: number, steer: number, dt: number, out: DriveInput) {
+  const P = PURSUIT;
+  const trying = !order.set && want > P.stuckWant;
+  // Really on its way: that far from where it last was.
+  if (!trying || Math.hypot(cop.p[0] - d.from[0], cop.p[1] - d.from[1]) > P.nowhere) {
+    if (trying && d.backing <= 0 && d.nowhere < P.nowhereFor) d.tries = Math.max(0, d.tries - dt * 0.2);
+    d.from = [cop.p[0], cop.p[1]];
+    d.nowhere = 0;
+  } else if (d.backing <= 0) d.nowhere += dt;
+  d.stuck = d.backing <= 0 && d.turning === 0 && trying && Math.abs(cop.speed) < P.stuckSpeed ? d.stuck + dt : 0;
+  if (d.backing <= 0 && (d.stuck > P.stuckAfter || d.nowhere > P.nowhereFor)) {
+    d.tries = Math.min(P.backMost, Math.floor(d.tries) + 1);
+    d.backing = P.backFor * (1 + 0.5 * (d.tries - 1));
+    d.stuck = d.nowhere = d.turning = 0;
+  }
+  if (d.backing <= 0) return;
+  d.mode = 'back';
+  d.backing -= dt;
+  out.handbrake = false;
+  out.throttle = 0;
+  out.brake = 1;
+  // Away from where it was heading; the second time the other way, in case that side is what holds it.
+  out.steer = Math.floor(d.tries) % 2 ? -steer : steer;
+  if (d.backing <= 0) d.from = [cop.p[0], cop.p[1]];
+}

@@ -41,15 +41,20 @@ All in `src/traffic/`, plain TypeScript with no rendering, so it runs the same i
 
 ## Police pursuit
 
-Kamote Mode, in `src/kamote/`: plain TypeScript with no rendering, stepped by the game session. The drive (`scene/CopCar.tsx`) casts the rays and lands the hits.
+Kamote Mode, in `src/kamote/`: plain TypeScript with no rendering, stepped by the game session. The drive (`scene/copBody.ts`) casts the rays and lands the hits. How a cop drives is in `src/kamote/ai/`.
 
 - **Violation detection** against the road graph, the live signals and the stop signs: stop lines crossed on red, the wrong side of the road, speed over the limit, stop signs rolled, plus counters the drive keeps for damage and hits. Each one re-arms only after a stretch back within the rules, so a long one counts once.
 - **A state machine with heat points**: seen violations and time in sight add heat, which takes the chase up through alert levels 1 to 4; the BUSTED, EVADE and COOLDOWN bars decide how it ends.
 - **Line of sight two ways**: ray casts against buildings, walls and structures from each cop to the player's middle, nose and tail (within 140 m) for whether it sees them; and 2D segment tests against building outlines (`sightLines.ts`, on a spatial hash) for bringing backup, ambushers and roadblocks in where the player can't see them arrive.
 - **A\* with ALT landmarks on the cops' own road graph**: one-ways both ways (the wrong way at 1.3 times the time) and up the parking deck ramps, replanned about once a second, with **pure pursuit steering** along the route and a search window round the last answer so a route that doubles back doesn't confuse it.
 - **Greedy slot assignment**: every couple of seconds each spot round the player (behind, the doors, ahead, more ahead at higher levels) goes to the nearest cop, one already on it keeping it unless another is much nearer.
-- **Predicted intercepts and cut-offs**: cops coming across the player's way or head on aim for where the player's front will be; ones going for a spot ahead route to where the player will be, often down a parallel street.
-- **Ray feelers**: three rays ahead against buildings, parked cars and traffic, steering for the freer side.
+- **Utility scores to pick an action**: strike, park, block, swing round, take a station, meet, follow or travel, each saying how much it wants to happen in the cop's situation; the most wanted one gives an order (where to, how fast), and one driver shared by every cop turns it into pedals and steering.
+- **Predicted intercepts and cut-offs**: cops coming across the player's way or head on aim for where the player's front will be; ones going for a door or a spot ahead route to where the player will be 3 to 8 s on along their road, often down a parallel street, but only when their own way there takes no longer.
+- **Pace from the player's car**: a cop's engine and top speed are shares of the player's (by alert level and kind of cop), plus up to 20 to 35% more far behind, gone by 35 m. A cop still making up ground can't strike.
+- **Closest approach between cops**: each looks 1.5 s ahead at where it and the cops near it will be, steers off the ones it would touch, and brakes to the pace of one in front, instead of treating them like walls.
+- **Corner speed from the bend and the road's width**: the radius a car can take through a turn of the route when it may cut it by 2 m, so a kink where two roads join costs nothing and a right-angled corner is braked for.
+- **Stuck by distance, not by speed**: on the gas and under 3 m from where it was 3 s ago, a cop backs up, longer and to the other side each time in a row.
+- **Ray feelers**: three rays ahead 15 times a second against buildings, parked cars and traffic, steering for the freer side.
 - **Sampling across the road for gaps**: a roadblock's width sampled across, each sample taken or open by the cars, barricades and drums there, and the open runs kept as gaps; a cop goes through only one its car fits.
 - **A move budget**: one cop making a move (PIT, ram, swipe, pin, intercept) at a time at levels 1 and 2, two at 3 and 4, and a breather after each hit.
 

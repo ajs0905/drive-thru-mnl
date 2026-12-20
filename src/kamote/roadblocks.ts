@@ -263,7 +263,7 @@ export function roadblockLayout(site: RoadblockSite, random: () => number, level
 /**
  * Cops getting past a roadblock (their own or another's), like a player would: only
  * through a gap their car fits. A cop heading for something past a roadblock's line
- * (`roadblockAhead`) has what's across the road there sampled (scene/CopCar.tsx: every
+ * (`roadblockAhead`) has what's across the road there sampled (scene/copBody.ts: every
  * `step` m from `margin` m past one edge of the carriageway to the other, a band from
  * `front` m before the line to `back` m past it, which takes in every layout's rows, at
  * barricade and car height, so cones don't count). An open run at least its width plus
