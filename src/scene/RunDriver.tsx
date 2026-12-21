@@ -22,6 +22,8 @@ function step(game: GameSession, session: DriveSession, car: CarState, paused: b
   session.setHold(game.holding);
   const c = session.car;
   if (paused || !c.placed) return;
+  session.pace = game.stepCrash(Math.min(dt, 0.1));
+  session.crash = game.crash;
   car.p[0] = c.x;
   car.p[1] = c.y;
   car.heading = c.heading;
@@ -38,7 +40,7 @@ function step(game: GameSession, session: DriveSession, car: CarState, paused: b
   car.disabled = session.takeDisabled();
   sightings(session, car);
   // A long gap (a slow frame) isn't time to count against the run.
-  game.tick(car, Math.min(dt, 0.1));
+  game.tick(car, Math.min(dt, 0.1) * session.pace);
   session.setHold(game.holding);
   session.lightsOff = game.hiding;
   session.bigHits = game.chasing;

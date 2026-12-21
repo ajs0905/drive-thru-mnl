@@ -28,7 +28,7 @@
  * Picking another mid-drive (the menu pauses the game) puts it where the old one was.
  */
 import { useFrame, useThree } from '@react-three/fiber';
-import { CuboidCollider, Physics, RigidBody, TrimeshCollider, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
+import { CuboidCollider, RigidBody, TrimeshCollider, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Vector3 } from 'three';
 import { curbFinder } from '../car/curbSpot';
@@ -60,6 +60,7 @@ import { RunDriver } from './RunDriver';
 import { SignalLights } from './SignalLights';
 import { Traffic } from './Traffic';
 import { RunMarkers } from './RunMarkers';
+import { DrivePhysics } from './DrivePhysics';
 import { SpeedBlur } from './SpeedBlur';
 import type { GameSession } from '../game/session';
 
@@ -196,8 +197,7 @@ export default function Drive({
   useFrame(() => roadLights.update());
 
   return (
-    // Stepped in the render loop just before other per-frame work (camera, wheels, shadow).
-    <Physics timeStep={1 / 60} updatePriority={-1} paused={paused}>
+    <DrivePhysics game={game} session={session} paused={paused}>
       <RigidBody type="fixed" colliders={false}>
         <CuboidCollider args={[GROUND_HALF, 0.5, GROUND_HALF]} position={[startSpawn.position[0], GROUND_Y - 0.5, startSpawn.position[2]]} friction={1} />
         {/* Low friction so the car scrapes along walls instead of sticking to them. (Rapier can't build an empty mesh: the sample map has none.) */}
@@ -229,6 +229,6 @@ export default function Drive({
       {game && map.dressing && <SignalLights game={game} pieces={map.dressing} near={signalsNear} paused={paused} knock={props?.knock} knockPoses={props?.knockPoses} />}
       {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} session={session} walls={walls} shades={shades} />}
       {speedBlur && <SpeedBlur speed={speed} />}
-    </Physics>
+    </DrivePhysics>
   );
 }

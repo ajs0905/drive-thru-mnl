@@ -3,7 +3,7 @@
  * disabled, and the cops' weights.
  */
 import { describe, expect, it } from 'vitest';
-import { COP_HP, copRoll, crashDamage, crashDamageStep, crashRoll, crashRollStep, DAMAGE, damageShare, disabledBy, newCrashRoll, newCrashTally, smokeStage, TAKEDOWN, tilted, tiltStep, weighted, weightFor, WEIGHT } from './takedowns';
+import { COP_HP, copRoll, crashDamage, crashDamageStep, crashRoll, crashRollStep, DAMAGE, damageShare, disabledBy, newCrashRoll, newCrashTally, noseMeets, slowMotion, SLOW, smokeStage, TAKEDOWN, tilted, tiltStep, weighted, weightFor, WEIGHT, wrecks, type Solid } from './takedowns';
 
 describe('hard crashes', () => {
   it('add no roll under the threshold, more for harder ones, up to a most', () => {
@@ -123,5 +123,39 @@ describe('cop weights', () => {
     const heavy = weighted(spec, 2);
     expect(heavy.mass).toBe(2000);
     expect(heavy.tuning).toEqual({ engineForce: 16000, brake: 80, handbrake: 120, coastBrake: 4, topSpeed: 40 });
+  });
+});
+
+describe('the hit that wrecks the car', () => {
+  const ram = (x: number, y: number, speed: number): Solid => ({ p: [x, y], heading: Math.PI, v: [-speed, 0], half: [0.95, 2.6] });
+  const car = (speed: number, heading = 0): Solid => ({ p: [0, 0], heading, v: [speed * Math.cos(heading), speed * Math.sin(heading)], half: [0.9, 2.1] });
+
+  it('is the pickup meeting it nose on, at 60 km/h between them or more', () => {
+    const m = noseMeets(ram(24.7, 0, 20), car(20));
+    expect(m.in).toBeCloseTo(0.5, 6);
+    expect(m.closing).toBeCloseTo(40, 6);
+    expect(wrecks(m)).toBe(true);
+    expect(wrecks(noseMeets(ram(10, 0, 8), car(8)))).toBe(false); // slow
+    expect(wrecks(noseMeets(ram(10, 0, 17), car(0)))).toBe(true); // into a standing car
+  });
+
+  it('is not one that only glances off, or that has gone by', () => {
+    expect(wrecks(noseMeets(ram(10, 1.7, 20), car(20)))).toBe(false);
+    expect(wrecks(noseMeets(ram(-10, 0, 20), car(20)))).toBe(false);
+  });
+
+  it('counts the player swerving across its way or out of it', () => {
+    // Side on in its way: the whole length of the car is there to hit.
+    expect(wrecks(noseMeets(ram(10, 2, 20), car(0, Math.PI / 2)))).toBe(true);
+    // Turned off far enough ahead: gone by the time it's there.
+    expect(wrecks(noseMeets(ram(40, 0, 20), car(15, 0.6)))).toBe(false);
+  });
+
+  it('shows in slow motion: slowest at the hit, then picking up', () => {
+    expect(slowMotion(false, 0.5)).toBe(SLOW.before);
+    expect(slowMotion(true, 0)).toBe(SLOW.from);
+    expect(slowMotion(true, SLOW.shown)).toBe(SLOW.to);
+    expect(slowMotion(true, 1)).toBeLessThan(slowMotion(true, 2));
+    expect(SLOW.to).toBeLessThan(1);
   });
 });

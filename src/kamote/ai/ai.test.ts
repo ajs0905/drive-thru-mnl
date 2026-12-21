@@ -14,7 +14,7 @@ import { PURSUIT, slotPoint, type Moving } from '../pursuit';
 import { PARK, pursue, SWING } from './brain';
 import { CROWD, keepClear } from './crowd';
 import { CLEAR, cornerSpeed, newDriver, planFrom, setRoute, takeRoute } from './driver';
-import { endMove, tacticFor } from './moves';
+import { tacticFor } from './moves';
 import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec } from './pace';
 
 const DT = 1 / 60;
@@ -52,6 +52,14 @@ describe('the pace', () => {
     }
     expect(sedan[0].tuning.topSpeed / hatch.tuning.topSpeed).toBeLessThan(1.1);
     expect(pull(sedan[0]) / pull(hatch)).toBeLessThan(1.1);
+  });
+
+  it('has the Heavy SUVs corner like the sedans once they are the chasers (level 5), and not before', () => {
+    const at = (level: number) => pacedSpec(COPS['heavy-suv'], hatch, level).tuning;
+    expect(at(5).maxSteer).toBe(COPS['highway-sedan'].tuning.maxSteer);
+    expect(at(5).frictionSlip).toBeGreaterThanOrEqual(COPS['highway-sedan'].tuning.frictionSlip);
+    expect(at(4).maxSteer).toBe(COPS['heavy-suv'].tuning.maxSteer);
+    expect(at(5).topSpeed).toBeGreaterThan(at(4).topSpeed);
   });
 
   it('leaves the car as it was made otherwise, and gives it the tires for the engine', () => {
@@ -129,10 +137,10 @@ describe('what a cop does', () => {
     const after = (level: number) => {
       const d = newDriver();
       const out = input();
-      const tactic = tacticFor(level, false, false);
+      const tactic = tacticFor(level, false);
       const spot = slotPoint('behind', { p: [0, 0], heading: 0, speed: 20 });
-      for (let i = 0; i < 10; i++) pursue(d, at(spot, 0, 20), at([0, 0], 0, 20), true, TOP, DT, out, undefined, 'behind', false, tactic);
-      for (let i = 0; i < 6; i++) pursue(d, at(spot, 0, 20), at([0, 0], 0, 8), true, TOP, DT, out, undefined, 'behind', false, tactic);
+      for (let i = 0; i < 10; i++) pursue(d, at(spot, 0, 20), at([0, 0], 0, 20), true, TOP, DT, out, undefined, 'behind', 'usual', tactic);
+      for (let i = 0; i < 6; i++) pursue(d, at(spot, 0, 20), at([0, 0], 0, 8), true, TOP, DT, out, undefined, 'behind', 'usual', tactic);
       return out.throttle - out.brake;
     };
     expect(after(4)).toBeLessThan(after(1));
@@ -142,7 +150,7 @@ describe('what a cop does', () => {
   it('turns round ahead of a player coming at it fast, in time to go their way; not for a slow one, or charging them', () => {
     const run = (speed: number, charge = false) => {
       const d = newDriver();
-      pursue(d, at([60, 0], Math.PI, 12), at([0, 0], 0, speed), true, TOP, DT, input(), undefined, 'behind', false, { ...tacticFor(3, false, false), charge });
+      pursue(d, at([60, 0], Math.PI, 12), at([0, 0], 0, speed), true, TOP, DT, input(), undefined, 'behind', 'usual', { ...tacticFor(3, false), charge });
       return d.mode;
     };
     expect(run(25)).toBe('turn');
@@ -153,7 +161,7 @@ describe('what a cop does', () => {
   it('parks where the queue ends by a stopped player, and where it can get no closer', () => {
     const player = at([0, 0]);
     const second = newDriver();
-    pursue(second, at([-13, 0]), player, true, TOP, DT, input(), undefined, 'behind', false, { ...tacticFor(4, false, false), place: 1 });
+    pursue(second, at([-12.5, 0]), player, true, TOP, DT, input(), undefined, 'behind', 'usual', { ...tacticFor(4, false), place: 1 });
     expect(second.mode).toBe('hold');
     // The first in line goes on in from there; held up, it stays put instead of pushing.
     const first = newDriver();
@@ -286,22 +294,6 @@ describe('not driving oddly', () => {
     expect(out.throttle).toBeGreaterThan(0);
   });
 
-  it('lands one hit in a door squeeze, not one every step they touch', () => {
-    const d = newDriver();
-    const squeeze = { ...tacticFor(4, false, false), squeeze: true };
-    const side = () => pursue(d, at([0, 2.2], 0, 20), at([0, 0], 0, 20), true, TOP, DT, input(), undefined, 'left', false, squeeze);
-    side();
-    expect(d.move).toBe('swipe');
-    endMove(d, true);
-    for (let i = 0; i < 30; i++) side();
-    expect(d.move).toBeNull();
-    // The next squeeze is a new one.
-    squeeze.squeeze = false;
-    side();
-    squeeze.squeeze = true;
-    side();
-    expect(d.move).toBe('swipe');
-  });
 });
 
 describe('taking bends', () => {

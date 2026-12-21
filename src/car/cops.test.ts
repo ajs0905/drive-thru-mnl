@@ -65,8 +65,8 @@ describe('cop specs', () => {
       expect(COPS[id].farModel).toBe(`models/cops/${id}-far.glb`);
       expect(COPS[id].sirens).toBe(true);
     }
-    // All blue light bars tell the level 3 and 4 cars from the ones they share a body with.
-    expect(COP_IDS.filter((id) => COPS[id].blueSirens)).toEqual(['highway-sedan', 'heavy-suv']);
+    // All blue light bars tell the cars from level 3 on from the ones they share a body with.
+    expect(COP_IDS.filter((id) => COPS[id].blueSirens)).toEqual(['highway-sedan', 'heavy-suv', 'ram-pickup']);
   });
 
   it('are found by id for ?drive=, and nothing else is', () => {

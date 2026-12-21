@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDisabled, addViolation, CHASE, COOLDOWN, EVADE, RADIO, fineFor, heatFill, HEAT, levelFor, newChase, PAYOUT, payoutFor, stepChase, type ChaseEvent, type ChaseInput, type ChaseState } from './chase';
+import { addDisabled, addViolation, caught, CHASE, COOLDOWN, EVADE, RADIO, fineFor, heatFill, HEAT, levelFor, MANHUNT, newChase, PAYOUT, payoutFor, stepChase, TOP_LEVEL, total, type ChaseEvent, type ChaseInput, type ChaseState } from './chase';
 import { HIDE } from './hideouts';
 
 const DT = 1 / 60;
@@ -155,5 +155,48 @@ describe('disabled cop cars', () => {
     s = addDisabled(addDisabled(s));
     expect(s.disabled).toBe(2);
     expect(addDisabled({ ...s, phase: 'escaped' }).disabled).toBe(2);
+  });
+});
+
+describe('the manhunt (level 5)', () => {
+  const top: ChaseState = { ...newChase(), level: 4, heat: 130 };
+  const one = (s: ChaseState) => stepChase(s, driving, DT);
+
+  it('never comes from heat alone', () => {
+    expect(levelFor(10_000)).toBe(4);
+    expect(one({ ...top, heat: 10_000 }).state.level).toBe(4);
+  });
+
+  it('takes 20 minutes of chase and 8 cops disabled, both', () => {
+    expect(MANHUNT).toEqual({ after: 1200, disabled: 8 });
+    expect(one({ ...top, time: 1200, disabled: 7 }).state.level).toBe(4);
+    expect(one({ ...top, time: 1100, disabled: 20 }).state.level).toBe(4);
+    const r = one({ ...top, time: 1200, disabled: 8 });
+    expect(r.state.level).toBe(TOP_LEVEL);
+    expect(r.events).toContain('level');
+    // Not from a lower level.
+    expect(one({ ...newChase(), time: 1300, disabled: 9 }).state.level).toBe(1);
+  });
+
+  it('shows how far along both are in the last bar', () => {
+    expect(heatFill({ ...top, time: 0, disabled: 0 })).toBe(0);
+    expect(heatFill({ ...top, time: 600, disabled: 4 })).toBeCloseTo(0.5, 6);
+    expect(heatFill({ ...top, time: 5000, disabled: 0 })).toBe(0.5);
+  });
+
+  it('costs and pays the most by far', () => {
+    expect(fineFor(5)).toBe(25_000);
+    expect(payoutFor({ time: 0, level: 5, seenViolations: {} }).level).toBe(15_000);
+  });
+
+  it('is over when the rammer wrecks the car: caught, like a bust', () => {
+    const r = total({ ...top, level: 5 });
+    expect(r.state.phase).toBe('totaled');
+    expect(r.events).toEqual(['totaled']);
+    expect(caught(r.state)).toBe(true);
+    expect(caught({ phase: 'escaped' })).toBe(false);
+    // Once only, and nothing goes on after it.
+    expect(total(r.state).events).toEqual([]);
+    expect(one(r.state).state).toBe(r.state);
   });
 });

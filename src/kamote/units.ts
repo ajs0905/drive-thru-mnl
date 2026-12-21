@@ -43,43 +43,33 @@
  * - **A new level** doesn't swap the cars at once: the old kind keeps chasing, and one of
  *   them leaves each time a car of the new kind arrives in the same place (within `arrive`
  *   m of the player).
- * - **Rammers** (the SUVs, levels 3 and 4) come in close ahead of the player but out of
- *   their sight (role `ambush`), on the road ahead in their lane facing them (on their own
- *   carriageway, never the far side of a divided road), or failing that on a side street
- *   into a junction ahead, or far enough down a straight road to be hard to make out, one or
- *   two at a time, already rolling at the player, every so often by chance (`AMBUSH`), only
- *   while a cop sees the player. They charge the player head on (kamote/ai/moves.ts, an
- *   intercept), and once past, turn round and chase.
- * - **Side street cops** (`LURK`, from level 2): one waits on a street coming into a
- *   junction ahead, out of sight, and charges out at the player as they get near.
- * - **Door squeezes** (`SQUEEZE`, from level 2): with both doors taken, now and then both
- *   swipe in at once.
- * - **Slots**: every couple of seconds each chasing unit gets a spot round the player
- *   (kamote/pursuit.ts `SlotName`): the nearest cop to each spot takes it, in order (one
- *   already on it keeps it unless another is `SLOT_KEEP` m nearer);
- *   every level boxes the player in, from behind and ahead first: level 1 behind, ahead and
- *   a loose door; level 2 both doors too, and every so often (`SLOTS_AHEAD`) a second spot
- *   ahead; level 3 that second spot always; level 4 a third ahead. The order varies a
- *   little each time. The rest follow behind, each further back than the last (`queue`). A cop ahead in the player's way blocks them
- *   (a rolling roadblock at speed, a dead stop when slow); what each does by level (PITs, rams, swipes, pins, intercepts,
- *   cut-offs) is kamote/tactics.ts and kamote/ai/moves.ts.
- * - **Roadblocks** (levels 3 and 4, kamote/roadblocks.ts): every so often, down the road
- *   ahead and out of sight (round a corner, or too far off to make out), while a cop sees
- *   the player: cop cars parked across the road (role `block`, lights on). Once the
- *   player is past (or after a while) they join the chase as others while there's a place,
- *   else drive off. Their pieces go once the player is far off.
+ * - **The director** (kamote/ai/director.ts) says what they do together: it hands each
+ *   chasing cop its part (`Unit.part`: a spot round the player, and what it may do there),
+ *   and asks for the plays set up out of the player's sight, only while a cop sees them:
+ *   - **rammers** (the SUVs at levels 3 and 4, the pickup at 5, whose head-on hit ends the
+ *     chase: kamote/takedowns.ts `TOTAL`) come in on the player's own road in front of
+ *     them (role `ambush`, `AMBUSH`), in their lane facing them, one or two at a time,
+ *     already rolling at the player: hidden if there's something to hide them, else far down
+ *     the road. They charge head on, and once past, turn round and chase;
+ *   - **side street cops** (`LURK`): one waits on a street coming into a junction ahead, or one
+ *     on each side of it, lights off; they come on as the player gets near, and out it charges;
+ *   - **roadblocks** (from level 3, kamote/roadblocks.ts), down the road ahead: cop cars
+ *     parked across the road (role `block`, lights on). Once the player is past (or after a
+ *     while) they join the chase as others while there's a place, else drive off. Their
+ *     pieces go once the player is far off.
  * - **Disabled units** (`disable`, a cop out of HP or flipped over: the drive decides,
  *   kamote/takedowns.ts): out of the chase where they lie (role `disabled`), gone once out
  *   of sight far behind (or the oldest, past `wrecks` of them, once out of sight). The next backup waits a while (`REPLACE_DISABLED`), and only by chance is one
  *   owed for it.
  * - New cop cars never come in on a parked car or another cop (`clearAt`).
  */
-import type { CopId } from '../car/cops';
 import type { Point } from '../map/types';
-import { anchorPose, type RoadGraph } from '../routing/graph';
+import { anchorPose, snap, type RoadGraph } from '../routing/graph';
 import { CHASE, type PlayerSpot } from './chase';
-import { slotPoint, spawnAhead, spawnBehind, type SlotName, type Spot } from './pursuit';
-import { roadblockLayout, roadblockSite, ROADBLOCKS, type ChaseRoadblock } from './roadblocks';
+import { isSuv, type CopId } from '../car/cops';
+import { Director, IDLE_PART, type Part, type PlayName } from './ai/director';
+import { spawnAhead, spawnBehind, type Spot } from './pursuit';
+import { roadblockLayout, roadblockSite, ROADBLOCKS, type BlockCar, type BlockJob, type ChaseRoadblock } from './roadblocks';
 import type { SightLines } from './sightLines';
 
 export type UnitRole = 'idle' | 'patrol' | 'chase' | 'ambush' | 'block' | 'lurk' | 'leave' | 'disabled';
@@ -104,11 +94,8 @@ export interface Unit {
   rough: boolean;
   /** A real car in the physics now (near the player, or in the chase). */
   live: boolean;
-  /** Its place round the player in a chase, and whether it's the loose level 1 door. */
-  slot: SlotName;
-  loose: boolean;
-  /** Following behind with others in front of it: how many (it hangs back for them). */
-  queue: number;
+  /** Its part in the chase (kamote/ai/director.ts). */
+  part: Part;
   /** Seconds the player hasn't been able to see it. */
   hiddenFor: number;
   /** Seconds in this role. */
@@ -119,9 +106,14 @@ export interface Unit {
   lostFor: number;
   movedAt: Point | null;
   still: number;
-  /** Seconds left of a door squeeze (both doors swipe at once), and of charging the player (out of a side street). */
-  squeeze: number;
+  /** Seconds left of charging the player (out of a side street), and waiting there with its lights on already: about to. */
   charge: number;
+  warn: boolean;
+  /** At a roadblock: what it does besides stand there, and whether it has started (rolling into the gap). */
+  does: BlockJob | null;
+  rolling: boolean;
+  /** Waiting there: the nearest the player has come (m). */
+  nearest: number;
   /** Its speed (m/s) the moment it comes in (ambushers come in already rolling). */
   startSpeed: number;
   /** Trailing far behind the player: for how long (s), and the nearest it's got in that time (m). */
@@ -151,6 +143,7 @@ export const LINEUP: Lineup[] = [
   { chaser: 'patrol-sedan', chasers: 5, rammer: null, rammers: 0, others: 3 },
   { chaser: 'highway-sedan', chasers: 6, rammer: 'light-suv', rammers: 2, others: 3 },
   { chaser: 'highway-sedan', chasers: 8, rammer: 'heavy-suv', rammers: 2, others: 4 },
+  { chaser: 'heavy-suv', chasers: 10, rammer: 'ram-pickup', rammers: 1, others: 5 },
 ];
 
 export function lineupAt(level: number): Lineup {
@@ -193,7 +186,7 @@ export const UNITS = {
   goneFrom: 150,
   viewEvery: 0.25,
   /** Seconds between backups at each alert level, and before the first; idle units and patrols this far (m) can join. */
-  backupEvery: [12, 10, 8, 7],
+  backupEvery: [10, 8, 6, 5, 4],
   backupFirst: 10,
   joinFrom: 250,
   /** A chaser more than `lost` m from the player and not seeing them for `lostFor` s drops out (not in its first `lostGrace` s, coming in); another comes `backupAfter` s later (plus up to `backupJitter`). */
@@ -228,31 +221,36 @@ export const UNITS = {
   wrecks: 6,
   /** Past the lineup by this many while the old level's kind is still about. */
   swapping: 2,
-  /** Seconds between slot handouts, and between looks for idle spots. */
-  slotsEvery: 2,
+  /** Seconds between looks for idle spots. */
   placeEvery: 1,
 };
 
 /** A disabled unit: the next backup waits `after` s (somewhere between), and by `chance` one is owed for it then. */
 export const REPLACE_DISABLED = { chance: 0.6, after: [8, 14] as [number, number] };
 
+/** Seconds between looks at the road the player is on. */
+const ROAD_EVERY = 0.3;
+
 /** Patrols: how many, where they start (m from the player, out of sight), how far their next stop is, when one's reached (m), and their cruising speed (m/s, about 40 km/h). */
 export const PATROL = { count: 2, near: 200, far: 400, next: [150, 400], reached: 20, speed: 11 };
 
-/** Rammers coming in: seconds between tries at each level (none at 1 and 2), the chance a try comes, seconds to the next after one that found no spot, how far ahead along the road (m, the first out of sight), and how long one lasts at most (s). */
-export const AMBUSH = { every: [0, 0, 22, 16], chance: 0.75, retry: 2, ahead: [70, 95, 120, 150, 190, 240], side: [60, 170], for: 25, pair: 14, speed: 16 };
+/**
+ * Rammers coming in: on the player's own road, in front of them (no further to the side than
+ * `straight` of how far ahead it is, so not round a bend), in their lane, facing them: `ahead`
+ * m down it where something hides them, or else `far` m, where a car is only a few pixels.
+ * How long one lasts at most (s); a second one `pair` m behind it; their speed (m/s); and how
+ * far off (m) one already in the chase is sent away for a new one.
+ */
+export const AMBUSH = { ahead: [90, 120, 150, 180], far: [220, 250, 280, 320, 360, 420], straight: 0.2, for: 25, pair: 14, speed: 16, swap: 40 };
 
 /**
- * A cop waiting on a side street to charge out (`lurk`, from level `from`): every so often
- * (s, by level) by chance, at most one, on a street coming across the player's road into a
- * junction `at` m ahead, out of sight. Out it comes once the player is `eta` s plus `near`
- * m off, charging (`charge` s of an intercept); given up after `for` s or `giveUp` m off.
+ * A cop waiting on a side street to charge out (`lurk`): on a street coming across the
+ * player's road into a junction `at` m ahead, out of sight. Its lights come on `warn` s before
+ * it goes; out it comes once the player is `eta` s plus `near` m off, charging (`charge` s of
+ * an intercept); given up after `for` s, `giveUp` m off,
+ * or once the player has turned off (`turnedOff` m further away again).
  */
-export const LURK = { from: 2, every: [0, 26, 20, 16], chance: 0.6, at: [70, 170] as [number, number], eta: 2, near: 20, charge: 3, for: 30, giveUp: 260 };
-
-/** A door squeeze (from level `from`): every so often (s) by chance, with both doors taken, both swipe in for `for` s. */
-export const SQUEEZE = { from: 2, every: 9, chance: 0.5, for: 1.5 };
-
+export const LURK = { at: [70, 170] as [number, number], eta: 2, near: 20, warn: 1.2, charge: 3, for: 25, giveUp: 260, turnedOff: 30 };
 
 /**
  * Backup coming in while the cops see the player (`BACKUP`): somewhere the player can't see,
@@ -260,49 +258,12 @@ export const SQUEEZE = { from: 2, every: 9, chance: 0.5, for: 1.5 };
  * a side street (`side` m round). How often each comes ahead, by alert level; the rest
  * split between behind and the side.
  */
-export const BACKUP = { behind: [90, 120, 150], ahead: [90, 120, 160], side: [70, 150], aheadShare: [0.25, 0.35, 0.45, 0.5] };
-
-/** The slots each alert level uses, in the order they're filled. */
-export const SLOTS: SlotName[][] = [
-  ['behind', 'ahead', 'left'],
-  ['behind', 'ahead', 'left', 'right'],
-  ['behind', 'ahead', 'left', 'right', 'ahead-left'],
-  ['behind', 'ahead', 'left', 'right', 'ahead-left', 'ahead-right'],
-];
-
-/** A cop keeps the slot it has unless another is this much nearer to it (m): no swapping back and forth. */
-export const SLOT_KEEP = 25;
-
-/** Level 2's second spot ahead: used `on` s out of every `every` s. Each handout, `swap` is the chance two of the spots after `behind` trade places in the order (which fills first varies). */
-export const SLOTS_AHEAD = { every: 16, on: 6, swap: 0.3 };
+export const BACKUP = { behind: [90, 120, 150], ahead: [90, 120, 160], side: [70, 150], aheadShare: [0.25, 0.35, 0.45, 0.5, 0.5] };
 
 export type UnitEvent = { type: 'ambush'; id: number } | { type: 'joined'; id: number } | { type: 'lost'; id: number } | { type: 'roadblock'; id: number } | { type: 'disabled'; id: number };
 
 /** What the drive is doing, for the units: free roam, a cargo run (no cops), or alerted after one. */
 export type CopMode = 'free' | 'run' | 'alerted';
-
-/**
- * Hands out slots: for each slot of the level in order, the nearest cop to its spot that
- * has none yet; the rest go behind.
- */
-export function assignSlots(cops: { id: number; p: Point; slot?: SlotName }[], player: PlayerSpot, level: number, names: SlotName[] = SLOTS[Math.min(SLOTS.length, Math.max(1, level)) - 1]): Map<number, SlotName> {
-  const out = new Map<number, SlotName>();
-  for (const slot of names) {
-    const at = slotPoint(slot, player, level === 1);
-    let best = -1;
-    let bestD = Infinity;
-    for (const c of cops) {
-      if (out.has(c.id)) continue;
-      // A cop already on this slot keeps it unless another is `SLOT_KEEP` m nearer.
-      const d = Math.hypot(c.p[0] - at[0], c.p[1] - at[1]) - (c.slot === slot ? SLOT_KEEP : 0);
-      if (d < bestD) [best, bestD] = [c.id, d];
-    }
-    if (best < 0) break;
-    out.set(best, slot);
-  }
-  for (const c of cops) if (!out.has(c.id)) out.set(c.id, 'behind');
-  return out;
-}
 
 /**
  * A road a cop car can come in on or wait along: a proper street (not a service road or
@@ -382,9 +343,11 @@ export class Units {
   readonly roadblocks: ChaseRoadblock[] = [];
   roadblockVersion = 0;
   private nextBlock = 1;
-  private blockIn = 0;
-  /** Seconds the chase has gone on (for level 2's spot ahead). */
-  private chaseClock = 0;
+  /** What the cops do together. */
+  readonly director: Director;
+  /** The road the player is on, for the director, looked up every `ROAD_EVERY` s. */
+  private road: { w: number; left: number } | null = null;
+  private roadIn = 0;
   private readonly graph: RoadGraph;
   private readonly random: () => number;
   private readonly nodes: number[];
@@ -395,10 +358,6 @@ export class Units {
   private owed: number[] = [];
   /** Units of a new level's kind that have arrived and sent one of the old kind away. */
   private readonly swapped = new Set<number>();
-  private ambushIn = 0;
-  private lurkIn = 0;
-  private squeezeIn = 0;
-  private slotsIn = 0;
   private placeIn = 0;
   /** The chase's level, set each step. */
   private level = 1;
@@ -411,6 +370,7 @@ export class Units {
   constructor(graph: RoadGraph, random: () => number = Math.random, parked: Point[] = [], sight: SightLines | null = null) {
     this.graph = graph;
     this.random = random;
+    this.director = new Director(random);
     this.nodes = junctions(graph);
     this.parked = new ParkedGrid(parked);
     this.sight = sight;
@@ -507,7 +467,7 @@ export class Units {
   }
 
   private add(kind: CopId, role: UnitRole, spot: Spot, rough = false): Unit {
-    const u: Unit = { id: this.nextId++, kind, role, place: 'chaser', spot, rough, live: role !== 'idle', slot: 'behind', loose: false, queue: 0, hiddenFor: 0, roleTime: 0, goal: null, lostFor: 0, movedAt: null, still: 0, squeeze: 0, charge: 0, startSpeed: 0, trail: 0, trailBest: Infinity };
+    const u: Unit = { id: this.nextId++, kind, role, place: 'chaser', spot, rough, live: role !== 'idle', part: IDLE_PART, hiddenFor: 0, roleTime: 0, goal: null, lostFor: 0, movedAt: null, still: 0, charge: 0, warn: false, does: null, rolling: false, nearest: Infinity, startSpeed: 0, trail: 0, trailBest: Infinity };
     this.list.push(u);
     this.version++;
     return u;
@@ -553,12 +513,8 @@ export class Units {
     this.level = 1;
     this.owed = [];
     this.swapped.clear();
-    this.ambushIn = 0;
-    this.slotsIn = 0;
-    this.blockIn = ROADBLOCKS.first;
-    this.lurkIn = LURK.every[1];
-    this.squeezeIn = SQUEEZE.every;
-    this.chaseClock = 0;
+    this.director.clear();
+    this.roadIn = 0;
     const u = from !== undefined ? this.get(from) : undefined;
     if (u) {
       this.enter(u, 'chaser');
@@ -573,6 +529,7 @@ export class Units {
   endChase() {
     for (const u of [...this.list]) if (u.role !== 'idle' && u.role !== 'patrol') this.remove(u);
     this.owed = [];
+    this.director.clear();
     if (this.roadblocks.length) {
       this.roadblocks.length = 0;
       this.roadblockVersion++;
@@ -648,6 +605,16 @@ export class Units {
       if (u.role !== 'block') continue;
       const p = at(u);
       const along = (p[0] - player.p[0]) * Math.cos(player.heading) + (p[1] - player.p[1]) * Math.sin(player.heading);
+      // The player nearly there: one waiting behind the weak side comes at them, one by a gap rolls into it.
+      const wake = ROADBLOCKS.wake;
+      if (u.does && along > 0 && dist(p, player.p) < wake.near + Math.max(0, player.speed) * wake.eta) {
+        if (u.does.job === 'shut') u.rolling = true;
+        else {
+          u.charge = LURK.charge;
+          this.enter(u, this.inPlace('other') < lineupAt(this.level).others ? 'other' : (this.openPlace(u.kind) ?? 'other'));
+          continue;
+        }
+      }
       if (along >= -ROADBLOCKS.passed && u.roleTime <= ROADBLOCKS.for) continue;
       if (this.inPlace('other') < lineupAt(this.level).others) this.enter(u, 'other');
       else this.leave(u, player);
@@ -656,15 +623,18 @@ export class Units {
     for (const u of [...this.list]) {
       if (u.role !== 'lurk') continue;
       const d = dist(at(u), player.p);
-      if (d < Math.max(0, player.speed) * LURK.eta + LURK.near) {
-        u.charge = LURK.charge;
+      const go = (eta: number) => d < Math.max(0, player.speed) * eta + LURK.near;
+      u.warn = go(LURK.eta + LURK.warn);
+      if (go(LURK.eta)) {
+        [u.charge, u.warn] = [LURK.charge, false];
         this.setRole(u, 'chase');
-      } else if (u.roleTime > LURK.for || d > LURK.giveUp) this.leave(u, player);
+      } else if (u.roleTime > LURK.for || d > Math.min(LURK.giveUp, u.nearest + LURK.turnedOff)) {
+        u.warn = false;
+        this.leave(u, player);
+      }
+      u.nearest = Math.min(u.nearest, d);
     }
-    for (const u of this.list) {
-      u.squeeze = Math.max(0, u.squeeze - dt);
-      u.charge = Math.max(0, u.charge - dt);
-    }
+    for (const u of this.list) u.charge = Math.max(0, u.charge - dt);
     // Roadblocks: their pieces go once the player is far off and their cars are gone (or after a while).
     for (const b of [...this.roadblocks]) {
       b.time += dt;
@@ -719,15 +689,13 @@ export class Units {
     const lineup = lineupAt(level);
     // A level up: the new kind's first car comes soon.
     if (level > this.level) this.backupIn = Math.min(this.backupIn, UNITS.backupOnLevel);
-    // Up to level 3 or 4: the next roadblock try comes soon (the wait at the level below may have been long).
-    if (level > this.level && level >= ROADBLOCKS.from) this.blockIn = Math.min(this.blockIn, ROADBLOCKS.first);
     this.level = level;
-    this.chaseClock += dt;
-    // One of the others moves up when a place of its own kind opens.
+    // One of the others moves up when a chaser's place opens (a rammer's is kept for one coming at the player).
     for (const u of this.lineup) {
-      if (u.place !== 'other') continue;
+      // (A level up can make the old rammers' car the chasers'.)
+      if (u.place !== 'other' && !(u.place === 'rammer' && u.kind !== lineup.rammer)) continue;
       const place = this.openPlace(u.kind);
-      if (place && place !== 'other') u.place = place;
+      if (place === 'chaser') u.place = place;
     }
 
     // Cops left far behind, or stuck, drop out; backup is owed for each chaser.
@@ -779,99 +747,86 @@ export class Units {
       }
     }
 
-    // Rammers (the SUVs), by chance: close ahead but out of sight, on the road ahead facing the player or out of a side street; two when both places are open.
-    if (lineup.rammer) {
-      this.ambushIn -= dt;
-      if (this.ambushIn <= 0) {
-        const every = AMBUSH.every[level - 1] || 30;
-        this.ambushIn = every * (0.7 + 0.6 * this.random());
-        // Only while a cop sees the player: nobody sets up for a player they've lost.
-        if (seen && this.openPlace(lineup.rammer) === 'rammer' && this.random() < AMBUSH.chance) {
-          const spot = this.ambushSpot(player);
-          // Nowhere out of sight ahead just now: tried again soon.
-          if (!spot) this.ambushIn = AMBUSH.retry;
-          else {
-            const ram = (s: Spot) => {
-              const u = this.add(lineup.rammer!, 'ambush', s);
-              [u.place, u.startSpeed] = ['rammer', AMBUSH.speed];
-              return u;
-            };
-            const u = ram(spot);
-            events.push({ type: 'ambush', id: u.id });
-            // A second one just behind it on the same road.
-            const second = this.openPlace(lineup.rammer) === 'rammer' ? spawnBehind(this.graph, spot, AMBUSH.pair) : null;
-            if (second && this.unseen(player.p, second.p) && !this.parked.near(second.p, UNITS.clearOfParked) && !this.list.some((x) => x !== u && dist(this.where(x), second.p) < 6)) ram(second);
-          }
-        }
-      }
+    // The plays: who does what, and the ones set up ahead.
+    this.roadIn -= dt;
+    if (this.roadIn <= 0) {
+      this.roadIn = ROAD_EVERY;
+      this.road = this.roadAt(player);
     }
+    const chasers = this.list.filter((u) => u.role === 'chase' && reports.has(u.id));
+    this.director.step({ player, level, seen, road: this.road, cops: chasers.filter((u) => u.charge <= 0).map((u) => ({ id: u.id, kind: u.kind, suv: isSuv(u.kind) && u.kind !== lineup.chaser, p: at(u) })) }, dt, {
+      set: (play) => this.setUp(play, level, player, events),
+      busy: (ids) => ids.some((id) => this.atIt(this.get(id), player)),
+    });
+    for (const u of chasers) u.part = this.director.part(u.id);
+  }
 
-    // Roadblocks (from level 3), by chance, down the road ahead and out of sight. The wait
-    // only counts down while none is up, so the next comes a while after the last one ends.
-    if (level >= ROADBLOCKS.from && !this.list.some((u) => u.role === 'block')) {
-      this.blockIn -= dt;
-      if (this.blockIn <= 0) {
-        const every = ROADBLOCKS.every[Math.min(ROADBLOCKS.every.length, level) - 1] || 40;
-        this.blockIn = every * (0.7 + 0.6 * this.random());
-        const chance = ROADBLOCKS.chance[Math.min(ROADBLOCKS.chance.length, level) - 1] ?? 0;
-        if (this.random() < chance) {
-          // Tried again soon when there's no spot for one (not seen, or nowhere out of sight ahead).
-          if (!seen) this.blockIn = ROADBLOCKS.retry;
-          else if (!this.placeRoadblock(level, lineup.chaser, player, events)) this.blockIn = ROADBLOCKS.retry;
-        }
-      }
-    }
+  /** The player's road (its width, and how far left of its middle they are), or null off the roads. */
+  private roadAt(player: PlayerSpot): { w: number; left: number } | null {
+    const on = snap(this.graph, player.p, { heading: player.heading, z: player.z, reach: 15 });
+    if (!on) return null;
+    const e = this.graph.edges[on.edge];
+    const pose = anchorPose(this.graph, on);
+    const h = Math.cos(pose.heading - player.heading) >= 0 ? pose.heading : pose.heading + Math.PI;
+    return { w: e.w, left: -(player.p[0] - pose.p[0]) * Math.sin(h) + (player.p[1] - pose.p[1]) * Math.cos(h) };
+  }
 
-    // A cop waiting on a side street ahead, to charge out at the player (from level `LURK.from`), while there's a place.
-    if (level >= LURK.from) {
-      this.lurkIn -= dt;
-      if (this.lurkIn <= 0) {
-        const every = LURK.every[Math.min(LURK.every.length, level) - 1] || 25;
-        this.lurkIn = every * (0.7 + 0.6 * this.random());
-        const place = this.openPlace(lineup.chaser);
-        if (seen && place && !this.list.some((u) => u.role === 'lurk') && this.random() < LURK.chance) {
-          const spot = this.lurkSpot(player);
-          if (spot) this.add(lineup.chaser, 'lurk', spot).place = place;
-        }
-      }
-    }
+  /** Is a unit of a play set up out of sight still at it: waiting on its side street, charging, or at a roadblock the player is coming up to. */
+  private atIt(u: Unit | undefined, player: PlayerSpot): boolean {
+    if (!u) return false;
+    if (u.role === 'lurk' || u.role === 'ambush' || (u.role === 'chase' && u.charge > 0)) return true;
+    const b = u.role === 'block' ? this.roadblocks.find((x) => x.units.includes(u.id)) : undefined;
+    if (!b) return false;
+    // The player has turned off: further away again than they've been.
+    const d = dist(b.p, player.p);
+    b.nearest = Math.min(b.nearest, d);
+    return d < b.nearest + ROADBLOCKS.off;
+  }
 
-    // A door squeeze now and then (from level 2): both doors swipe in at once.
-    this.squeezeIn -= dt;
-    if (level >= SQUEEZE.from && this.squeezeIn <= 0) {
-      this.squeezeIn = SQUEEZE.every * (0.7 + 0.6 * this.random());
-      const doors = this.chasers.filter((u) => u.slot === 'left' || u.slot === 'right');
-      if (doors.some((u) => u.slot === 'left') && doors.some((u) => u.slot === 'right') && this.random() < SQUEEZE.chance) for (const u of doors) u.squeeze = SQUEEZE.for;
+  /** Sets up one of the director's plays ahead of the player, out of their sight: the units in it, or null with no place (in the lineup, or on the road) for it now. */
+  private setUp(play: PlayName, level: number, player: PlayerSpot, events: UnitEvent[]): number[] | null {
+    const lineup = lineupAt(level);
+    if (play === 'roadblock' || play === 'hammer') {
+      if (this.list.some((u) => u.role === 'block')) return null;
+      return this.placeRoadblock(level, lineup.chaser, player, events);
     }
+    if (play === 'headon') return lineup.rammer ? this.ram(lineup.rammer, player, events) : null;
+    if (play !== 'side' && play !== 'pincer') return null;
+    const spots = play === 'side' ? [this.lurkSpot(player)] : this.crossSpots(player);
+    const units: number[] = [];
+    for (const spot of spots ?? []) {
+      const place = this.openPlace(lineup.chaser) ?? (play === 'pincer' && units.length ? 'other' : null);
+      if (!spot || !place) continue;
+      const u = this.add(lineup.chaser, 'lurk', spot);
+      u.place = place;
+      units.push(u.id);
+    }
+    return units.length ? units : null;
+  }
 
-    // Slots, every so often, among the chasers on the road; each keeps its own unless another is much better placed.
-    this.slotsIn -= dt;
-    if (this.slotsIn <= 0) {
-      this.slotsIn = UNITS.slotsEvery;
-      const chasers = this.list.filter((u) => u.role === 'chase' && reports.has(u.id));
-      const names = [...SLOTS[Math.min(SLOTS.length, Math.max(1, level)) - 1]];
-      if (level === 2 && this.chaseClock % SLOTS_AHEAD.every < SLOTS_AHEAD.on) names.push('ahead-left');
-      // Which fills first varies a little.
-      if (names.length > 2 && this.random() < SLOTS_AHEAD.swap) {
-        const a = 1 + Math.floor(this.random() * (names.length - 1));
-        const b = 1 + Math.floor(this.random() * (names.length - 1));
-        [names[a], names[b]] = [names[b], names[a]];
-      }
-      const slots = assignSlots(
-        chasers.map((u) => ({ id: u.id, p: at(u), slot: u.slot })),
-        player,
-        level,
-        names,
-      );
-      for (const u of chasers) {
-        u.slot = slots.get(u.id) ?? 'behind';
-        u.loose = level === 1;
-      }
-      // Those following behind, nearest first, each hanging back for the ones in front.
-      const behind = chasers.filter((u) => u.slot === 'behind').sort((a, b) => dist(at(a), player.p) - dist(at(b), player.p));
-      behind.forEach((u, i) => (u.queue = i));
-      for (const u of chasers) if (u.slot !== 'behind') u.queue = 0;
+  /** The rammers come in: on the road ahead facing the player (`ambushSpot`); two when both places are open. With none open, one of those in the chase makes way: well behind by now, it goes; else it stays as one of the others, while there's room. */
+  private ram(kind: CopId, player: PlayerSpot, events: UnitEvent[]): number[] | null {
+    const spot = this.ambushSpot(player);
+    if (!spot) return null;
+    if (this.openPlace(kind) !== 'rammer') {
+      const back = this.chasers.filter((u) => u.place === 'rammer').sort((a, b) => dist(this.where(b), player.p) - dist(this.where(a), player.p))[0];
+      if (!back) return null;
+      // (The pickup always: there's only ever one of them after the player.)
+      if (kind === 'ram-pickup' || dist(this.where(back), player.p) > AMBUSH.swap) this.drop(back, player);
+      else if (this.inPlace('other') < lineupAt(this.level).others) back.place = 'other';
+      else return null;
     }
+    const come = (s: Spot) => {
+      const u = this.add(kind, 'ambush', s);
+      [u.place, u.startSpeed] = ['rammer', AMBUSH.speed];
+      return u;
+    };
+    const first = come(spot);
+    events.push({ type: 'ambush', id: first.id });
+    // A second one just behind it on the same road.
+    const second = this.openPlace(kind) === 'rammer' ? spawnBehind(this.graph, spot, AMBUSH.pair) : null;
+    if (!second || (!this.unseen(player.p, second.p) && dist(second.p, player.p) < AMBUSH.far[0]) || this.parked.near(second.p, UNITS.clearOfParked) || this.list.some((x) => x !== first && dist(this.where(x), second.p) < 6)) return [first.id];
+    return [first.id, come(second).id];
   }
 
   /** The nearest idle unit or patrol of `kind` within reach joins; else a new one comes in from a junction out of sight. */
@@ -918,39 +873,67 @@ export class Units {
     return null;
   }
 
-  /** Where an ambusher comes in: close ahead, out of sight: on the road ahead in the player's lane facing them, or failing that a side street ahead (into the junction). */
+  /** Where a rammer comes in (`AMBUSH`): on the player's road ahead, facing them (on their own carriageway, never the far side of a divided road), or null where the road bends off. */
   private ambushSpot(player: PlayerSpot): Spot | null {
     const [fx, fy] = [Math.cos(player.heading), Math.sin(player.heading)];
-    const along = (p: Point) => (p[0] - player.p[0]) * fx + (p[1] - player.p[1]) * fy;
-    // On the player's own carriageway, in their lane, facing them (never the far side of a divided road).
-    const road = () => {
-      for (const m of AMBUSH.ahead) {
-        const s = spawnAhead(this.graph, player, m);
-        if (s && along(s.p) > Math.min(m * 0.4, 30) && this.unseen(player.p, s.p) && this.clearAt(s.p)) return s;
-      }
-      return null;
+    const at = (m: number, far: boolean) => {
+      const s = spawnAhead(this.graph, player, m);
+      if (!s || !this.clearAt(s.p) || (!far && !this.unseen(player.p, s.p))) return null;
+      const [dx, dy] = [s.p[0] - player.p[0], s.p[1] - player.p[1]];
+      const along = dx * fx + dy * fy;
+      return along > m * 0.8 && Math.cos(s.heading - player.heading) < -0.8 && Math.abs(-dx * fy + dy * fx) < along * AMBUSH.straight ? s : null;
     };
-    // A side street: a junction ahead, the cop on a street coming into it, hidden from the player.
-    const side = () => this.findSpot(player.p, AMBUSH.side[0], AMBUSH.side[1], false, player.heading, undefined, (x) => along(x.p) > AMBUSH.side[0] * 0.5 && this.unseen(player.p, x.p));
-    // The road ahead first; a side street only when there's no spot on it.
-    return road() ?? side();
+    for (const far of [false, true]) {
+      for (const m of far ? AMBUSH.far : AMBUSH.ahead) {
+        const s = at(m, far);
+        if (s) return s;
+      }
+    }
+    return null;
   }
 
-  /** A roadblock down the road ahead, at the first distance with a spot out of sight and clear of parked cars and other cops (one at a time, on top of the lineup). False when there's none. */
-  private placeRoadblock(level: number, chaser: CopId, player: PlayerSpot, events: UnitEvent[]): boolean {
+  /** A roadblock down the road ahead, at the first distance with a spot out of sight and clear of parked cars and other cops (one at a time, on top of the lineup): its cars, or null when there's none. */
+  private placeRoadblock(level: number, chaser: CopId, player: PlayerSpot, events: UnitEvent[]): number[] | null {
     for (const m of ROADBLOCKS.ahead) {
       const site = roadblockSite(this.graph, player, m);
       if (!site || !this.unseen(player.p, site.p)) continue;
       const { cars, pieces } = roadblockLayout(site, this.random, level, chaser);
       if (!cars.every((c) => this.clearAt(c.spot.p))) continue;
-      const units = cars.map((c) => this.add(c.kind, 'block', c.spot).id);
-      const b: ChaseRoadblock = { id: this.nextBlock++, p: site.p, heading: site.heading, z: site.z, w: site.w, pieces, units, time: 0 };
+      const cover = this.random() < ROADBLOCKS.cover ? this.coverSpot(player, site.p, chaser) : null;
+      const units = [...cars, ...(cover ? [cover] : [])].map((c) => {
+        const u = this.add(c.kind, 'block', c.spot);
+        u.does = c.does ?? null;
+        return u.id;
+      });
+      const b: ChaseRoadblock = { id: this.nextBlock++, p: site.p, heading: site.heading, z: site.z, w: site.w, pieces, units, time: 0, nearest: Infinity };
       this.roadblocks.push(b);
       this.roadblockVersion++;
       events.push({ type: 'roadblock', id: b.id });
-      return true;
+      return units;
     }
-    return false;
+    return null;
+  }
+
+  /** A car across a side street between the player and a roadblock at `block`, so they're herded on into it (out of sight like the rest); null with none. */
+  private coverSpot(player: PlayerSpot, block: Point, kind: CopId): BlockCar | null {
+    const g = this.graph;
+    const R = ROADBLOCKS;
+    const far = dist(player.p, block);
+    const [fx, fy] = [(block[0] - player.p[0]) / (far || 1), (block[1] - player.p[1]) / (far || 1)];
+    for (const n of this.nodes) {
+      const [dx, dy] = [g.nodes[n][0] - player.p[0], g.nodes[n][1] - player.p[1]];
+      const along = dx * fx + dy * fy;
+      if (along < R.coverFrom || along > far - R.coverBefore || Math.abs(-dx * fy + dy * fx) > 12) continue;
+      for (const ei of g.out[n]) {
+        const e = g.edges[ei];
+        if (!street(e) || e.roundabout || e.w > 13 || e.length < 30) continue;
+        const pose = anchorPose(g, { edge: ei, s: Math.min(e.length - 5, e.trimStart + 5) });
+        // A street off to the side, not the road on.
+        if (Math.abs(Math.cos(pose.heading - Math.atan2(fy, fx))) > 0.5 || !this.unseen(player.p, pose.p) || !this.clearAt(pose.p)) continue;
+        return { kind, spot: { p: pose.p, heading: pose.heading + Math.PI / 2, z: pose.z } };
+      }
+    }
+    return null;
   }
 
   /** Where a cop waits to charge out: on a side street coming into a junction ahead of the player, out of their sight. */
@@ -958,6 +941,26 @@ export class Units {
     const [fx, fy] = [Math.cos(player.heading), Math.sin(player.heading)];
     const along = (p: Point) => (p[0] - player.p[0]) * fx + (p[1] - player.p[1]) * fy;
     return this.findSpot(player.p, LURK.at[0], LURK.at[1], false, player.heading, undefined, (x) => along(x.p) > LURK.at[0] * 0.6 && Math.abs(Math.cos(x.heading - player.heading)) < 0.6 && this.unseen(player.p, x.p));
+  }
+
+  /** One on each side of the same junction ahead, out of the player's sight, or null. */
+  private crossSpots(player: PlayerSpot): Spot[] | null {
+    const g = this.graph;
+    const [fx, fy] = [Math.cos(player.heading), Math.sin(player.heading)];
+    const ahead = this.nodes
+      .map((n) => ({ n, along: (g.nodes[n][0] - player.p[0]) * fx + (g.nodes[n][1] - player.p[1]) * fy, left: -(g.nodes[n][0] - player.p[0]) * fy + (g.nodes[n][1] - player.p[1]) * fx }))
+      .filter((x) => x.along > LURK.at[0] && x.along < LURK.at[1] && Math.abs(x.left) < x.along * 0.25)
+      .sort((a, b) => a.along - b.along);
+    for (const { n } of ahead) {
+      const sides: (Spot | null)[] = [null, null];
+      for (let tries = 0; tries < 10 && !(sides[0] && sides[1]); tries++) {
+        const s = spotAt(g, n, false, this.random);
+        if (!s || Math.abs(Math.cos(s.heading - player.heading)) > 0.5 || !this.unseen(player.p, s.p) || !this.clearAt(s.p)) continue;
+        sides[Math.sin(s.heading - player.heading) > 0 ? 0 : 1] = s;
+      }
+      if (sides[0] && sides[1]) return sides as Spot[];
+    }
+    return null;
   }
 
   /** A unit falls back: lights off, away from the player. */

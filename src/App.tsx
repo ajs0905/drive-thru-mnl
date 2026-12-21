@@ -69,8 +69,8 @@ const DEBUG = MAP_VIEW || PARAMS.has('debug');
 /** For testing the cars: `?drive=highway-sedan` (or another cop id) drives that cop, `?drive=supercar` (or another player's car) drives it without buying it, `?cops` parks all four cops behind the start. */
 const DRIVE_CAR = PARAMS.get('drive');
 const COP_LINEUP = PARAMS.has('cops');
-/** For testing Kamote Mode's chase: `?chase` starts one a moment after driving starts (as Go live in KamoteCam does). */
-const AUTO_CHASE = PARAMS.has('chase');
+/** For testing Kamote Mode's chase: `?chase` starts one a moment after driving starts (as Go live in KamoteCam does), `?chase=5` at that alert level. 0: none. */
+const AUTO_CHASE = PARAMS.has('chase') ? Math.max(1, Number(PARAMS.get('chase')) || 1) : 0;
 /** For testing and pictures: `?time=night` (or day, sunset, auto), whatever Settings says. */
 const FORCED_TIME = PARAMS.has('time') ? parseTime(PARAMS.get('time')) : null;
 /** Seconds of driving physics before the tablet is picked up by itself on the first drive: the car has landed and the camera has settled. */
@@ -388,7 +388,10 @@ export default function App() {
   const runPhase = useSyncExternalStore(game.subscribe, () => game.run?.phase ?? null);
   const chasePhase = useSyncExternalStore(game.subscribe, () => game.chase?.phase ?? null);
   const playerCar = useSyncExternalStore(game.subscribe, () => game.save.car);
-  const chaseOver = chasePhase === 'busted' || chasePhase === 'escaped';
+  // A wreck is shown in slow motion before its result.
+  const wreck = useSyncExternalStore(game.subscribe, () => game.crash?.hit ?? false);
+  const chaseEnded = chasePhase !== null && chasePhase !== 'chasing';
+  const chaseOver = chaseEnded && !wreck;
   const [welcomeDue, setWelcomeDue] = useState(false);
   const driving = screen === 'drive';
   const loading = driving && drive.step < STEP.done;
@@ -400,7 +403,7 @@ export default function App() {
   useEffect(() => {
     if (!autoChase.current || !driving || holdPhysics) return;
     const t = setTimeout(() => {
-      if (session.car.placed && game.startChase()) autoChase.current = false;
+      if (session.car.placed && game.startChase(autoChase.current)) autoChase.current = 0;
     }, 1500);
     return () => clearTimeout(t);
   }, [driving, holdPhysics, game, session]);
@@ -641,7 +644,7 @@ export default function App() {
       }
       const shortcut = e.ctrlKey || e.metaKey || e.altKey || e.repeat;
       // The loading screen, the tablet and the results handle their own keys.
-      if (tablet || trip || askEnd || runCard || chaseOver || loading || drive.waiting || toMenu) return;
+      if (tablet || trip || askEnd || runCard || chaseEnded || loading || drive.waiting || toMenu) return;
       if (e.code === 'Escape') {
         if (bigMap) setBigMap(false);
         else setTablet('home');
@@ -653,7 +656,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [screen, driving, loading, drive.waiting, toMenu, tablet, trip, askEnd, runCard, chaseOver, bigMap, closePanel, cityReady, startDriving]);
+  }, [screen, driving, loading, drive.waiting, toMenu, tablet, trip, askEnd, runCard, chaseEnded, bigMap, closePanel, cityReady, startDriving]);
 
   // Leaving the tab (another app, the home screen) while driving pauses the game, so the tablet is up
   // when you come back instead of catching up on the time away.
@@ -708,7 +711,7 @@ export default function App() {
   const estimated = map ? map.buildings.filter((b) => b.hSrc === 'estimate').length : 0;
 
   return (
-    <div ref={app} className={`app${TOUCH ? ' touch' : ''}${drive.leaving ? ' arriving' : ''}${chaseOver ? ' stamped' : ''}`} style={sideways} onContextMenu={noContextMenu}>
+    <div ref={app} className={`app${TOUCH ? ' touch' : ''}${drive.leaving ? ' arriving' : ''}${chaseOver ? ' stamped' : ''}${wreck ? ' wrecked' : ''}`} style={sideways} onContextMenu={noContextMenu}>
       {view && (
         <Canvas
           // A new canvas per quality: shadows and buffers are set up once, at creation.
@@ -839,7 +842,7 @@ export default function App() {
 
       {driving && viewData && streetAt && drive.step === STEP.done && !drive.waiting && (
         <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onTablet={setTablet} onEndRun={() => setAskEnd(true)} game={game} touch={TOUCH} active={!holdPhysics} reduceFlashing={reduceFlashing} debug={DEBUG}>
-          {TOUCH && !tablet && !trip && !bigMap && !askEnd && !runCard && !chaseOver && <TouchControls session={session} />}
+          {TOUCH && !tablet && !trip && !bigMap && !askEnd && !runCard && !chaseEnded && <TouchControls session={session} />}
         </Hud>
       )}
 

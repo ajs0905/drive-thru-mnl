@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import bgcRaw from '../../public/data/bgc.json?raw';
 import type { MapData, Point } from '../map/types';
 import { anchorPose, buildRoadGraph } from '../routing/graph';
-import { acrossRoads, blockFrame, carCover, drivePassing, FILL, openGaps, PASSING, passRoadblock, ROADBLOCK_SHAPES, roadblockAhead, roadblockLayout, roadblockSite, ROADBLOCKS, sampleAcross, type RoadblockSite } from './roadblocks';
+import { acrossRoads, blockFrame, carCover, drivePassing, FILL, openGaps, PASSING, passRoadblock, ROADBLOCK_SHAPES, roadblockAhead, roadblockLayout, roadblockSite, ROADBLOCKS, sampleAcross, type RoadblockSite, shapesAt, WEAK, type RoadblockShape } from './roadblocks';
 
 const map = JSON.parse(bgcRaw) as MapData;
 const graph = buildRoadGraph(map);
@@ -19,6 +19,9 @@ function seeded(seed = 7): () => number {
     return s / 4294967296;
   };
 }
+
+/** The formations closed from the start (the closing one has its gap open). */
+const CLOSED = shapesAt(4).filter((s) => s !== 'closing');
 
 describe('chase roadblocks', () => {
   // Players on long main roads on the ground, mid-way.
@@ -50,30 +53,81 @@ describe('chase roadblocks', () => {
     expect(found).toBeGreaterThan(players.length / 3);
   });
 
-  it('park cars across the road side by side in a wall, cones in front toward the player', () => {
-    const site = { p: [100, 50] as Point, heading: 0, z: 0, w: 10 };
-    const { cars, pieces } = roadblockLayout(site, seeded(), 3, 'highway-sedan', 'wall');
-    expect(cars.length).toBe(2);
-    for (const c of cars) {
-      // Across the road: square to it, give or take.
-      expect(Math.abs(Math.cos(c.spot.heading))).toBeLessThan(0.2);
-      expect(Math.abs(c.spot.p[0] - 100)).toBeLessThan(1);
+  it('park cars across the road side by side in a wall, one light one among the SUVs, the cones slanting to it', () => {
+    const site = { p: [100, 50] as Point, heading: 0, z: 0, w: 16 };
+    for (let seed = 1; seed < 8; seed++) {
+      const { cars, pieces, weak } = roadblockLayout(site, seeded(seed), 4, 'highway-sedan', 'wall');
+      expect(cars.length).toBe(3);
+      for (const c of cars) {
+        // Across the road: square to it, give or take.
+        expect(Math.abs(Math.cos(c.spot.heading))).toBeLessThan(0.2);
+        expect(Math.abs(c.spot.p[0] - 100)).toBeLessThan(1);
+      }
+      const light = cars.filter((c) => c.kind === 'highway-sedan');
+      expect(light.length).toBe(1);
+      expect(light[0].spot.p[1] - 50).toBeGreaterThan(weak[0]);
+      expect(light[0].spot.p[1] - 50).toBeLessThan(weak[1]);
+      const cones = pieces.filter((p) => p.kind === 'cone').sort((a, b) => b.p[0] - a.p[0]);
+      expect(cones.length).toBeGreaterThan(4);
+      // In front, toward the player, within the road; the last one by the weak side.
+      for (const c of cones) {
+        expect(c.p[0] - 100).toBeGreaterThan(ROADBLOCKS.cones.to - 0.5);
+        expect(Math.abs(c.p[1] - 50)).toBeLessThanOrEqual(site.w / 2);
+      }
+      const last = cones[cones.length - 1].p[1] - 50;
+      expect(Math.min(Math.abs(last - weak[0]), Math.abs(last - weak[1]))).toBeLessThan(2.6);
     }
-    expect(dist(cars[0].spot.p, cars[1].spot.p)).toBeGreaterThan(ROADBLOCKS.apart - 1);
-    const cones = pieces.filter((p) => p.kind === 'cone');
-    expect(cones.length).toBeGreaterThan(2);
-    // In front: toward the player (the way it faces), and within the road.
-    for (const c of cones) {
-      expect(c.p[0] - 100).toBeGreaterThan(ROADBLOCKS.cones.row - 0.5);
-      expect(Math.abs(c.p[1] - 50)).toBeLessThanOrEqual(site.w / 2);
+  });
+
+  it('with signs, leave a weak side at least a car wide with nothing but light barricades in it', () => {
+    for (const shape of [...ROADBLOCK_SHAPES.signs, 'double', 'trap'] as const) {
+      for (const w of [8, 9, 12, 16, 22]) {
+        for (let seed = 1; seed < 6; seed++) {
+          const site = { p: [0, 0] as Point, heading: 0, z: 0, w };
+          const { cars, weak } = roadblockLayout(site, seeded(seed), 4, 'highway-sedan', shape);
+          expect(weak[1] - weak[0], `${shape} on ${w} m`).toBeGreaterThan(WEAK - 0.35);
+          // No car of the first row in it.
+          for (const c of cars) {
+            if (c.does || c.spot.p[0] < -8) continue;
+            const half = carCover(c.kind, c.spot.heading);
+            expect(Math.min(weak[1], c.spot.p[1] + half) - Math.max(weak[0], c.spot.p[1] - half), `${shape} on ${w} m`).toBeLessThan(0.75);
+          }
+        }
+      }
     }
-    // A wide road: three cars.
-    const wide = roadblockLayout({ ...site, w: 22 }, seeded(), 3, 'highway-sedan', 'wall');
-    expect(wide.cars.length).toBe(3);
+  });
+
+  it('have two weak sides on opposite ends when there are two rows', () => {
+    const site = { p: [0, 0] as Point, heading: 0, z: 0, w: 16 };
+    for (const shape of ['zigzag', 'double'] as const) {
+      const { cars } = roadblockLayout(site, seeded(2), 4, 'highway-sedan', shape);
+      const mean = (row: typeof cars) => row.reduce((n, c) => n + c.spot.p[1], 0) / row.length;
+      const front = cars.filter((c) => c.spot.p[0] > -6);
+      const back = cars.filter((c) => c.spot.p[0] <= -6);
+      expect(front.length).toBeGreaterThan(0);
+      expect(Math.sign(mean(front))).toBe(-Math.sign(mean(back)));
+    }
+  });
+
+  it('may have a car behind the weak side that comes at the player, or one that rolls into an open gap', () => {
+    const site = { p: [0, 0] as Point, heading: 0, z: 0, w: 12 };
+    const trap = roadblockLayout(site, seeded(), 4, 'highway-sedan', 'trap');
+    const behind = trap.cars.find((c) => c.does?.job === 'trap')!;
+    expect(behind.kind).not.toBe('highway-sedan');
+    expect(behind.spot.p[0]).toBeLessThan(-8);
+    expect(Math.cos(behind.spot.heading)).toBeGreaterThan(0.9);
+    const closing = roadblockLayout(site, seeded(), 4, 'highway-sedan', 'closing');
+    const roller = closing.cars.find((c) => c.does?.job === 'shut')!;
+    expect(roller.kind).toBe('highway-sedan');
+    const to = (roller.does as { to: Point }).to;
+    expect(to[1]).toBeGreaterThan(closing.weak[0]);
+    expect(to[1]).toBeLessThan(closing.weak[1]);
+    // The gap is open until then.
+    expect(closing.pieces.some((p) => p.kind !== 'cone' && p.p[1] > closing.weak[0] + 0.5 && p.p[1] < closing.weak[1] - 0.5)).toBe(false);
   });
 
   /** The widest open stretch across a roadblock (site at the origin facing +x, so across is +y). */
-  function widestGap(site: RoadblockSite, level: number, chaser: 'highway-sedan' | 'patrol-sedan', shape: (typeof ROADBLOCK_SHAPES)[number], seed: number): number {
+  function widestGap(site: RoadblockSite, level: number, chaser: 'highway-sedan' | 'patrol-sedan', shape: RoadblockShape, seed: number): number {
     const { cars, pieces } = roadblockLayout(site, seeded(seed), level, chaser, shape);
     const spans = [
       ...cars.map((c) => {
@@ -94,14 +148,14 @@ describe('chase roadblocks', () => {
   }
 
   it('close the whole road: what the cars leave open gets barricades and drums, with no gap a car fits through', () => {
-    for (const shape of ROADBLOCK_SHAPES)
+    for (const shape of CLOSED)
       for (const w of [9, 12, 16, 22])
         for (const [level, chaser] of [[3, 'highway-sedan'], [4, 'highway-sedan']] as const) expect(widestGap({ p: [0, 0], heading: 0, z: 0, w }, level, chaser, shape, w)).toBeLessThan(1.2);
   });
 
   it('on a divided road, close the median and the other carriageway beside it too', () => {
     // The carriageway 10 m wide, a 3 m median, the other one 9 m wide on its left.
-    for (const shape of ROADBLOCK_SHAPES) {
+    for (const shape of CLOSED) {
       const site: RoadblockSite = { p: [0, 0], heading: 0, z: 0, w: 10, span: [-5, 17] };
       expect(widestGap(site, 4, 'highway-sedan', shape, 3)).toBeLessThan(1.2);
       const { pieces } = roadblockLayout(site, seeded(3), 4, 'highway-sedan', shape);
@@ -126,19 +180,17 @@ describe('chase roadblocks', () => {
     expect(divided).toBeGreaterThan(sites / 4);
   });
 
-  it('come in several layouts, every car within the road, none on top of another', () => {
+  it('come in several formations, every car within the road, none on top of another', () => {
     const site = { p: [0, 0] as Point, heading: 0, z: 0, w: 16 };
-    for (const shape of ROADBLOCK_SHAPES) {
+    for (const shape of shapesAt(4)) {
       for (let seed = 1; seed < 6; seed++) {
         const { cars } = roadblockLayout(site, seeded(seed), 4, 'highway-sedan', shape);
         expect(cars.length).toBeGreaterThanOrEqual(2);
+        expect(cars.length).toBeLessThanOrEqual(ROADBLOCKS.most);
         for (const c of cars) expect(Math.abs(c.spot.p[1])).toBeLessThan(site.w / 2);
         for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) expect(dist(cars[i].spot.p, cars[j].spot.p)).toBeGreaterThan(3);
       }
     }
-    // Angled: all facing the same way.
-    const angled = roadblockLayout(site, seeded(), 3, 'highway-sedan', 'angled').cars.map((c) => c.spot.heading);
-    for (const h of angled) expect(Math.cos(h - angled[0])).toBeGreaterThan(0.9);
   });
 
   it("are made of the level's cop car or SUVs: light at level 3, light or heavy at 4", () => {

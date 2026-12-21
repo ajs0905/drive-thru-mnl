@@ -30,7 +30,7 @@ import { headingOfDirection, yawForHeading } from '../car/spawn';
 import { sirenGlow } from '../car/sirens';
 import { restLift, wheelHardPoint, type CarSpec } from '../car/spec';
 import { cabinCollider, chassisCollider, newDriveState, poseLost, resetOnGround, RESET, setupWheels, stepVehicle, type DriveState, type FindReset, type VehicleController } from '../car/vehicle';
-import { crashRollStep, newCrashRoll } from '../kamote/takedowns';
+import { crashRollStep, newCrashRoll, WRECK_VIEW, wreckView } from '../kamote/takedowns';
 import { KAMOTE } from '../kamote/violations';
 import { isCarBody, PARKED_BODY } from '../car/parked';
 import { setCarIndoor } from './carShine';
@@ -54,6 +54,9 @@ const HOLD: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
 
 /** When driving ends, the map camera rises to this far behind and above the car. */
 const EXIT_VIEW = { back: 70, up: 90 };
+
+/** A direction on the ground turned by `a` (rad). */
+const turned = (x: number, z: number, a: number): [number, number] => [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)];
 
 export function Car({
   spec,
@@ -119,6 +122,8 @@ export function Car({
     dir: [0, 1] as [number, number],
     placed: false,
     pull: 0,
+    /** The side the camera swings round to for a wreck (0: none). */
+    side: 0,
     clip: Infinity,
     low: 0,
     ceiling: Infinity,
@@ -258,7 +263,7 @@ export function Car({
     // Paused, everything holds still (after the first frame, which places the camera).
     if (paused && view.current.placed) return;
     // A long gap (coming back from a pause, a slow frame) isn't time to catch up on.
-    const dt = Math.min(frameDt, 0.1);
+    const dt = Math.min(frameDt, 0.1) * (session?.pace ?? 1);
     // Wheels: suspension travel, steering, spin.
     spec.wheels.forEach((w, i) => {
       const node = model.wheels[w.name];
@@ -287,7 +292,9 @@ export function Car({
     // car's; its distance eases with the car's acceleration, and the view widens with a
     // smoothed speed (so a crash doesn't yank it). A crash shakes it instead.
     const first = !v.placed;
-    v.dir = first ? turnToward(v.dir, [v.fwd.x, v.fwd.z], 1) : turnToward(v.dir, [v.fwd.x, v.fwd.z], damp(CHASE.turnRate, dt));
+    // (Wrecked: from where it was, not after the car spinning round.)
+    const swing = wreckView(session?.crash ?? null);
+    if (!session?.crash?.hit) v.dir = first ? turnToward(v.dir, [v.fwd.x, v.fwd.z], 1) : turnToward(v.dir, [v.fwd.x, v.fwd.z], damp(CHASE.turnRate, dt));
     v.pull += (cameraPull(drive.accel.forward) - v.pull) * (first ? 1 : damp(CHASE.pullRate, dt));
     v.speed += (Math.abs(speed) - v.speed) * (first ? 1 : damp(CHASE.speedRate, dt));
     if (drive.impacts > v.impacts || drive.crashing) v.shake = Math.max(v.shake, crashShake(drive.impact));
@@ -296,7 +303,18 @@ export function Car({
     v.placed = true;
     // Looking back: the same view turned round (the camera's own direction keeps trailing the car's).
     const s = sim.current;
-    const [lx, lz] = viewDirection(v.dir, s.keys.lookBack || (session?.touch.lookBack ?? false));
+    let [lx, lz] = viewDirection(v.dir, !swing && (s.keys.lookBack || (session?.touch.lookBack ?? false)));
+    if (swing > 0) {
+      // Round to the side with more room.
+      if (!v.side) {
+        const room = [1, -1].map((side) => {
+          const [x, z] = turned(lx, lz, side * WRECK_VIEW.turn);
+          return world.castRay(new rapier.Ray({ x: v.pos.x, y: v.pos.y + CHASE.focusHeight, z: v.pos.z }, { x: -x, y: 0, z: -z }), 14, true, undefined, undefined, undefined, undefined, (c) => c.handle === cameraBlockers?.current?.handle)?.timeOfImpact ?? 14;
+        });
+        v.side = room[0] >= room[1] ? 1 : -1;
+      }
+      [lx, lz] = turned(lx, lz, v.side * WRECK_VIEW.turn * swing);
+    } else v.side = 0;
     let cam = chaseView([v.pos.x, v.pos.y, v.pos.z], lx, lz, v.speed, v.pull);
     // Under a low ceiling (a parking deck's slab over the car or over where the camera would
     // be): in close and low, under it.
@@ -322,8 +340,9 @@ export function Car({
     // Under a low ceiling, the decks and ramps count too.
     const from = { x: v.pos.x, y: v.pos.y + CHASE.focusHeight, z: v.pos.z };
     const to = { x: cam.position[0] - from.x, y: cam.position[1] - from.y, z: cam.position[2] - from.z };
-    const full = Math.hypot(to.x, to.y, to.z);
-    const dir = { x: to.x / full, y: to.y / full, z: to.z / full };
+    const reach = Math.hypot(to.x, to.y, to.z);
+    const full = reach * (1 + (WRECK_VIEW.far - 1) * swing);
+    const dir = { x: to.x / reach, y: to.y / reach, z: to.z / reach };
     const blockers = cameraBlockers?.current;
     const decks = v.low > 0.5 ? overhead : undefined;
     const hit = world.castRay(new rapier.Ray(from, dir), full, true, undefined, undefined, undefined, own, blockers ? (c) => c.handle === blockers.handle || c.handle === decks?.handle : undefined);

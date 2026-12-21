@@ -3,7 +3,8 @@
     python3 tools/cops/build.py public/models/cops [car ...]
 
 Cars: patrol-sedan (Alerts 1 and 2), highway-sedan (Alerts 3 and 4), light-suv (the rammer at
-Alert 3) and heavy-suv (the rammer at Alert 4). Two bodies: the Highway Sedan is the Patrol
+Alert 3), heavy-suv (the rammer at Alert 4, every chaser at 5) and ram-pickup (the rammer at
+Alert 5, pickup.py). Two bodies besides it: the Highway Sedan is the Patrol
 Sedan's with its own nose, push bumper and lights, the Heavy SUV the Light SUV's with a ram
 bumper, a spare wheel and bigger tires. Each is written twice: <car>.glb (full detail) and
 <car>-far.glb (the version for cops far away). Every name, seal and number on the cars is
@@ -23,6 +24,7 @@ from geom import (ball, make_deform, make_sculpt, snap, station, _ray_hits, swoo
                   prism, rect, ring, strip, text, tube_path, wheel_wells)
 from glbio import auto_smooth, hex_lin, write_glb  # noqa: E402
 from wheels import make_wheel  # noqa: E402
+import pickup  # noqa: E402
 
 # Written at this share of the designed size (the cars looked too big next to the traffic).
 SCALE = 0.95
@@ -431,6 +433,8 @@ def assemble(name, spec, colorize, wheel_pos, wheel_kw, parts_fn, outdir):
     spec['stations'] = stations_for(spec)
     spec['_deform'] = make_deform(spec)
     shell, rings, zs = loft(spec, colorize)
+    if spec.get('open'):  # a body cut open (the pickup's bed)
+        shell = spec['open'](shell)
     CUR.clear()
     CUR.update(shell=shell, deform=spec['_deform'], spec=spec)
     body = Mesh().add(shell)
@@ -1087,6 +1091,7 @@ CARS = {
     'highway-sedan': lambda outdir: sedan(outdir, highway=True),
     'light-suv': suv,
     'heavy-suv': lambda outdir: suv(outdir, heavy=True),
+    'ram-pickup': lambda outdir: pickup.build(sys.modules[__name__], outdir),
 }
 
 if __name__ == '__main__':

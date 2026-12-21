@@ -73,7 +73,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Algorithm | Used for |
 | :--- | :--- |
 | Ray casts and 2D line-of-sight tests against building outlines | Whether a cop sees you, and bringing backup in where you can't see it arrive |
-| A state machine with heat points | Alert levels 1 to 4, and the BUSTED, EVADE and COOLDOWN bars |
+| A state machine with heat points | Alert levels 1 to 5, and the BUSTED, EVADE and COOLDOWN bars |
 | A\* with ALT landmarks and pure pursuit steering | Cops chasing you on their own road graph (one-ways both ways, up the parking deck ramps), or to where you were last seen |
 | Greedy slot assignment | Spreading the cops round you: behind, at your doors and ahead |
 | Predicted intercepts | Cutting you off where you'll be, often down a parallel street |
@@ -112,7 +112,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Main chunk | 450 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
+| Main chunk | 456 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
 | Drive chunk | 881 KB gzipped | Rapier physics, loaded only when you start driving |
 | Map file (`bgc.json`) | 3.35 MB, 806 KB gzipped | Rebuilt byte for byte in CI |
 | First visit | About 2.4 MB compressed | Scripts, map, models and the menu picture; return visits re-download only what changed |
@@ -146,7 +146,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1199 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1231 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 

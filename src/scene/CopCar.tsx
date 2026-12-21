@@ -25,14 +25,15 @@
  *
  * A cop given a spot ahead goes for it along the player's road (kamote/pursuit.ts
  * `roadSlot`, worked out every `SPOT_EVERY` s): its route goes there, and getting past the
- * player its feelers see the player's car, so it goes round it at their pace. A door
- * squeeze (the unit's `squeeze`) has both doors swipe in at once. With `?debug` it reports
+ * player its feelers see the player's car, so it goes round it at their pace. What it may do
+ * to the player, and when, is the chase's director's (its unit's `part`). With `?debug` it reports
  * where it's steering for, drawn on the minimap.
  * - **Disabled**: every light off, lying where it ended up (never put back), smoking.
  *
  * K5's moves, hits, HP and weight (kamote/tactics.ts, kamote/ai/moves.ts, kamote/takedowns.ts):
- * a move the chase's budget allows (the game's `moves`) that reaches the player's car lands
- * by the alert level: a PIT spins it, a ram or a swipe shoves it, an SUV's ram rolls it too.
+ * a move it was given that reaches the player's car lands by the alert level: a PIT spins it,
+ * a ram or a swipe shoves it, an SUV's ram rolls it too. Level 5's pickup hitting it head on
+ * ends the chase (copBody.ts `wreckPlayer`).
  * A cop not following behind, while far off, heads for where the player will be if it can be
  * there in time. Crashes cost
  * the cop HP by what it hit (the player's car most, into its side more; another cop, traffic

@@ -12,6 +12,9 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { inputFromKeys, NO_KEYS } from '../src/car/controls';
 import { COPS } from '../src/car/cops';
+import { yawForHeading } from '../src/car/spawn';
+import { caught } from '../src/kamote/chase';
+import { spawnBehind } from '../src/kamote/pursuit';
 import { isCarBody } from '../src/car/parked';
 import type { CarSpec } from '../src/car/spec';
 import { resetOnGround, stepVehicle } from '../src/car/vehicle';
@@ -22,7 +25,7 @@ import { crashRollStep, newCrashRoll } from '../src/kamote/takedowns';
 import { anchorPose } from '../src/routing/graph';
 import { CopBody } from '../src/scene/copBody';
 import { DriveSession } from '../src/scene/driveSession';
-import { rollPush } from '../src/scene/takedownBodies';
+import { rollPush, touchingBody } from '../src/scene/takedownBodies';
 import { AUTOPILOT, drive, newPilot, type Pilot } from '../src/sim/autopilot';
 import { createSim, GROUND_Y, startAt, stepSimRead } from '../src/sim/headless';
 import { Street } from './street';
@@ -38,6 +41,10 @@ export interface ChaseRun {
   stopAt?: number;
   /** With traffic, parked cars, street furniture and roadblock pieces (slower to run). */
   street?: boolean;
+  /** Never busted: the player is put on another road nearby instead, and the chase goes on to the end of its time (to see more of what the cops do). */
+  unbustable?: boolean;
+  /** Told once a frame, before the cops' turn. */
+  tick?: (time: number, game: GameSession, session: DriveSession, speed: number) => void;
   /** Told what every chasing cop is doing, each frame (to trace a chase). */
   watch?: (now: CopNow) => void;
 }
@@ -96,6 +103,12 @@ export interface ChaseStats {
   /** Hits that landed on the player a minute, and the player's average speed (m/s). */
   hits: number;
   speed: number;
+  /** Hits a minute that landed less than `AGAIN` s after another (before the player has the car back); hard knocks a minute from cops that weren't striking; and the share of the chase with two or more striking. */
+  again: number;
+  knocks: number;
+  several: number;
+  /** Times a minute level 5's rammer wrecked the player's car. */
+  totaled: number;
   /** Shares of the cops' time spent driving oddly (`Odd`). */
   standing: number;
   leaving: number;
@@ -108,6 +121,11 @@ export interface ChaseStats {
   ms: number;
 }
 
+/** A hit this soon (s) after the last one came too soon. */
+const AGAIN = 3;
+/** A knock: a crash with a cop that changes the player's speed by more than this (m/s). */
+const KNOCK = 3;
+
 /** The first seconds aren't counted: the force is still coming in. */
 const SETTLE = 12;
 
@@ -115,13 +133,14 @@ export function runChase(rapier: typeof RAPIER, map: MapData, run: ChaseRun): Ch
   const random = Math.random;
   const rand = seeded(`chase-${run.seed}`);
   Math.random = rand;
-  const top = AUTOPILOT.top;
-  AUTOPILOT.top = run.pace;
+  const { top, slowest } = AUTOPILOT;
+  // Someone being chased takes the bends faster than someone delivering.
+  Object.assign(AUTOPILOT, { top: run.pace, slowest: 10 });
   try {
     return chase(rapier, map, run, rand);
   } finally {
     Math.random = random;
-    AUTOPILOT.top = top;
+    Object.assign(AUTOPILOT, { top, slowest });
   }
 }
 
@@ -145,7 +164,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
   const keys = { ...NO_KEYS };
   const roll = newCrashRoll();
   let pilot: Pilot | null = null;
-  const still = { for: 0, back: 0 };
+  const still = { for: 0, back: 0, round: 0, side: 4 };
   const steer = () => {
     const c = sim;
     if (run.stopAt !== undefined && c.time > run.stopAt) return Object.assign(keys, NO_KEYS, { handbrake: true, down: c.speed > 1 });
@@ -161,11 +180,14 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     }
     if (!pilot) return keys;
     // Round the traffic: the route followed that much to the side.
-    aside += Math.max(-0.12, Math.min(0.12, (street?.dodge({ p: [c.x, c.y], heading: c.heading }, c.speed) ?? 0) - aside));
+    const side = still.round > 0 ? still.side : (street?.dodge({ p: [c.x, c.y], heading: c.heading }, c.speed, session.cops.values()) ?? 0);
+    still.round -= world.timestep;
+    aside += Math.max(-0.14, Math.min(0.14, side - aside));
     drive(pilot, [c.x + Math.sin(c.heading) * aside, c.y - Math.cos(c.heading) * aside], c.heading, c.speed, keys);
     // Held up: back off a moment, then on (by another way if it lost its route).
     still.for = Math.abs(c.speed) < 1.2 ? still.for + world.timestep : 0;
-    if (still.for > 1.2) [still.back, still.for] = [1.4, 0];
+    // Then round it, one side and the next time the other.
+    if (still.for > 0.7) Object.assign(still, { back: 1.5, for: 0, round: 4, side: -still.side });
     if (still.back > 0) {
       still.back -= world.timestep;
       [keys.up, keys.down] = [false, true];
@@ -179,12 +201,18 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
   let endedAt: number | null = null;
   let busted = false;
   const gaps: number[] = [];
-  const sum = { cops: 0, copTime: 0, near1: 0, near3: 0, copOnCop: 0, onWall: 0, wallCrashes: 0, stuck: 0, longestStuck: 0, wrecked: 0, dropped: 0, hits: 0, standing: 0, leaving: 0, spinning: 0, swerving: 0, carHits: 0, propHits: 0, speed: 0, time: 0, ms: 0, steps: 0 };
+  const sum = { cops: 0, copTime: 0, near1: 0, near3: 0, copOnCop: 0, onWall: 0, wallCrashes: 0, stuck: 0, longestStuck: 0, wrecked: 0, dropped: 0, hits: 0, again: 0, knocks: 0, several: 0, totaled: 0, standing: 0, leaving: 0, spinning: 0, swerving: 0, carHits: 0, propHits: 0, speed: 0, time: 0, ms: 0, steps: 0 };
   const chasingWas = new Set<number>();
-  const end = game.moves.end.bind(game.moves);
-  game.moves.end = (id, hit, now, level) => {
-    if (hit && sim.time > SETTLE) sum.hits++;
-    end(id, hit, now, level);
+  let lastHit = -99;
+  let knockOf = -1;
+  const end = game.director.end.bind(game.director);
+  game.director.end = (id, hit) => {
+    if (hit && sim.time > SETTLE) {
+      sum.hits++;
+      if (sim.time - lastHit < AGAIN) sum.again++;
+    }
+    if (hit) lastHit = sim.time;
+    end(id, hit);
   };
   const dt = world.timestep;
 
@@ -225,11 +253,25 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     game.tick(state, frame);
     session.bigHits = game.chasing;
     // Held at the level: it's the driving that's measured.
-    if (game.chase) game.chase = { ...game.chase, level: run.level, heat: [0, 30, 70, 120][run.level - 1]};
+    if (game.chase) game.chase = { ...game.chase, level: run.level, heat: [0, 30, 70, 120, 120][run.level - 1] };
+    // Wrecked by level 5's rammer: counted (with nothing in slow motion here).
+    game.stepCrash(frame);
+    if (game.chase?.phase === 'totaled') {
+      sum.totaled++;
+      game.crash = null;
+      if (run.unbustable) game.chase = { ...game.chase, phase: 'chasing', bust: 1 };
+    }
+    if (run.unbustable && game.chase && game.chase.bust > 0.9) {
+      game.chase = { ...game.chase, bust: 0 };
+      const at = spawnBehind(graph, { p: [sim.x, sim.y], heading: sim.heading, z: 0 }, 90) ?? { ...place(), z: 0 };
+      resetOnGround(world, rapier, sim.body, sim.spec, GROUND_Y, { x: at.p[0], y: GROUND_Y, z: -at.p[1], yaw: yawForHeading(at.heading) });
+      pilot = null;
+    }
+    run.tick?.(sim.time, game, session, sim.speed);
     // Busted, or got away: that's the end of it.
     if (game.chase && game.chase.phase !== 'chasing') {
       endedAt = sim.time;
-      busted = game.chase.phase === 'busted';
+      busted = caught(game.chase);
       break;
     }
     const live = new Set(game.units.list.filter((u) => u.live).map((u) => u.id));
@@ -253,6 +295,18 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     sum.speed += Math.abs(sim.speed) * frame;
     let close = 0;
     const now = new Set<number>();
+    const striking = [...bodies.values()].filter((b) => b.cop.s.driver.move && b.cop.s.driver.move !== 'pin').length;
+    if (striking >= 2) sum.several += frame;
+    // A hard knock from a cop that isn't striking (and didn't just).
+    const { impacts, impact, crashing } = sim.state;
+    if (crashing && impact > KNOCK && impacts !== knockOf && sim.time - lastHit > 0.5) {
+      for (const b of bodies.values()) {
+        if (b.cop.s.driver.move || !touchingBody(world, b.cop.s.collider, sim.body)) continue;
+        knockOf = impacts;
+        sum.knocks++;
+        break;
+      }
+    }
     for (const u of game.units.list) {
       const b = bodies.get(u.id);
       if (chasingWas.has(u.id) && u.role === 'disabled') sum.wrecked++;
@@ -304,7 +358,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
       } else b.nowhere = 0;
       const odd = oddity(b.track, sim.time, Math.abs(sim.speed), report?.seen ?? false);
       if (odd) sum[odd] += frame;
-      run.watch?.({ time: sim.time, id: u.id, slot: u.slot, mode: report?.mode ?? '', odd, gap, cop: { p: [t.x, -t.z], heading, speed }, player: { p: [sim.x, sim.y], heading: sim.heading, speed: sim.speed }, body: b.cop });
+      run.watch?.({ time: sim.time, id: u.id, slot: u.part.slot, mode: report?.mode ?? '', odd, gap, cop: { p: [t.x, -t.z], heading, speed }, player: { p: [sim.x, sim.y], heading: sim.heading, speed: sim.speed }, body: b.cop });
     }
     if (close >= 1) sum.near1 += frame;
     if (close >= 3) sum.near3 += frame;
@@ -332,6 +386,10 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     wrecked: sum.wrecked / minutes,
     dropped: sum.dropped / minutes,
     hits: sum.hits / minutes,
+    again: sum.again / minutes,
+    knocks: sum.knocks / minutes,
+    totaled: sum.totaled / minutes,
+    several: sum.several / sum.time,
     standing: sum.standing / sum.copTime,
     leaving: sum.leaving / sum.copTime,
     spinning: sum.spinning / sum.copTime,

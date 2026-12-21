@@ -9,6 +9,7 @@
  * browser can be changed); it keeps the game working whatever it finds.
  */
 
+import { TOP_LEVEL } from '../kamote/chase';
 import { CAR_IDS, CARS, STARTER_CAR } from './cars';
 
 export const SAVE_KEY = 'drive-thru-mnl.save';
@@ -27,6 +28,8 @@ export interface ChaseRecord {
   violations: number;
   disabled: number;
   pesos: number;
+  /** Not busted but wrecked by the alert 5 rammer. */
+  totaled?: true;
 }
 
 /** The chases kept, newest first. */
@@ -69,8 +72,8 @@ const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
 function parseChase(o: unknown): ChaseRecord[] {
   const c = o as Partial<ChaseRecord> | null;
   if (!c || typeof c !== 'object') return [];
-  if (!finite(c.level, 1, 4) || !finite(c.time, 0, 86400) || !finite(c.violations, 0, 1e5) || !finite(c.disabled, 0, 1e5) || !finite(c.pesos, 0, MAX_PESOS)) return [];
-  return [{ away: c.away === true, level: Math.floor(c.level), time: c.time, violations: Math.floor(c.violations), disabled: Math.floor(c.disabled), pesos: c.pesos }];
+  if (!finite(c.level, 1, TOP_LEVEL) || !finite(c.time, 0, 86400) || !finite(c.violations, 0, 1e5) || !finite(c.disabled, 0, 1e5) || !finite(c.pesos, 0, MAX_PESOS)) return [];
+  return [{ away: c.away === true, level: Math.floor(c.level), time: c.time, violations: Math.floor(c.violations), disabled: Math.floor(c.disabled), pesos: c.pesos, ...(c.totaled === true && { totaled: true }) }];
 }
 
 /** A save from whatever was stored (JSON text or nothing): valid fields kept, the rest defaults. */
@@ -101,7 +104,7 @@ export function parseSave(text: string | null): Save {
     runs: finite(o.runs, 0, 1e7) ? Math.floor(o.runs) : 0,
     busted: finite(o.busted, 0, 1e7) ? Math.floor(o.busted) : 0,
     escaped: finite(o.escaped, 0, 1e7) ? Math.floor(o.escaped) : 0,
-    bestGetaway: finite(o.bestGetaway, 0, 4) ? Math.floor(o.bestGetaway) : 0,
+    bestGetaway: finite(o.bestGetaway, 0, TOP_LEVEL) ? Math.floor(o.bestGetaway) : 0,
     chases: Array.isArray(o.chases) ? o.chases.slice(0, LAST_CHASES).flatMap(parseChase) : [],
     longestChase: finite(o.longestChase, 0, 86400) ? o.longestChase : 0,
     copsDisabled: finite(o.copsDisabled, 0, 1e7) ? Math.floor(o.copsDisabled) : 0,
@@ -129,7 +132,7 @@ export function payFine(save: Save, fine: number): Save {
 /** Kamote Mode: a getaway's payout (up to the cap), and the best alert level got away from. */
 export function creditGetaway(save: Save, payout: number, level: number): Save {
   const pesos = Math.round(Math.min(MAX_PESOS, save.pesos + Math.max(0, payout)) * 100) / 100;
-  return { ...save, pesos, escaped: save.escaped + 1, bestGetaway: Math.max(save.bestGetaway, Math.min(4, level)) };
+  return { ...save, pesos, escaped: save.escaped + 1, bestGetaway: Math.max(save.bestGetaway, Math.min(TOP_LEVEL, level)) };
 }
 
 /** Adds a run's pay (which can't take the wallet below zero or past the cap) and keeps its best. */

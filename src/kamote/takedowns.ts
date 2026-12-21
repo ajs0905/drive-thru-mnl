@@ -21,8 +21,12 @@
  *   driving is lighter (the player's hits throw it about); making a move or blocking the
  *   road ahead it's heavier, the SUVs much heavier; parked at a roadblock, the light cars
  *   can be shoved aside and the heavy SUVs can't.
+ * - **Totaled** (`TOTAL`): level 5's rammer, the pickup, wrecks the player's car if it hits it
+ *   with its nose at speed while charging: the chase is over (kamote/chase.ts `total`), shown
+ *   in slow motion (`slowMotion`), from just before the hit. Glancing off only throws it about.
  */
 import type { CopId } from '../car/cops';
+import type { Point } from '../map/types';
 
 export const TAKEDOWN = {
   crash: { from: 12, roll: 0.25, most: 3 },
@@ -38,7 +42,7 @@ export const TAKEDOWN = {
 };
 
 /** Each cop car's HP. */
-export const COP_HP: Record<CopId, number> = { 'patrol-sedan': 165, 'highway-sedan': 200, 'light-suv': 285, 'heavy-suv': 390 };
+export const COP_HP: Record<CopId, number> = { 'patrol-sedan': 165, 'highway-sedan': 200, 'light-suv': 285, 'heavy-suv': 390, 'ram-pickup': 560 };
 
 /** What a cop hit, for its damage. */
 export type HitBy = 'player' | 'cop' | 'traffic' | 'wall';
@@ -60,10 +64,64 @@ export const SMOKE = { light: 0.5, heavy: 0.25 };
 export const WEIGHT = {
   base: 0.7,
   cruise: 0.75,
-  attack: { 'patrol-sedan': 1.4, 'highway-sedan': 1.5, 'light-suv': 1.8, 'heavy-suv': 2.5 } as Record<CopId, number>,
-  roadblock: { 'patrol-sedan': 0.8, 'highway-sedan': 0.85, 'light-suv': 1.4, 'heavy-suv': 3 } as Record<CopId, number>,
+  attack: { 'patrol-sedan': 1.4, 'highway-sedan': 1.5, 'light-suv': 1.8, 'heavy-suv': 2.5, 'ram-pickup': 3 } as Record<CopId, number>,
+  roadblock: { 'patrol-sedan': 0.8, 'highway-sedan': 0.85, 'light-suv': 1.4, 'heavy-suv': 3, 'ram-pickup': 3 } as Record<CopId, number>,
   ease: 3,
 };
+
+/**
+ * The pickup's hit that wrecks the player's car: at `closing` m/s between them or more (60 km/h),
+ * at least `overlap` m of their widths meeting. `soon`: it's looked for this long (s) before
+ * the hit, for the slow motion. The wreck is thrown up (`lift`, m/s), round (`spin`) and over
+ * (`roll`, rad/s) on top of the crash itself.
+ */
+export const TOTAL = { closing: 16.7, overlap: 0.6, soon: 0.16, lift: 3.4, spin: 3.2, roll: 3 };
+
+/** A car on the ground: where, which way it points, how it moves (m/s, map) and its half width and half length (m). */
+export interface Solid {
+  p: Point;
+  heading: number;
+  v: Point;
+  half: [number, number];
+}
+
+/** How a charging car's nose meets another car, both going on as they are: in how long (s; under 0: past it or never), how fast (m/s) and over how much of their widths (m). */
+export function noseMeets(ram: Solid, car: Solid): { in: number; closing: number; overlap: number } {
+  const [c, s] = [Math.cos(ram.heading), Math.sin(ram.heading)];
+  const turn = car.heading - ram.heading;
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const [dx, dy] = [car.p[0] - ram.p[0], car.p[1] - ram.p[1]];
+  const [vx, vy] = [ram.v[0] - car.v[0], ram.v[1] - car.v[1]];
+  const closing = vx * c + vy * s;
+  const gap = dx * c + dy * s - ram.half[1] - (cos * car.half[1] + sin * car.half[0]);
+  const time = closing > 0.1 ? Math.max(gap, 0) / closing : -1;
+  const left = -dx * s + dy * c - (-vx * s + vy * c) * Math.max(0, time);
+  return { in: dx * c + dy * s > 0 ? time : -1, closing, overlap: ram.half[0] + cos * car.half[0] + sin * car.half[1] - Math.abs(left) };
+}
+
+/** Would that meeting wreck the car? */
+export function wrecks(m: { in: number; closing: number; overlap: number }): boolean {
+  return m.in >= 0 && m.closing >= TOTAL.closing && m.overlap >= TOTAL.overlap;
+}
+
+/** The slow motion of that crash: at most `coming` s of it before the hit and `shown` s after (real time); time runs at `before`, then from `from` up to `to` of its usual speed. */
+export const SLOW = { coming: 1.4, shown: 2.8, before: 0.22, from: 0.13, to: 0.55 };
+
+/** How fast time runs `t` s (real time) into the slow motion before the hit, or after it. */
+export function slowMotion(hit: boolean, t: number): number {
+  if (!hit) return SLOW.before;
+  const x = Math.min(1, Math.max(0, t / SLOW.shown));
+  return SLOW.from + (SLOW.to - SLOW.from) * x * x;
+}
+
+/** The camera in it: swings round to the car's side, `turn` rad in `for` s after the hit, and back to `far` times as far, so the ram is in the picture and not behind the player's car. */
+export const WRECK_VIEW = { turn: 1.2, for: 1, far: 1.35 };
+
+/** How far into that swing it is (0..1). */
+export function wreckView(crash: { hit: boolean; time: number } | null): number {
+  const x = crash?.hit ? Math.min(1, crash.time / WRECK_VIEW.for) : 0;
+  return x * x * (3 - 2 * x);
+}
 
 /** How a crash rolls a car: none under `from` m/s of speed change, `roll` rad/s for each m/s over, at most `most`. */
 export type RollCurve = { from: number; roll: number; most: number };

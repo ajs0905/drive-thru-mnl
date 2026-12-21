@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import bgcRaw from '../../public/data/bgc.json?raw';
 import type { MapData } from '../map/types';
 import { COOLDOWN, EVADE, FINES } from '../kamote/chase';
+import { SLOW } from '../kamote/takedowns';
 import { LAY_LOW } from '../kamote/layLow';
 import { anchorPose } from '../routing/graph';
 import { pointOnRoute } from '../routing/route';
@@ -197,6 +198,14 @@ describe("Kamote Mode's chase", () => {
     expect(game.startChase()).toBe(false);
   });
 
+  it('can start at a higher level, for testing', () => {
+    const game = ready();
+    game.startChase(5);
+    expect(game.chase?.level).toBe(5);
+    game.tick(near(game, true, 30, 20), 0.1);
+    expect(game.chase?.level).toBe(5);
+  });
+
   it('waits for its cop, then busts a player stopped beside it, fines them, and stops the game for the result', () => {
     const game = ready();
     game.updateSave((s) => ({ ...s, pesos: 2000 }));
@@ -227,6 +236,54 @@ describe("Kamote Mode's chase", () => {
     game.endChase();
     game.startChase();
     expect(game.chaseId).toBe(first + 1);
+  });
+});
+
+describe("the manhunt's rammer", () => {
+  const manhunt = () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    game.updateSave((s) => ({ ...s, pesos: 60_000 }));
+    game.startChase();
+    game.chase = { ...game.chase!, time: 1300, level: 5, disabled: 8 };
+    return game;
+  };
+
+  it('shows the hit in slow motion before the result: the chase over, the fine paid, the car no longer the player\'s to drive', () => {
+    const game = manhunt();
+    expect(game.stepCrash(0.1)).toBe(1);
+    game.wreckComing();
+    expect(game.stepCrash(0.1)).toBe(SLOW.before);
+    expect(game.holding).toBe(false); // still theirs to swerve with
+    game.wreck();
+    expect(game.chase?.phase).toBe('totaled');
+    expect(game.chasing).toBe(false);
+    expect(game.holding).toBe(true);
+    expect(game.chaseEnd).toMatchObject({ fine: 25_000, before: 60_000, after: 35_000, number: 1 });
+    expect(game.save.chases[0]).toMatchObject({ away: false, level: 5, totaled: true });
+    let shown = 0;
+    while (game.crash && shown < 10) {
+      expect(game.stepCrash(0.1)).toBeLessThanOrEqual(1);
+      shown += 0.1;
+    }
+    expect(shown).toBeCloseTo(SLOW.shown, 0);
+    expect(game.stepCrash(0.1)).toBe(1);
+    // The wreck counts once.
+    game.wreck();
+    expect(game.save.busted).toBe(1);
+    game.endChase();
+    expect([game.chase, game.crash, game.holding]).toEqual([null, null, false]);
+  });
+
+  it('goes back to full speed when it never comes to a hit, and never takes the wallet below zero', () => {
+    const game = manhunt();
+    game.wreckComing();
+    for (let t = 0; t < SLOW.coming + 0.1; t += 0.1) game.stepCrash(0.1);
+    expect(game.crash).toBeNull();
+    expect(game.chasing).toBe(true);
+    game.updateSave((s) => ({ ...s, pesos: 300 }));
+    game.wreck();
+    expect(game.save.pesos).toBe(0);
   });
 });
 

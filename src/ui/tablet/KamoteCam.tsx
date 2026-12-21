@@ -7,7 +7,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { GameSession } from '../../game/session';
 import type { MapViewData } from '../../geometry/mapView';
 import type { Point } from '../../map/types';
-import { FINES, PAYOUT } from '../../kamote/chase';
+import { FINES, MANHUNT, PAYOUT, TOP_LEVEL } from '../../kamote/chase';
 import { mostCops } from '../../kamote/units';
 import { VIOLATIONS, type ViolationKind } from '../../kamote/violations';
 import { clock, distance, price, sentence } from '../format';
@@ -21,7 +21,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'guide', label: 'Guide' },
   { id: 'clips', label: 'Clips' },
 ];
-const LEVELS = [1, 2, 3, 4];
+const LEVELS = Array.from({ length: TOP_LEVEL }, (_, i) => i + 1);
 
 export function KamoteCam({ game, view, touch, onChase, onAbandon }: { game: GameSession; view: MapViewData; touch: boolean; onChase: () => void; onAbandon: () => void }) {
   const [tab, setTab] = useState<Tab>('live');
@@ -223,7 +223,7 @@ const CARDS: { title: string; body: ReactNode }[] = [
             </div>
           ))}
         </div>
-        <small>Roadblocks start at alert 3.</small>
+        <small>Roadblocks start at alert 3. Alert 5 is the MANHUNT: at alert 4, last {MANHUNT.after / 60} minutes and disable {MANHUNT.disabled} cops.</small>
       </>
     ),
   },
@@ -273,6 +273,7 @@ const CARDS: { title: string; body: ReactNode }[] = [
           </i>
         </span>
         <span>Slow down near a cop or get boxed in, and this bar fills up. Get away from the cops and it will drain back. A full bar means you're busted and will pay the fine.</span>
+        <span>In a MANHUNT, look out for the black pickup. If it hits you head on, your car is totaled and you pay the same fine.</span>
       </>
     ),
   },
@@ -284,7 +285,9 @@ const CARDS: { title: string; body: ReactNode }[] = [
           <dt>Per minute</dt>
           <dd>{price(PAYOUT.perMinute)}</dd>
           <dt>Reach alert 2, 3 or 4</dt>
-          <dd>{PAYOUT.level.slice(1).map(price).join(' / ')}</dd>
+          <dd>{PAYOUT.level.slice(1, TOP_LEVEL - 1).map(price).join(' / ')}</dd>
+          <dt>Reach alert 5</dt>
+          <dd>{price(PAYOUT.level[TOP_LEVEL - 1])}</dd>
           <dt>Per violation seen</dt>
           <dd>{price(PAYOUT.perViolation)}</dd>
           <dt>Per cop disabled</dt>
@@ -350,7 +353,7 @@ function Clips({ game }: { game: GameSession }) {
         {s.chases.length === 0 && <small>No chases yet. Go live to start one.</small>}
         {s.chases.map((c, i) => (
           <div key={i}>
-            <em className={c.away ? 'away' : ''}>{c.away ? 'GOT AWAY' : 'BUSTED'}</em>
+            <em className={c.away ? 'away' : ''}>{c.away ? 'GOT AWAY' : c.totaled ? 'TOTALED' : 'BUSTED'}</em>
             <span>
               ALERT {c.level}, {clock(c.time)}
             </span>

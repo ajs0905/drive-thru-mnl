@@ -58,6 +58,10 @@ export class DriveSession {
   lightsOff = false;
   /** The car the player drives (`setCar`, Car.tsx): the cops' pace goes by it (kamote/ai/pace.ts). */
   spec: CarSpec | null = null;
+  /** How fast the game's time runs (the slow motion of a wreck, game/session.ts `crash`); 1 as usual. */
+  pace = 1;
+  /** That wreck (game/session.ts `crash`), for the camera. */
+  crash: { hit: boolean; time: number } | null = null;
   /** A Kamote Mode chase is on: big hits can roll the player's car (kamote/takedowns.ts). */
   bigHits = false;
   /** The cop cars' chassis colliders (handles), so a cop can tell another cop from traffic when it crashes (copBody.ts). */

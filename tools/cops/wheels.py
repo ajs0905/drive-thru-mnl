@@ -96,6 +96,9 @@ DESIGNS = {
                   cap='#151617', concave=0.012, rotor='#7d8187'),
     'heavy': dict(rim=0.56, kind='wide', count=6, w=(0.055, 0.085), color='#1f2124', lip='#2b2e32',
                 cap='#2b2e32', concave=0.0, rotor='#5f6368', tread=True),
+    # the pickup's: the same without lug nuts (bright dots from a distance)
+    'ram': dict(rim=0.56, kind='wide', count=6, w=(0.055, 0.085), color='#1f2124', lip='#2b2e32',
+                cap='#2b2e32', concave=0.0, rotor='#5f6368', tread=True, lugs=False),
     'light-suv': dict(rim=0.64, kind='split', count=6, spread=0.20, w=(0.042, 0.022), color='#c3c8ce', lip='#d6dade',
                       cap='#2a2c30', concave=0.016, rotor='#7d8187'),
     'highway': dict(rim=0.72, kind='split', count=6, spread=0.14, w=(0.034, 0.020), color='#17181a', lip='#26282b',
@@ -156,7 +159,7 @@ def make_wheel(radius, width, design, lod=False):
     # hub, center cap, lug nuts
     m.add(lathe([(x_hub - 0.03, r_hub + 0.004), (x_hub + 0.004, r_hub + 0.004), (x_hub + 0.010, r_hub * 0.6)], (x_hub - 0.03, 0), D['color'], 3, n=8 if lod else 16))
     m.add(disc_x(x_hub + 0.010, 0, r_hub * 0.6, D['cap'], 1, n=16))
-    for k in range(0 if lod else 5):
+    for k in range(0 if lod or not D.get('lugs', True) else 5):
         a = k * 2 * np.pi / 5 + np.pi / 5
         c = np.array([0, np.cos(a), np.sin(a)]) * r_hub * 0.75
         s = 0.013

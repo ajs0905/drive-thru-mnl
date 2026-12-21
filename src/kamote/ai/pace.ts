@@ -4,29 +4,33 @@
  * cops have a share of the player's top speed and pull (`PACE.top`, `PACE.pull`), a bit more
  * or less by the kind of cop. On top of that, catching up: the further a cop is from where
  * it's going round the player, the more (`PACE.far`), gone by the time it's near: up close
- * it has only the level's share, and a cop still catching up can't strike (`catchingUp`). Pure.
+ * it has only the level's share, and a cop still catching up can't strike (`catchingUp`).
+ * At level 5 the Heavy SUVs are the chasers: they get the Highway Sedan's tires and steering. Pure.
  */
-import type { CopId } from '../../car/cops';
+import { COPS, type CopId } from '../../car/cops';
 import type { CarSpec } from '../../car/spec';
 import type { Point } from '../../map/types';
 import { aheadSlot, slotPoint, type Moving, type SlotName } from '../pursuit';
 
 export const PACE = {
   /** Shares of the player's top speed and pull (engine force for the weight) by alert level. */
-  top: [1.04, 1.1, 1.14, 1.18],
-  pull: [1, 1.08, 1.15, 1.22],
-  kind: { 'patrol-sedan': 1, 'highway-sedan': 1.04, 'light-suv': 0.97, 'heavy-suv': 0.94 } satisfies Record<CopId, number>,
+  top: [1.04, 1.1, 1.14, 1.18, 1.2],
+  pull: [1, 1.08, 1.15, 1.22, 1.25],
+  kind: { 'patrol-sedan': 1, 'highway-sedan': 1.04, 'light-suv': 0.97, 'heavy-suv': 0.94, 'ram-pickup': 1 } satisfies Record<CopId, number>,
   /** Never less than this share of the car's own top speed and pull (so a chase is still a chase). */
   least: 0.8,
-  /** More of both when far, by level: none within `near` m of where it's going, all of it from `farAt` m; a spot ahead counts `overtake` m more while the cop is behind the player (it has to get past). Out of sight, at least `unseen` of it. */
-  far: [0.2, 0.25, 0.3, 0.35],
+  /** More of both when far, by level: none within `near` m of where it's going, all of it from `farAt` m; a spot ahead counts `overtake` m more while the cop is behind the player (it has to get past), and one getting into place for a play `forming` m more until it's there. Out of sight, at least `unseen` of it. */
+  far: [0.2, 0.25, 0.3, 0.35, 0.4],
   near: 35,
-  farAt: 130,
+  farAt: 95,
   overtake: 40,
+  forming: 70,
   unseen: 0.5,
   /** It changes at most this much a second, so it never jumps; over `strike` it's still catching up: no moves. */
   ease: 0.3,
   strike: 0.12,
+  /** From this level on, the Heavy SUVs are no slower than the rest and corner like the sedans. */
+  suvsFrom: 5,
 };
 
 const at = (list: readonly number[], level: number) => list[Math.min(list.length, Math.max(1, level)) - 1];
@@ -53,8 +57,10 @@ export const catchingUp = (more: number): boolean => more > PACE.strike;
 
 /** The cop's car for this chase: `spec` with the engine, top speed and tires for a player driving `player` at this alert level, and `more` of it catching up. */
 export function pacedSpec(spec: CarSpec, player: CarSpec, level: number, more = 0): CarSpec {
-  const kind = PACE.kind[spec.id as CopId] ?? 1;
-  const own = spec.tuning;
+  const chaser = level >= PACE.suvsFrom && spec.id === 'heavy-suv';
+  const kind = chaser ? 1 : (PACE.kind[spec.id as CopId] ?? 1);
+  const { frictionSlip, sideFriction, maxSteer, steerRate } = COPS['highway-sedan'].tuning;
+  const own = chaser ? { ...spec.tuning, frictionSlip, sideFriction, maxSteer, steerRate } : spec.tuning;
   const ownPull = own.engineForce / spec.mass;
   const pull = Math.max(PACE.least * ownPull, (player.tuning.engineForce / player.mass) * at(PACE.pull, level) * kind) * (1 + more);
   const topSpeed = Math.max(PACE.least * own.topSpeed, player.tuning.topSpeed * at(PACE.top, level) * kind) * (1 + more);

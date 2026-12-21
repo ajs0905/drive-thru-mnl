@@ -8,17 +8,18 @@
  *   waits, so the BUSTED bar can fill (pushing a stopped player away only stopped it from
  *   filling). The cops behind others park where the queue ends, and one that can't get any
  *   closer parks there instead of grinding along the rest.
- * - **Block**: a cop given a spot ahead that has got there, in the player's way: at speed it
- *   rolls on a little slower than them (a rolling roadblock), under that it stops dead until
- *   they're past or stopped, so the cops behind can close the box.
+ * - **Block**: a cop ahead, in the player's way, when its part says so (`Tactic.ahead`): it
+ *   eases off in front of them (a rolling roadblock), or stops dead until they're past or
+ *   stopped, so the cops behind can close the box.
  * - **Swing**: ahead of a player coming at it fast, facing them: it turns round in time to be
  *   going their way as they get to it.
- * - **Station**: going the player's way, to its spot beside a door or ahead of them
- *   (`SlotName`, given out by kamote/units.ts), at their speed plus what it can still shed
+ * - **Station**: going the player's way, to its spot round them (`SlotName`, given out by
+ *   kamote/ai/director.ts), at their speed plus what it can still shed
  *   in time; a cop for a spot ahead first pulls out to pass on the freer side.
  * - **Meet**: in front of the player, facing them: a block at the distance it can make.
  * - **Follow**: to its place behind, the ones further back each behind the last and a bit to
- *   the side, in two lines.
+ *   the side, in two lines. With nothing on (`calm`) it keeps its distance, and one in front
+ *   of the player pulls aside to let them by.
  * - **Travel**: anywhere further or out of sight, along its route (planned by the drive).
  *
  * The first seven only `within reach`: in sight and close (`direct` m, or `closeAlways` with a
@@ -31,20 +32,20 @@
 import type { DriveInput } from '../../car/controls';
 import type { Point } from '../../map/types';
 import { pointOnRoute } from '../../routing/route';
-import { aheadSlot, PURSUIT, SLOT, slotOffset, slotPoint, type Moving, type RoadSpot, type SlotName } from '../pursuit';
+import { aheadSlot, PURSUIT, SLOT, slotOffset, slotPoint, type Fit, type Moving, type RoadSpot, type SlotName } from '../pursuit';
 import { followGap } from '../tactics';
 import type { Neighbour } from './crowd';
 import { CLEAR, cornerSpeed, steerTo, trackRoute, type Driver, type Feelers, type Order } from './driver';
-import { endMove, NO_TACTIC, PURSUIT_MOVES, queueBack, startMove, type Tactic } from './moves';
+import { CALM, endMove, NO_TACTIC, PURSUIT_MOVES, queueBack, startMove, type Tactic } from './moves';
 
 /** Overtaking to get ahead: how far (m) past the player's nose it counts as ahead, and how far to the side it passes. */
 export const OVERTAKE = { past: 3, side: 3.4, lane: 2.6 };
 
-/** Rolling roadblock: a cop blocking ahead of a player faster than `from` m/s (50 km/h) doesn't stop dead: it rolls on `under` m/s slower than them, slowing them down; under `from`, it stops dead. It starts once `start` m ahead. */
-export const ROLLING = { from: 50 / 3.6, under: 5, start: 8 };
+/** Rolling roadblock: a cop easing off ahead of the player rolls on `under` m/s slower than them, slowing them down, to `least` m/s; it starts once `start` m ahead. */
+export const ROLLING = { under: 5, least: 4, start: 5 };
 
 /** How late (s) a cop notices the player speeding up, by alert level; slowing down, `braking` times that (it watches the brake lights). */
-export const REACT = { by: [0.9, 0.6, 0.3, 0.12], braking: 0.4 };
+export const REACT = { by: [0.9, 0.6, 0.3, 0.12, 0.1], braking: 0.4 };
 
 /** Turning round ahead of a player coming at it faster than `faster` m/s, from `before` s before they meet (and `from` m ahead or more): under way again the same way as they go by, instead of left standing with its nose the wrong way. */
 export const SWING = { faster: 11, before: 4.5, from: 15 };
@@ -66,7 +67,7 @@ interface Situation {
   top: number;
   feel: Feelers;
   slot: SlotName;
-  loose: boolean;
+  fit: Fit;
   tactic: Tactic;
   /** Its spot ahead along the road, for a slot ahead. */
   road: RoadSpot | null;
@@ -103,7 +104,6 @@ const strike: Action = {
     const { d, cop, player } = s;
     const ahead = Math.max(0, player.speed);
     const mode = d.move!;
-    if (mode === 'reverse') return { mode, aim: player.p, want: 0, set: true, reverse: player.p };
     if (mode === 'pin') return { mode, aim: player.p, want: M.pin.push, set: true };
     // The rear corner on its side.
     if (mode === 'pit') return { mode, aim: spotBy(s, -1.7, d.moveSide * M.pit.corner), want: ahead + M.pit.push, set: true };
@@ -113,8 +113,12 @@ const strike: Action = {
     // The back bumper's middle.
     if (mode === 'shunt') return { mode, aim: spotBy(s, -2.2), want: ahead + M.shunt.push, set: true };
     // An intercept: where the player's front will be when it gets there.
+    if (d.line) return { mode, aim: d.line, want: s.top, set: true };
     const closing = Math.max(10, cop.speed + Math.max(0, -Math.cos(cop.heading - player.heading)) * ahead);
-    return { mode, aim: spotBy(s, ahead * clamp(s.gap / closing, 0, 3) + M.intercept.lead), want: s.top, set: true };
+    const aim = spotBy(s, ahead * clamp(s.gap / closing, 0, 3) + M.intercept.lead);
+    // Nearly there, it has picked its line, and goes on along it: a late change of lanes is the way out.
+    if (s.gap / closing < M.intercept.fix) d.line = [cop.p[0] + (aim[0] - cop.p[0]) * 4, cop.p[1] + (aim[1] - cop.p[1]) * 4];
+    return { mode, aim, want: s.top, set: true };
   },
 };
 
@@ -138,7 +142,7 @@ const block: Action = {
   order(s) {
     const ahead = Math.max(0, s.player.speed);
     // In the player's way, a little slower than them, keeping in front of them as they weave.
-    if (ahead > ROLLING.from) return { mode: 'stop', aim: spotBy(s, s.along + 10, slotOffset(s.slot, 0)[1]), want: Math.max(0, ahead - ROLLING.under), set: true };
+    if (s.tactic.ahead !== 'stop') return { mode: 'stop', aim: spotBy(s, s.along + 10, slotOffset(s.slot, 0, s.fit)[1]), want: Math.max(ROLLING.least, ahead - ROLLING.under), set: true };
     const { p, heading } = s.cop;
     return { mode: 'stop', aim: [p[0] + Math.cos(heading) * 10, p[1] + Math.sin(heading) * 10], want: 0, set: true };
   },
@@ -163,7 +167,7 @@ const station: Action = {
   wants: (s) => (s.reach && s.slot !== 'behind' && Math.cos(s.cop.heading - s.player.heading) > 0.3 ? 60 : 0),
   order(s) {
     const { cop, pace, f, feel } = s;
-    let spot = s.road ? s.road.p : slotPoint(s.slot, { ...s.player, speed: pace }, s.loose, followGap(s.tactic.level));
+    let spot = s.road ? s.road.p : slotPoint(s.slot, { ...s.player, speed: pace }, s.fit, followGap(s.tactic.level));
     let g: Point = s.road ? [Math.cos(s.road.heading), Math.sin(s.road.heading)] : f;
     if (aheadSlot(s.slot) && s.along < OVERTAKE.past) {
       // Still behind the player's nose: out to pass on the freer side first, then in.
@@ -198,8 +202,10 @@ const follow: Action = {
   wants: (s) => (s.reach ? 40 : 0),
   order(s) {
     const place = s.tactic.place ?? 0;
-    const back = -slotOffset('behind', s.pace, false, followGap(s.tactic.level))[0] + queueBack(place);
-    const spot = spotBy(s, -back, place ? (place % 2 ? STAGGER : -STAGGER) : 0);
+    const back = (s.tactic.calm ? CALM.gap + s.pace * CALM.perSpeed : -slotOffset('behind', s.pace, 'usual', followGap(s.tactic.level))[0]) + queueBack(place);
+    // In front of them with its place behind: aside, so they can get by.
+    const aside = s.along > -5 && Math.abs(s.left) < OVERTAKE.side ? (s.left >= 0 ? OVERTAKE.side : -OVERTAKE.side) : 0;
+    const spot = spotBy(s, -back, aside || (place ? (place % 2 ? STAGGER : -STAGGER) : 0));
     const to = dist(spot, s.cop.p);
     const along = (spot[0] - s.cop.p[0]) * s.f[0] + (spot[1] - s.cop.p[1]) * s.f[1];
     // Past its place, it eases off and lets the player by.
@@ -257,6 +263,12 @@ function withinReach(d: Driver, cop: Moving, player: Moving, seen: boolean, gap:
   return offRoad && gap < P.directOffRoad && dist(end, cop.p) < P.routeEnd;
 }
 
+/** Coming down the player's road at them, in front: it goes straight for them from further off. */
+function charging(cop: Moving, player: Moving, gap: number): boolean {
+  const off = Math.atan2(cop.p[1] - player.p[1], cop.p[0] - player.p[0]) - player.heading;
+  return gap < PURSUIT_MOVES.intercept.along[1] && Math.cos(off) > 0.95 && Math.cos(cop.heading - player.heading) < -0.5;
+}
+
 /** The player's speed as the cop has noticed it, a moment late. */
 function notice(d: Driver, speed: number, level: number, dt: number): number {
   const now = Math.max(0, speed);
@@ -265,36 +277,36 @@ function notice(d: Driver, speed: number, level: number, dt: number): number {
   return (d.reckoned += (now - d.reckoned) * Math.min(1, dt / late));
 }
 
-/** A front block starts once the cop is ahead in the player's way, and lasts until they're past it, or stopped. */
+/** A block starts once a cop told to is ahead in the player's way, and lasts until they're past it, or stopped. */
 function blocking(s: Situation) {
   const { d, player } = s;
-  const placed = aheadSlot(s.slot) && s.seen && s.reach && Math.abs(player.speed) > 1;
-  if (placed && s.along > ROLLING.start && Math.abs(s.left - slotOffset(s.slot, 0)[1]) < 2.2) d.stopping = true;
+  const placed = (s.tactic.ahead ?? 'keep') !== 'keep' && aheadSlot(s.slot) && s.seen && s.reach && Math.abs(player.speed) > 1;
+  if (placed && s.along > ROLLING.start && Math.abs(s.left - slotOffset(s.slot, 0, s.fit)[1]) < 2.2) d.stopping = true;
   else if (!placed || s.along < 2) d.stopping = false;
 }
 
-/** The moves: one under way, or one starting now (within reach, in sight, the budget allowing). */
+/** The moves: one under way, or the one its part gives it, starting now (within reach, in sight). */
 function moving(s: Situation, dt: number) {
   const { d, cop, player, tactic } = s;
   d.moveRest = Math.max(0, d.moveRest - dt);
-  // A squeeze or a charge is one hit each: it starts whatever the rest between moves, so it landed again every step they touched.
-  if (!tactic.squeeze && !tactic.charge) d.struck = false;
+  // One a play (or a charge): a new one once this is over.
+  if (!tactic.move && !tactic.charge) d.spent = false;
   const still = stopped(s) && s.gap < PURSUIT.hold;
   if (d.move) {
     d.moveFor -= dt;
     const passed = d.move === 'intercept' && (player.p[0] - cop.p[0]) * Math.cos(cop.heading) + (player.p[1] - cop.p[1]) * Math.sin(cop.heading) < -3;
-    if (d.moveFor <= 0 || !(s.reach || still) || !s.seen || passed) endMove(d, false);
-  } else if ((s.reach || still) && s.seen && ((tactic.moves && d.moveRest <= 0) || ((tactic.squeeze || tactic.charge) && !d.struck))) startMove(d, cop, player, tactic, s.gap, still || (stopped(s) && !!tactic.place));
+    if (d.moveFor <= 0 || !(s.reach || still) || !s.seen || passed || (!tactic.move && !tactic.charge)) endMove(d);
+  } else if ((s.reach || still) && s.seen && !d.spent && d.moveRest <= 0) startMove(d, cop, player, tactic, s.gap);
   if (d.move) d.stopping = false;
 }
 
-/** The cop's input for this step. `top` is its car's top speed (m/s); `feel`, what its feelers found; `slot`, where round the player it goes (`loose`: the level 1 door); `tactic`, the moves it may make and its place in the queue; `spotAt`, its spot ahead along the road (a slot ahead); `others`, the cops near it. */
-export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR, slot: SlotName = 'behind', loose = false, tactic: Tactic = NO_TACTIC, spotAt?: RoadSpot | null, others?: readonly Neighbour[]): DriveInput {
+/** The cop's input for this step. `top` is its car's top speed (m/s); `feel`, what its feelers found; `slot`, where round the player it goes (`fit`: how close in); `tactic`, what its part lets it do and its place in the queue; `spotAt`, its spot ahead along the road (a slot ahead); `others`, the cops near it. */
+export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR, slot: SlotName = 'behind', fit: Fit = 'usual', tactic: Tactic = NO_TACTIC, spotAt?: RoadSpot | null, others?: readonly Neighbour[]): DriveInput {
   const f: Point = [Math.cos(player.heading), Math.sin(player.heading)];
   const [dx, dy] = [cop.p[0] - player.p[0], cop.p[1] - player.p[1]];
   const gap = Math.hypot(dx, dy);
   const road = spotAt && aheadSlot(slot) ? spotAt : null;
-  const s: Situation = { d, cop, player, seen, top, feel, slot, loose, tactic, road, gap, f, along: dx * f[0] + dy * f[1], left: -dx * f[1] + dy * f[0], pace: notice(d, player.speed, tactic.level, dt), reach: withinReach(d, cop, player, seen, gap, road) };
+  const s: Situation = { d, cop, player, seen, top, feel, slot, fit, tactic, road, gap, f, along: dx * f[0] + dy * f[1], left: -dx * f[1] + dy * f[0], pace: notice(d, player.speed, tactic.level, dt), reach: withinReach(d, cop, player, seen, gap, road) || (!!tactic.charge && seen && charging(cop, player, gap)) };
   d.direct = s.reach;
   blocking(s);
   moving(s, dt);

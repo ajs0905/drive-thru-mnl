@@ -8,8 +8,8 @@ import type { MapData, Point } from '../map/types';
 import { anchorPose, buildRoadGraph } from '../routing/graph';
 import { CHASE, type PlayerSpot } from './chase';
 import { QUEUE, queueBack } from './ai/moves';
-import { slotPoint } from './pursuit';
-import { AMBUSH, assignSlots, LINEUP, LURK, mostCops, PATROL, REPLACE_DISABLED, SLOT_KEEP, searchSpot, SLOTS_AHEAD, street, STREET_WIDTH, UNITS, Units, type Unit, type UnitReport } from './units';
+import { spawnAhead } from './pursuit';
+import { AMBUSH, LINEUP, LURK, mostCops, PATROL, REPLACE_DISABLED, searchSpot, street, STREET_WIDTH, UNITS, Units, type Unit, type UnitReport } from './units';
 import { ROADBLOCKS } from './roadblocks';
 import { SightLines } from './sightLines';
 import { snap } from '../routing/graph';
@@ -30,10 +30,21 @@ function seeded(seed = 7): () => number {
 const road = graph.edges.findIndex((e) => e.main && e.forward && !e.oneway && e.length > 150 && Math.max(...e.z) < 0.5);
 const pose = anchorPose(graph, { edge: road, s: graph.edges[road].length / 2 });
 const player: PlayerSpot = { p: pose.p, heading: pose.heading, speed: 15, z: 0 };
+// And on a proper street that goes on straight ahead for a while (where rammers come from).
+const straight: PlayerSpot = (() => {
+  for (const [i, e] of graph.edges.entries()) {
+    if (!street(e) || e.length < 60 || Math.max(...e.z) > 0.5) continue;
+    const at = anchorPose(graph, { edge: i, s: 20 });
+    const on = spawnAhead(graph, { ...at, z: 0 }, AMBUSH.far[0]);
+    if (on && Math.cos(Math.atan2(on.p[1] - at.p[1], on.p[0] - at.p[0]) - at.heading) > 0.995 && Math.cos(on.heading - at.heading) < -0.95) return { p: at.p, heading: at.heading, speed: 15, z: 0 };
+  }
+  throw new Error('no straight street on the map');
+})();
 const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 /** Chasers reporting from close behind the player (they've caught up); the rest where they were put. */
-const close = (u: Unit): Point => (u.role === 'chase' ? [player.p[0] - 20 * Math.cos(player.heading), player.p[1] - 20 * Math.sin(player.heading)] : u.spot.p);
-const alongOf = (p: Point) => (p[0] - player.p[0]) * Math.cos(player.heading) + (p[1] - player.p[1]) * Math.sin(player.heading);
+const closeTo = (me: PlayerSpot) => (u: Unit): Point => (u.role === 'chase' ? [me.p[0] - 20 * Math.cos(me.heading), me.p[1] - 20 * Math.sin(me.heading)] : u.spot.p);
+const close = closeTo(player);
+const alongOf = (p: Point, me = player) => (p[0] - me.p[0]) * Math.cos(me.heading) + (p[1] - me.p[1]) * Math.sin(me.heading);
 const sight = new SightLines(map.buildings);
 
 /**
@@ -42,7 +53,7 @@ const sight = new SightLines(map.buildings);
  * that one), not seeing the player (`seen`: some cop does, by default). `onScreen`: in the
  * camera's view (by default it may be).
  */
-function run(units: Units, w: { level: number | null; mode?: 'free' | 'run' | 'alerted'; where?: (u: Unit) => Point; still?: (u: Unit) => boolean; onScreen?: (u: Unit) => boolean; seen?: boolean; lastSeen?: Point }, seconds: number) {
+function run(units: Units, w: { level: number | null; mode?: 'free' | 'run' | 'alerted'; where?: (u: Unit) => Point; still?: (u: Unit) => boolean; onScreen?: (u: Unit) => boolean; seen?: boolean; lastSeen?: Point; me?: PlayerSpot }, seconds: number) {
   const events = [];
   for (let t = 0; t < seconds; t += 0.1) {
     const reports = new Map<number, UnitReport>();
@@ -52,7 +63,7 @@ function run(units: Units, w: { level: number | null; mode?: 'free' | 'run' | 'a
       const rock = w.still?.(u) ? 0 : 3 * Math.sin(t * 2);
       reports.set(u.id, { p: [p[0] + rock, p[1]], seen: false, onScreen: w.onScreen?.(u) });
     }
-    events.push(...units.step({ player, mode: w.mode ?? 'free', level: w.level, reports, seen: w.seen ?? true, lastSeen: w.lastSeen }, 0.1));
+    events.push(...units.step({ player: w.me ?? player, mode: w.mode ?? 'free', level: w.level, reports, seen: w.seen ?? true, lastSeen: w.lastSeen }, 0.1));
   }
   return events;
 }
@@ -204,26 +215,29 @@ describe('a chase', () => {
     for (const u of joined) expect(dist(u.spot.p, player.p)).toBeLessThan(UNITS.lost);
   });
 
-  it('sends rammers from close ahead at level 3, out of sight', () => {
+  it("sends rammers down the player's own road at level 3, in front of them and facing them: hidden, or else far off", () => {
     const units = new Units(graph, seeded(3), [], sight);
-    units.startChase(player);
+    units.startChase(straight);
     // Up to the first ambush (later on it may chase off somewhere and drop out).
     let ambush: ReturnType<typeof run>[number] | undefined;
-    for (let t = 0; t < AMBUSH.every[2] * 4 && !ambush; t += 1) ambush = run(units, { level: 3 }, 1).find((e) => e.type === 'ambush');
+    for (let t = 0; t < 90 && !ambush; t += 1) ambush = run(units, { level: 3, me: straight }, 1).find((e) => e.type === 'ambush');
     expect(ambush).toBeDefined();
     const u = units.get(ambush!.id)!;
     expect(u.kind).toBe('light-suv');
     expect(u.place).toBe('rammer');
-    // Ahead of the player, not far, a building in the way.
-    expect(alongOf(u.spot.p)).toBeGreaterThan(0);
-    expect(dist(u.spot.p, player.p)).toBeLessThan(AMBUSH.ahead[AMBUSH.ahead.length - 1] + 20);
-    expect(sight.clear(player.p, u.spot.p)).toBe(false);
+    // Dead ahead, not round a bend or out of a side street.
+    const ahead = alongOf(u.spot.p, straight);
+    const d = dist(u.spot.p, straight.p);
+    expect(ahead).toBeGreaterThan(AMBUSH.ahead[0] * 0.8);
+    expect(Math.sqrt(d * d - ahead * ahead)).toBeLessThanOrEqual(ahead * AMBUSH.straight);
+    expect(Math.cos(u.spot.heading - straight.heading)).toBeLessThan(-0.8);
+    if (sight.clear(straight.p, u.spot.p)) expect(d).toBeGreaterThan(AMBUSH.far[0] * 0.8);
   });
 
   it('sets no ambush for a player the cops have lost', () => {
     const units = new Units(graph, seeded(3));
     units.startChase(player);
-    expect(run(units, { level: 3, seen: false }, AMBUSH.every[2] * 4).some((e) => e.type === 'ambush')).toBe(false);
+    expect(run(units, { level: 3, seen: false }, 90).some((e) => e.type === 'ambush')).toBe(false);
   });
 
   it('brings the first car of a new level soon after the level up', () => {
@@ -246,21 +260,32 @@ describe('a chase', () => {
   });
 });
 
-describe('slots', () => {
-  it('gives each slot of the level to the nearest cop, the rest behind', () => {
-    const p = (slot: 'behind' | 'left' | 'right' | 'ahead') => slotPoint(slot, player);
-    const cops = [
-      { id: 1, p: p('left') },
-      { id: 2, p: p('behind') },
-      { id: 3, p: p('right') },
-      { id: 4, p: p('ahead') },
-      { id: 5, p: [player.p[0] - 60, player.p[1]] as Point },
-    ];
-    const at3 = assignSlots(cops, player, 3);
-    // The far one gets the second spot ahead (level 3 has one), whoever's nearest.
-    expect([1, 2, 3, 4, 5].map((id) => at3.get(id))).toEqual(['left', 'behind', 'right', 'ahead', 'ahead-left']);
-    const at1 = assignSlots(cops, player, 1);
-    expect([...at1.values()].filter((s) => s !== 'behind').sort()).toEqual(['ahead', 'left']);
+describe('the manhunt (level 5)', () => {
+  it('is Heavy SUVs, up to 16 of them with one pickup, coming at the player on their own road', () => {
+    const units = new Units(graph, seeded(5), [], sight);
+    units.startChase(straight);
+    const where = closeTo(straight);
+    const kinds = new Map<number, string>();
+    let pickups = 0;
+    let most = 0;
+    for (let t = 0; t < 150; t++) {
+      run(units, { level: 5, where, me: straight }, 1);
+      for (const u of units.lineup) {
+        if (!kinds.has(u.id) && u.kind === 'ram-pickup') {
+          const along = alongOf(u.spot.p, straight);
+          expect(along).toBeGreaterThan(80);
+          expect(Math.cos(u.spot.heading - straight.heading)).toBeLessThan(-0.8);
+        }
+        kinds.set(u.id, u.kind);
+      }
+      pickups = Math.max(pickups, units.lineup.filter((u) => u.kind === 'ram-pickup').length);
+      most = Math.max(most, units.lineup.length);
+    }
+    expect(pickups).toBe(1);
+    expect(most).toBeLessThanOrEqual(mostCops(5));
+    expect(mostCops(5)).toBe(16);
+    expect(most).toBeGreaterThan(10);
+    expect(units.lineup.filter((u) => u.kind === 'heavy-suv').length).toBeGreaterThan(8);
   });
 });
 
@@ -402,10 +427,10 @@ describe('where cops come in', () => {
     const units = new Units(graph, seeded(3), [], sight);
     units.startChase(player);
     run(units, { level: 4, where: close }, 120);
-    const behind = units.chasers.filter((u) => u.slot === 'behind').map((u) => u.queue).sort((a, b) => a - b);
+    const behind = units.chasers.filter((u) => u.part.slot === 'behind').map((u) => u.part.queue).sort((a, b) => a - b);
     expect(behind.length).toBeGreaterThan(2);
     expect(behind).toEqual(behind.map((_, i) => i));
-    expect(units.chasers.filter((u) => u.slot !== 'behind').every((u) => u.queue === 0)).toBe(true);
+    expect(units.chasers.filter((u) => u.part.slot !== 'behind').every((u) => u.part.queue === 0)).toBe(true);
     expect(queueBack(0)).toBe(0);
     expect(queueBack(2)).toBeGreaterThan(queueBack(1));
     expect(queueBack(50)).toBe(QUEUE.most);
@@ -425,7 +450,7 @@ describe('roadblocks and disabled units', () => {
     const units = new Units(graph, seeded(5));
     units.startChase(player);
     let event: ReturnType<typeof run>[number] | undefined;
-    for (let t = 0; t < ROADBLOCKS.first + ROADBLOCKS.every[2] * 4 && !event; t += 1) event = run(units, { level: 3 }, 1).find((e) => e.type === 'roadblock');
+    for (let t = 0; t < 160 && !event; t += 1) event = run(units, { level: 3 }, 1).find((e) => e.type === 'roadblock');
     expect(event).toBeDefined();
     expect(units.roadblocks.length).toBe(1);
     const b = units.roadblocks[0];
@@ -446,19 +471,19 @@ describe('roadblocks and disabled units', () => {
 
   it('sets up roadblocks and sends rammers with every chaser already there', () => {
     const units = new Units(graph, seeded(5), [], sight);
-    units.startChase(player);
-    run(units, { level: 2, where: close }, 90);
+    units.startChase(straight);
+    run(units, { level: 2, where: closeTo(straight), me: straight }, 90);
     let [block, ambush] = [0, 0];
     // The first two come early on: wrecked, to see more sent with the chasers all there.
     const wreck = () => units.lineup.filter((u) => u.place === 'rammer').forEach((u) => units.disable(u.id));
     for (let t = 0; t < 240; t += 1) {
       const full = units.lineup.filter((u) => u.place === 'chaser').length >= LINEUP[2].chasers;
       if (full) wreck();
-      const events = run(units, { level: 3, where: close }, 1);
+      const events = run(units, { level: 3, where: (u) => (u.role === 'disabled' ? [straight.p[0], straight.p[1] + 700] : closeTo(straight)(u)), me: straight }, 1);
       if (full && events.some((e) => e.type === 'roadblock')) block++;
       if (full && events.some((e) => e.type === 'ambush')) ambush++;
       expect(new Set(units.list.filter((u) => u.role === 'block').map((u) => units.roadblocks.find((r) => r.units.includes(u.id))?.id)).size).toBeLessThanOrEqual(1);
-      expect(units.list.filter((u) => u.role === 'lurk').length).toBeLessThanOrEqual(1);
+      expect(units.list.filter((u) => u.role === 'lurk').length).toBeLessThanOrEqual(2);
     }
     expect(block).toBeGreaterThan(0);
     expect(ambush).toBeGreaterThan(0);
@@ -466,15 +491,15 @@ describe('roadblocks and disabled units', () => {
 
   it('keeps a rammer in the chase once past the player, however full it is', () => {
     const units = new Units(graph, seeded(3), [], sight);
-    units.startChase(player);
+    units.startChase(straight);
     let rammer: Unit | undefined;
-    for (let t = 0; t < AMBUSH.every[2] * 6 && !rammer; t += 1) {
-      const e = run(units, { level: 3, where: close }, 1).find((x) => x.type === 'ambush');
+    for (let t = 0; t < 400 && !rammer; t += 1) {
+      const e = run(units, { level: 3, where: closeTo(straight), me: straight }, 1).find((x) => x.type === 'ambush');
       if (e) rammer = units.get(e.id);
     }
     expect(rammer).toBeDefined();
     expect(rammer!.startSpeed).toBeGreaterThan(0);
-    run(units, { level: 3, where: (u) => (u === rammer ? [player.p[0] - 30 * Math.cos(player.heading), player.p[1] - 30 * Math.sin(player.heading)] : close(u)) }, 90);
+    run(units, { level: 3, where: (u) => (u === rammer ? [straight.p[0] - 30 * Math.cos(straight.heading), straight.p[1] - 30 * Math.sin(straight.heading)] : closeTo(straight)(u)), me: straight }, 90);
     expect(rammer!.role).toBe('chase');
     expect(rammer!.place).toBe('rammer');
     expect(units.lineup.filter((u) => u.place === 'chaser').length).toBe(LINEUP[2].chasers);
@@ -498,21 +523,27 @@ describe('roadblocks and disabled units', () => {
     expect(left).toBeGreaterThan(0);
   });
 
-  it('puts a cop on a side street ahead from level 2, out it charges as the player gets near', () => {
+  it('puts a cop on a side street ahead from level 3, its lights coming on just before it charges out', () => {
     const units = new Units(graph, seeded(4), [], sight);
     units.startChase(player);
     let lurker: Unit | undefined;
-    for (let t = 0; t < LURK.every[1] * 6 && !lurker; t += 1) {
-      run(units, { level: 2, where: close }, 1);
+    for (let t = 0; t < 200 && !lurker; t += 1) {
+      run(units, { level: 3, where: close }, 1);
       lurker = units.list.find((u) => u.role === 'lurk');
     }
     expect(lurker).toBeDefined();
     // Across the player's road, ahead.
     expect(alongOf(lurker!.spot.p)).toBeGreaterThan(0);
     expect(Math.abs(Math.cos(lurker!.spot.heading - player.heading))).toBeLessThan(0.6);
-    // The player close: it charges.
-    const near = { ...player, p: [lurker!.spot.p[0] - 10 * Math.cos(player.heading), lurker!.spot.p[1] - 10 * Math.sin(player.heading)] as Point };
-    units.step({ player: near, mode: 'free', level: 2, reports: new Map([[lurker!.id, { p: lurker!.spot.p, seen: true }]]), seen: true }, 0.1);
+    // The player coming up to it: its lights first, then it charges.
+    const from = (m: number) => {
+      const near = { ...player, p: [lurker!.spot.p[0] - m * Math.cos(player.heading), lurker!.spot.p[1] - m * Math.sin(player.heading)] as Point };
+      units.step({ player: near, mode: 'free', level: 3, reports: new Map([[lurker!.id, { p: lurker!.spot.p, seen: true }]]), seen: true }, 0.1);
+    };
+    from(LURK.near + player.speed * (LURK.eta + LURK.warn * 0.5));
+    expect(lurker!.role).toBe('lurk');
+    expect(lurker!.warn).toBe(true);
+    from(10);
     expect(lurker!.role).toBe('chase');
     expect(lurker!.charge).toBeGreaterThan(0);
   });
@@ -525,42 +556,10 @@ describe('roadblocks and disabled units', () => {
     expect(events.some((e) => e.type === 'lost' && e.id === first.id)).toBe(true);
   });
 
-  it('waits for the next roadblock only once the last one is gone, and much sooner at level 4', () => {
-    const units = new Units(graph, seeded(5));
-    units.startChase(player);
-    /** Seconds until a roadblock is set up at `level` (Infinity if none in `most` s). */
-    const until = (level: number, most: number) => {
-      for (let t = 0; t < most; t += 1) if (run(units, { level }, 1).some((e) => e.type === 'roadblock')) return t + 1;
-      return Infinity;
-    };
-    const gone = (level: number) => {
-      for (let t = 0; t < ROADBLOCKS.for + 5 && units.list.some((u) => u.role === 'block'); t += 1) run(units, { level }, 1);
-      expect(units.list.some((u) => u.role === 'block')).toBe(false);
-    };
-    // Level 3: the first a few seconds in.
-    expect(until(3, ROADBLOCKS.first + ROADBLOCKS.every[2] * 4)).toBeLessThan(Infinity);
-    // While it's up, no second one; then, gone, the wait starts (a long one at level 3).
-    gone(3);
-    // Up to level 4: the next comes within `first` s (plus a few tries for a spot), not after level 3's wait.
-    expect(until(4, ROADBLOCKS.every[2])).toBeLessThanOrEqual(ROADBLOCKS.first + ROADBLOCKS.retry * 3 + 1);
-    // At level 4, the next one within `every` (and a few tries) of the last one going.
-    gone(4);
-    expect(until(4, ROADBLOCKS.every[2] * 2)).toBeLessThanOrEqual(ROADBLOCKS.every[3] * 1.3 + ROADBLOCKS.retry * 3 + 1);
-  });
-
-  it('tries for a roadblock again soon after one that came while the player was out of sight', () => {
-    const units = new Units(graph, seeded(5));
-    units.startChase(player);
-    expect(run(units, { level: 4, seen: false }, ROADBLOCKS.every[3] * 3).some((e) => e.type === 'roadblock')).toBe(false);
-    let t = 0;
-    while (t < ROADBLOCKS.every[3] && !run(units, { level: 4 }, 1).some((e) => e.type === 'roadblock')) t += 1;
-    expect(t + 1).toBeLessThanOrEqual(ROADBLOCKS.retry + 1);
-  });
-
   it('sets up no roadblock below level 3', () => {
     const units = new Units(graph, seeded(5));
     units.startChase(player);
-    expect(run(units, { level: 2 }, ROADBLOCKS.first + ROADBLOCKS.every[2] * 3).some((e) => e.type === 'roadblock')).toBe(false);
+    expect(run(units, { level: 2 }, 120).some((e) => e.type === 'roadblock')).toBe(false);
     expect(units.roadblocks).toEqual([]);
   });
 
@@ -579,27 +578,9 @@ describe('roadblocks and disabled units', () => {
     run(units, { level: 2, where: (u) => (u === first ? [player.p[0] + CHASE.sight + 50, player.p[1]] : u.spot.p) }, UNITS.goneAfter + 1);
     expect(units.list.includes(first)).toBe(false);
     // Backup waits a while, then comes.
-    expect(run(units, { level: 2 }, REPLACE_DISABLED.after[0] - 4).filter((e) => e.type === 'joined')).toEqual([]);
-    const joined = run(units, { level: 2 }, REPLACE_DISABLED.after[1] - REPLACE_DISABLED.after[0] + 6).filter((e) => e.type === 'joined');
+    expect(run(units, { level: 2 }, REPLACE_DISABLED.after[0] - 6.5).filter((e) => e.type === 'joined')).toEqual([]);
+    const joined = run(units, { level: 2 }, REPLACE_DISABLED.after[1] - REPLACE_DISABLED.after[0] + 9).filter((e) => e.type === 'joined');
     expect(joined.length).toBeGreaterThan(0);
   });
 
-  it('lets a cop keep its slot unless another is much nearer', () => {
-    const p = slotPoint('ahead', player);
-    const cops = [
-      { id: 1, p: [p[0] - 10, p[1]] as Point, slot: 'ahead' as const },
-      { id: 2, p: [p[0] - 2, p[1]] as Point },
-    ];
-    expect(assignSlots(cops, player, 1, ['ahead']).get(1)).toBe('ahead');
-    cops[0].p = [p[0] - SLOT_KEEP - 10, p[1]];
-    expect(assignSlots(cops, player, 1, ['ahead']).get(2)).toBe('ahead');
-  });
-
-  it('boxes the player in from ahead at every level', () => {
-    const p = (slot: 'behind' | 'left' | 'right' | 'ahead') => slotPoint(slot, player);
-    const cops = (['behind', 'left', 'right', 'ahead'] as const).map((s, i) => ({ id: i + 1, p: p(s) }));
-    // Every level puts someone ahead.
-    for (const level of [1, 2, 3, 4]) expect(assignSlots(cops, player, level).get(4)).toBe('ahead');
-    expect(SLOTS_AHEAD.on).toBeLessThan(SLOTS_AHEAD.every);
-  });
 });

@@ -58,25 +58,23 @@ export interface Driver {
   turnHeld: number;
   swinging: boolean;
   mode: CopMode;
-  /** A move under way, which side of the player it's on (+1 left), its seconds left, the level it started at, and seconds before the next may start; `swiped`: its last side move was a swipe (the next is a ram). */
+  /** A move under way, which side of the player it's on (+1 left), its seconds left, and seconds before another pin. */
   move: MoveName | null;
   moveSide: number;
   moveFor: number;
-  moveLevel: number;
   moveRest: number;
-  swiped: boolean;
-  /** It has landed its hit in this squeeze or charge: no more until the next one. */
-  struck: boolean;
+  /** It has made its move in this play (or charge): no more until the next one. */
+  spent: boolean;
+  /** An intercept's line, once it's picked: it can't correct any more. */
+  line: Point | null;
   /** Stopped dead ahead of the player, in its way (a front block), or rolling ahead of them slowing them down. */
   stopping: boolean;
-  /** A rear shunt last time it was behind (the next is a PIT). */
-  shunted: boolean;
   /** Where it's steering for this step (for the `?debug` minimap). */
   aim: Point;
 }
 
 export function newDriver(): Driver {
-  return { route: null, s: 0, goal: null, direct: false, replanIn: 0, stuck: 0, backing: 0, from: [Infinity, 0], nowhere: 0, tries: 0, reckoned: null, parked: false, turning: 0, turnRest: 0, turnSide: 0, turnHeld: 0, swinging: false, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveLevel: 1, moveRest: 0, swiped: false, struck: false, stopping: false, shunted: false, aim: [0, 0] };
+  return { route: null, s: 0, goal: null, direct: false, replanIn: 0, stuck: 0, backing: 0, from: [Infinity, 0], nowhere: 0, tries: 0, reckoned: null, parked: false, turning: 0, turnRest: 0, turnSide: 0, turnHeld: 0, swinging: false, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveRest: 0, spent: false, line: null, stopping: false, aim: [0, 0] };
 }
 
 /** How far (m) the three feelers reach before hitting something: ahead-left, ahead, ahead-right (Infinity: clear). */
@@ -198,8 +196,6 @@ export interface Order {
   slide?: boolean;
   /** Standing or striking: the feelers and the other cops don't turn it aside, and it isn't stuck. */
   set?: boolean;
-  /** Backing into the player behind it. */
-  reverse?: Point;
 }
 
 /** The pedals and steering for an order. `top` is the car's top speed (m/s); `feel`, what its feelers found; `others`, the cops near it. */
@@ -248,14 +244,6 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
     out.handbrake = true;
     out.brake = 0;
   }
-  // Backing into the player: the brake pedal reverses once stopped; the tail steered at them (reversing, the tail goes the way the wheels turn).
-  if (order.reverse) {
-    const back = wrap(Math.atan2(order.reverse[1] - cop.p[1], order.reverse[0] - cop.p[0]) - (cop.heading + Math.PI));
-    out.throttle = 0;
-    out.brake = 1;
-    out.steer = -clamp(back / P.fullLock, -1, 1);
-  }
-
   turnRound(d, cop, order, err, dt, out);
   unstick(d, cop, order, steer, feel.ahead, dt, out);
   d.aim = aim;

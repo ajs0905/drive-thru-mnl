@@ -1,5 +1,5 @@
 /**
- * The police cars of Kamote Mode: four models (public/models/cops, made by tools/cops)
+ * The police cars of Kamote Mode: five models (public/models/cops, made by tools/cops)
  * and their handling. Sizes and wheel spots are measured from the model files
  * (tests/copModels.test.ts checks they still match); the tuning starts from the Sedan's
  * and follows each car's ratings (COP_RATINGS), so a faster, grippier or heavier car is
@@ -12,10 +12,10 @@
  * 0.87 of `topSpeed`.
  *
  * Each model has a lighter `-far` version for cops far from the camera (COP_LOD), and a
- * roof light bar (car/sirens.ts): red and blue, or all blue on the Highway Sedan and the
- * Heavy SUV.
+ * roof light bar (car/sirens.ts): red and blue, or all blue on the Highway Sedan, the Heavy
+ * SUV and the Ram Pickup.
  *
- * The sedans are the light ones, that a player can shove out of the way; the SUVs aren't.
+ * The sedans are the light ones, that a player can shove out of the way; the SUVs and the pickup aren't.
  *
  * The models are written at COP_SCALE of their designed size (tools/cops/build.py SCALE), so
  * they sit with the traffic and the player's cars; the sizes below are the designed ones,
@@ -27,13 +27,13 @@
  */
 import { GRAVITY, SEDAN, type CarSpec, type Tuning, type WheelSpec } from './spec';
 
-export type CopId = 'patrol-sedan' | 'highway-sedan' | 'light-suv' | 'heavy-suv';
+export type CopId = 'patrol-sedan' | 'highway-sedan' | 'light-suv' | 'heavy-suv' | 'ram-pickup';
 
-export const COP_IDS: CopId[] = ['patrol-sedan', 'highway-sedan', 'light-suv', 'heavy-suv'];
+export const COP_IDS: CopId[] = ['patrol-sedan', 'highway-sedan', 'light-suv', 'heavy-suv', 'ram-pickup'];
 
-/** The SUVs: the rammers, hitting harder than the sedans and harder to shove. */
+/** The SUVs and the pickup: the rammers, hitting harder than the sedans and harder to shove. */
 export function isSuv(id: CopId): boolean {
-  return id === 'light-suv' || id === 'heavy-suv';
+  return id === 'light-suv' || id === 'heavy-suv' || id === 'ram-pickup';
 }
 
 /** What each car is like, 1 to 5: top speed, grip in corners, and how hard it hits (its momentum). */
@@ -42,6 +42,7 @@ export const COP_RATINGS: Record<CopId, { speed: number; grip: number; ramming: 
   'highway-sedan': { speed: 5, grip: 5, ramming: 3 },
   'light-suv': { speed: 3, grip: 3, ramming: 4 },
   'heavy-suv': { speed: 4, grip: 2, ramming: 5 },
+  'ram-pickup': { speed: 4, grip: 1, ramming: 5 },
 };
 
 /** Names for the HUD and docs. */
@@ -50,6 +51,7 @@ export const COP_NAMES: Record<CopId, string> = {
   'highway-sedan': 'Highway Sedan',
   'light-suv': 'Light SUV',
   'heavy-suv': 'Heavy SUV',
+  'ram-pickup': 'Ram Pickup',
 };
 
 /** The models' share of their designed size (tools/cops/build.py SCALE). */
@@ -124,12 +126,19 @@ export const COPS: Record<CopId, CarSpec> = {
     { mass: 1900, centerOfMassY: 0.52, wheelRadius: 0.385, wheels: wheels(0.89, 1.4, -1.4) },
     { engineForce: 13000, topSpeed: 43, frictionSlip: 1.3, maxSteer: 0.52, steerRate: 2.0, suspensionStiffness: 28, suspensionTravel: 0.24, downforce: 3.2, upshift: [8.5, 16, 24, 33] },
   ),
-  // Alert 4's rammers: the heaviest, strong in a straight line, slow to turn.
+  // Alert 4's rammers, and every chaser at alert 5 (kamote/ai/pace.ts has them corner better there): heavy, strong in a straight line, slow to turn.
   'heavy-suv': cop(
     'heavy-suv',
     { halfWidth: 0.99, halfLength: 2.42, bottom: 0.48, top: 1.72 },
     { mass: 2350, centerOfMassY: 0.54, wheelRadius: 0.4, wheels: wheels(0.89, 1.4, -1.4), blueSirens: true },
     { engineForce: 15500, topSpeed: 47, frictionSlip: 1.2, maxSteer: 0.48, steerRate: 1.8, suspensionStiffness: 28, suspensionTravel: 0.24, downforce: 3.9, upshift: [8.5, 16, 25, 35] },
+  ),
+  // Alert 5's rammer: a big pickup that only goes one way, fast.
+  'ram-pickup': cop(
+    'ram-pickup',
+    { halfWidth: 1.0, halfLength: 2.78, bottom: 0.52, top: 1.8 },
+    { mass: 2900, centerOfMassY: 0.58, wheelRadius: 0.46, wheels: wheels(0.95, 1.68, -1.66), blueSirens: true },
+    { engineForce: 18500, topSpeed: 47.5, frictionSlip: 1.15, maxSteer: 0.46, steerRate: 1.7, suspensionStiffness: 28, suspensionTravel: 0.26, downforce: 4.4, upshift: [8.5, 16, 25, 35] },
   ),
 };
 

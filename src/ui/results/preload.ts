@@ -1,5 +1,5 @@
 /** The end of a chase's pictures (public/) and ticket font, asked for while the chase is on. */
-export const STAMPS = { busted: '/stamp-busted.webp', away: '/stamp-away.webp', digits: '/stamp-digits.webp' };
+export const STAMPS = { busted: '/stamp-busted.webp', totaled: '/stamp-totaled.webp', away: '/stamp-away.webp', digits: '/stamp-digits.webp' };
 
 let asked = false;
 

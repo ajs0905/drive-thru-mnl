@@ -1,20 +1,25 @@
 # Cop car models (Kamote Mode)
 
-The four police cars in `public/models/cops/` are not modelled by hand: these scripts
-generate them. To change a car, edit its numbers in `build.py` and rebuild.
+The five police cars in `public/models/cops/` are not modelled by hand: these scripts
+generate them. To change a car, edit its numbers in `build.py` (the pickup's in `pickup.py`) and rebuild.
 
 | Car | File | Role |
 | --- | --- | --- |
 | Patrol Sedan | `patrol-sedan.glb` | Chases at alert 1 and 2 |
 | Highway Sedan | `highway-sedan.glb` | Chases at alert 3 and 4 |
 | Light SUV | `light-suv.glb` | Rams at alert 3 |
-| Heavy SUV | `heavy-suv.glb` | Rams at alert 4 |
+| Heavy SUV | `heavy-suv.glb` | Rams at alert 4, chases at 5 |
+| Ram Pickup | `ram-pickup.glb` | Rams at alert 5 |
 
 The Highway Sedan is the Patrol Sedan's body with its own kit (`highway_kit`: grille, push
 bumper, wheels), and the Heavy SUV the Light SUV's (`heavy_kit`: ram bumper, bigger wheels);
 both have blue strobes in the rear window (`window_strobes`).
 Their light bars are blue on both halves, and the game smokes the lenses (`LAMPS.smoked` in
-`src/scene/carModel.ts`), so they look black until they flash; the other two are red and blue.
+`src/scene/carModel.ts`), so they look black until they flash; the Patrol Sedan's and the Light SUV's are red and blue.
+
+The Ram Pickup is its own design (`pickup.py`): all black with white text and all blue lights, level from
+nose to tail, an upright windshield, an open bed with a roll bar and the spare wheel. Keep bolts,
+studs and other small bright dots off it: from a distance they only make it look spotty.
 
 Each car also has a `-far.glb`: the same car with about a quarter of the triangles (no door
 lines, handles or raised edges, simpler wheels), for cops far from the camera.
@@ -34,7 +39,7 @@ bodies are drawn as they sit on their springs (`sag`, like the player's cars in 
 Needs Python 3 with numpy, scipy and Pillow (`python3 -m pip install numpy scipy pillow`).
 
 ```sh
-python3 tools/cops/build.py public/models/cops              # all four, full and far
+python3 tools/cops/build.py public/models/cops              # all five, full and far
 python3 tools/cops/build.py public/models/cops light-suv    # just one car
 ```
 
@@ -58,9 +63,10 @@ DejaVu fonts). Delete the PNGs before committing.
 - `build.py`: one function per car (body shape as key points along its length, livery,
   lamps, kit), the shared parts (light bar, mirrors, handles, exhausts) and the
   overlap check.
+- `pickup.py`: the Ram Pickup, on `build.py`'s shared parts.
 - `geom.py`: the body generator (cross-sections lofted along the car, rounded, bent so the
   nose, tail and glass curve in plan view), decals projected onto the body, stripes, text.
-- `wheels.py`: the four wheel designs (lathed tires, spokes, brake discs).
+- `wheels.py`: the five wheel designs (lathed tires, spokes, brake discs).
 - `glbio.py`: reads and writes the game's car format (below), with smooth normals.
 - `render.py`, `sheet.py`: previews.
 

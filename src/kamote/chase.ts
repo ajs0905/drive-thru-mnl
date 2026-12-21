@@ -9,8 +9,11 @@
  *   `VIOLATIONS`; the same kind again within `HEAT.repeat` s adds nothing more), and so
  *   does time in sight (a point every `HEAT.seenEvery` s). `HEAT.toLevel` points take the
  *   chase up a level, more for each, to 4; a level never goes back down in a chase. The
- *   HUD's four bars show it: the bars of the levels reached full, and the next one filling
+ *   HUD's bars show it: the bars of the levels reached full, and the next one filling
  *   with the heat toward it.
+ * - **The manhunt**: level 5 isn't reached by heat. At level 4, once the chase has gone on for
+ *   `MANHUNT.after` s and `MANHUNT.disabled` cop cars have been disabled in it, every unit
+ *   there is comes: the last bar fills with how far along both are.
  * - **Busted**: the bar fills while the player is slow (under `bustKmh`) with a chasing
  *   cop close (`bustNear`, center to center): full after `bustTime` s stopped with one
  *   cop there, slower while still rolling, sooner with more cops (`perCop`, up to
@@ -18,6 +21,8 @@
  *   still slow-ish (a car pinned against a cop jitters, and a jitter shouldn't wipe it),
  *   faster once the player gets going again (over `freeKmh`). A reset doesn't clear it.
  *   The fine goes by the alert level (`FINES`).
+ * - **Totaled** (`total`): level 5's rammer hit the player head on (kamote/takedowns.ts
+ *   `TOTAL`, the drive decides): over there and then, at the same fine as busted.
  * - **Radio**: while a cop sees the player, every `RADIO.every` s it calls in where they
  *   are and which way they're going (`radio`). Cops that don't see the player go by the
  *   last call, not by where the player is this instant, so the rest close in a moment
@@ -64,22 +69,23 @@ export const HEAT = { toLevel: [30, 40, 50], seenEvery: 6, repeat: 15 };
 /** The cops' radio: seconds between calls of where the player is while a cop sees them. */
 export const RADIO = { every: 2.5 };
 
-/** The highest alert level. */
-export const TOP_LEVEL = 4;
+/** The highest alert level, and what it takes: at the level under it, the chase this long (s) and this many cop cars disabled in it. */
+export const TOP_LEVEL = 5;
+export const MANHUNT = { after: 20 * 60, disabled: 8 };
 
 /** The EVADE bar: seconds out of sight to fill it at each alert level; slower by `slow` with a chasing cop within `near` m. */
-export const EVADE = { time: [5, 6, 7, 8], near: 100, slow: 0.35 };
+export const EVADE = { time: [5, 6, 7, 8, 9], near: 100, slow: 0.35 };
 
 /** The COOLDOWN bar: seconds to fill it at each alert level while the cops search; faster by `outside` out of the search ring (`ring` m round where they last saw the player). */
-export const COOLDOWN = { time: [20, 30, 40, 55], ring: 150, outside: 1.5 };
+export const COOLDOWN = { time: [20, 30, 40, 55, 70], ring: 150, outside: 1.5 };
 
 /** Fines (PHP) by the chase's alert level. */
-export const FINES = [500, 1200, 2500, 4500];
+export const FINES = [500, 1200, 2500, 4500, 25000];
 
 /** A getaway's payout (PHP): per minute of the chase, for the alert level reached (by level), per violation a cop saw, per cop car disabled. Tuned in K6. */
-export const PAYOUT = { perMinute: 60, level: [0, 150, 400, 800], perViolation: 15, perDisabled: 120 };
+export const PAYOUT = { perMinute: 60, level: [0, 150, 400, 800, 15000], perViolation: 15, perDisabled: 120 };
 
-export type ChasePhase = 'chasing' | 'busted' | 'escaped';
+export type ChasePhase = 'chasing' | 'busted' | 'totaled' | 'escaped';
 
 /** Where the player is: map position, heading (rad), forward speed (m/s), height of the road (m). */
 export interface PlayerSpot {
@@ -133,22 +139,33 @@ export interface ChaseInput {
   hiding?: boolean;
 }
 
-export type ChaseEvent = 'seen' | 'lost' | 'cooling' | 'busted' | 'escaped' | 'level';
+export type ChaseEvent = 'seen' | 'lost' | 'cooling' | 'busted' | 'totaled' | 'escaped' | 'level';
 
 /** Heat points at which each level starts (level 1 at 0). */
 const STARTS = HEAT.toLevel.reduce((acc, n) => [...acc, acc[acc.length - 1] + n], [0]);
 
-/** The alert level `heat` points make. */
+/** The alert level `heat` points make (heat alone never makes a manhunt). */
 export function levelFor(heat: number): number {
   let level = 1;
-  while (level < TOP_LEVEL && heat >= STARTS[level]) level++;
+  while (level < STARTS.length && heat >= STARTS[level]) level++;
   return level;
 }
 
-/** How full the current level's bar is (0..1): the heat toward the next level; at the top level, toward a full bar (as long again as the last step). */
-export function heatFill(s: Pick<ChaseState, 'heat' | 'level'>): number {
-  const span = HEAT.toLevel[Math.min(s.level, HEAT.toLevel.length) - 1];
-  return Math.min(1, Math.max(0, (s.heat - STARTS[s.level - 1]) / span));
+/** How far along a manhunt is (0..1): half of it the chase's time, half the cop cars disabled. */
+export function manhuntFill(s: Pick<ChaseState, 'time' | 'disabled'>): number {
+  return (Math.min(1, s.time / MANHUNT.after) + Math.min(1, s.disabled / MANHUNT.disabled)) / 2;
+}
+
+/** How full the next level's bar is (0..1): the heat toward it, or at the level under the top, how far along the manhunt is. */
+export function heatFill(s: Pick<ChaseState, 'heat' | 'level' | 'time' | 'disabled'>): number {
+  if (s.level >= STARTS.length) return s.level >= TOP_LEVEL ? 1 : manhuntFill(s);
+  return Math.min(1, Math.max(0, (s.heat - STARTS[s.level - 1]) / HEAT.toLevel[s.level - 1]));
+}
+
+/** The level a chase is at now: its heat's, or the manhunt. Never back down. */
+function levelOf(s: ChaseState): number {
+  const level = Math.max(s.level, levelFor(s.heat));
+  return level === TOP_LEVEL - 1 && manhuntFill(s) >= 1 ? TOP_LEVEL : level;
 }
 
 /** A new chase, in sight, from where the player is, with any violations that started it. */
@@ -156,6 +173,12 @@ export function newChase(player: PlayerSpot | null = null, started: ViolationKin
   let s: ChaseState = { phase: 'chasing', time: 0, seen: true, unseen: 0, breaks: 0, bust: 0, evade: 0, cooldown: 0, cooling: false, heat: 0, level: 1, seenViolations: {}, heatAt: {}, lastSeen: player, radio: player, radioAt: 0, disabled: 0 };
   for (const v of started) s = addViolation(s, v).state;
   return s;
+}
+
+/** A chase taken up to an alert level, for testing (`?chase=5`). */
+export function atLevel(s: ChaseState, level: number): ChaseState {
+  const to = Math.min(TOP_LEVEL, Math.max(1, Math.round(level)));
+  return { ...s, level: to, heat: STARTS[Math.min(STARTS.length, to) - 1] };
 }
 
 /** A violation a cop saw: counted, and its points added to the heat (once per `HEAT.repeat` s for each kind; maybe a level up). */
@@ -188,7 +211,7 @@ export function stepChase(s: ChaseState, input: ChaseInput, dt: number): { state
       if (!s.seen || next.time - s.radioAt >= RADIO.every) [next.radio, next.radioAt] = [next.lastSeen, next.time];
     }
     next.heat = s.heat + dt / HEAT.seenEvery;
-    next.level = Math.max(s.level, levelFor(next.heat));
+    next.level = levelOf(next);
     if (next.level > s.level) events.push('level');
     next.evade = 0;
     next.cooldown = 0;
@@ -222,6 +245,16 @@ export function stepChase(s: ChaseState, input: ChaseInput, dt: number): { state
     events.push('escaped');
   }
   return { state: next, events };
+}
+
+/** The player's car is wrecked by level 5's rammer: the chase is over. */
+export function total(s: ChaseState): { state: ChaseState; events: ChaseEvent[] } {
+  return s.phase === 'chasing' ? { state: { ...s, phase: 'totaled' }, events: ['totaled'] } : { state: s, events: [] };
+}
+
+/** Did the chase end with the player caught (busted, or totaled)? */
+export function caught(s: Pick<ChaseState, 'phase'>): boolean {
+  return s.phase === 'busted' || s.phase === 'totaled';
 }
 
 /** The fine for a chase that ended at this alert level (PHP). */

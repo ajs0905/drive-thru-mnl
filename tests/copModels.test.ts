@@ -58,7 +58,7 @@ describe.each(COP_IDS)('%s', async (name) => {
   it('is a real-sized car facing +z, on its wheels', () => {
     const box = new Box3().setFromObject(full);
     expect(box.max.z - box.min.z).toBeGreaterThan(4.2); // length (the Heavy SUV's ram bumper and spare included)
-    expect(box.max.z - box.min.z).toBeLessThan(5.4);
+    expect(box.max.z - box.min.z).toBeLessThan(5.7); // the Ram Pickup's the longest
     expect(box.max.y - box.min.y).toBeLessThan(2.3); // height, light bar and antenna included
     // Drawn as it sits at rest: the ground is where the springs have let the car down to.
     expect(box.min.y + restLift(COPS[name])).toBeCloseTo(0, 1); // tires on the ground
@@ -66,7 +66,8 @@ describe.each(COP_IDS)('%s', async (name) => {
     expect(part('wheelFL').min.z).toBeGreaterThan(0);
     expect(part('wheelRL').max.z).toBeLessThan(0);
     expect(part('wheelFL').min.x).toBeGreaterThan(0); // +x is the car's left
-    expect(part('headlights').min.z).toBeGreaterThan(1.5);
+    expect(part('headlights').max.z).toBeGreaterThan(1.9);
+    if (name !== 'ram-pickup') expect(part('headlights').min.z).toBeGreaterThan(1.5); // (the Ram Pickup has four more on its roll bar)
     expect(part('taillights').max.z).toBeLessThan(-1.5);
   });
 
@@ -122,10 +123,10 @@ describe.each(COP_IDS)('%s', async (name) => {
         expect(lamp.halos.length).toBeGreaterThan(0);
         for (const h of lamp.halos) expect(h.getWorldPosition(new Vector3()).y).toBeGreaterThan(roof - SIRENS.roofBand - 0.1);
       }
-      // The Highway Sedan and the Heavy SUV have blinkers in front and in the rear window too, on both sides.
+      // The Highway Sedan and the Heavy SUV have blinkers in front and in the rear window too, on both sides; the Ram Pickup's rear ones are up on its roll bar.
       const extra = COPS[name].blueSirens ? 1 : 0;
       expect(Math.min(red!.front.length, blue!.front.length)).toBeGreaterThanOrEqual(extra);
-      expect(Math.min(red!.rear.length, blue!.rear.length)).toBe(extra);
+      expect(Math.min(red!.rear.length, blue!.rear.length)).toBe(name === 'ram-pickup' ? 0 : extra);
       updateSirens(model, { red: 1, blue: 0 }); // the red flash
       updateHalos(model, false, 0, 1); // seen from the front
       expect(red!.front.every((h) => h.visible && h.material.opacity > 0.5)).toBe(true);

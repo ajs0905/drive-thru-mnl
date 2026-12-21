@@ -65,8 +65,8 @@ function ChaseHud({ game, chase }: { game: GameSession; chase: ChaseState }) {
           <b className="caps">LIVE</b>
           <span className="caps">{clock(chase.time)}</span>
         </div>
-        <b>ALERT {chase.level}</b>
-        {/* The levels reached are full; the next one fills with the heat toward it. */}
+        <b>{chase.level === TOP_LEVEL ? 'MANHUNT' : `ALERT ${chase.level}`}</b>
+        {/* The levels reached are full; the next one fills with the heat toward it (the last: the time and the disabled cops of a manhunt). */}
         <div className="live-bars">
           {LEVELS.map((n) => (
             <i key={n}>
@@ -134,14 +134,15 @@ export function RunHud({ game, onEndRun }: { game: GameSession; onEndRun: () => 
   if (game.chasing && chase) {
     if (game.alertUp)
       notes.push(
-        <Note key={`level${game.alertUp.level}`} color="orange" tag={`ALERT LEVEL ${game.alertUp.level}`} role="alert">
-          More cops responding
+        <Note key={`level${game.alertUp.level}`} color={game.alertUp.level === TOP_LEVEL ? 'red' : 'orange'} tag={game.alertUp.level === TOP_LEVEL ? 'MANHUNT' : `ALERT LEVEL ${game.alertUp.level}`} role="alert">
+          {game.alertUp.level === TOP_LEVEL ? 'Every unit is after you' : 'More cops responding'}
         </Note>,
       );
     if (chase.seen && game.clock < game.ambushUntil)
       notes.push(
-        <Note key="ambush" color="red" tag="AMBUSH AHEAD" role="alert">
-          Watch out
+        // Level 5's wrecks the car head on: what to do about it, not just that it's there.
+        <Note key="ambush" color="red" tag={chase.level === TOP_LEVEL ? 'RAMMER AHEAD' : 'AMBUSH AHEAD'} role="alert">
+          {chase.level === TOP_LEVEL ? 'Swerve or get totaled' : 'Watch out'}
         </Note>,
       );
     if (game.clock < game.disabledUntil)

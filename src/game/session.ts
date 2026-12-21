@@ -35,13 +35,14 @@ import { buyCar, creditGetaway, creditRun, loadSave, payFine, recordChase, write
 import { Signals } from '../traffic/signals';
 import { streetNameLookup } from '../geometry/mapView';
 import { stopSignEdges, ViolationWatch, VIOLATIONS, type Violation, type ViolationKind } from '../kamote/violations';
-import { addDisabled, addViolation, CHASE, fineFor, newChase, payoutFor, stepChase, violationCount, type ChaseEvent, type ChaseState, type PlayerSpot } from '../kamote/chase';
+import { addDisabled, addViolation, atLevel, caught, CHASE, fineFor, newChase, payoutFor, stepChase, total, violationCount, type ChaseEvent, type ChaseState, type PlayerSpot } from '../kamote/chase';
 import { newLayLow, stepLayLow, unseenViolation, LAY_LOW, type LayLow } from '../kamote/layLow';
 import { PURSUIT, roadGuess, travelling, type Spot } from '../kamote/pursuit';
 import { searchSpot, Units, type UnitReport } from '../kamote/units';
+import { SLOW, slowMotion } from '../kamote/takedowns';
 import { Hideouts } from '../kamote/hideouts';
 import { SightLines } from '../kamote/sightLines';
-import { MoveBudget } from '../kamote/tactics';
+import type { Director } from '../kamote/ai/director';
 import { decksOf, deckRoads } from '../geometry/parkingDecks';
 
 /** Where to put the car: map position, heading (radians counter-clockwise from east), height of the road (m). */
@@ -158,10 +159,14 @@ export class GameSession {
   /** The ALERT LEVEL warning (the level, until when on the game clock), and the AMBUSH AHEAD warning (until when). */
   alertUp: { level: number; until: number } | null = null;
   ambushUntil = 0;
+  /** Level 5's rammer about to hit the player, or it just has: shown in slow motion, for how long so far (s, real time), before the chase's result. */
+  crash: { hit: boolean; time: number } | null = null;
   /** The UNIT DISABLED note: until when (game clock). */
   disabledUntil = 0;
-  /** The chase's move budget (kamote/tactics.ts): which cops are making a move, and the player's breather after a hit. */
-  readonly moves = new MoveBudget();
+  /** What the cops do together in a chase (kamote/ai/director.ts): the drive tells it when a cop's move starts and lands. */
+  get director(): Director {
+    return this.units.director;
+  }
   /** The chase's roadblocks as last drawn (kamote/units.ts `roadblockVersion`). */
   private roadblockVersion = 0;
   /** The chase's units count went up (1) or down (-1) last, for the HUD's pop; 0 at a chase's start. */
@@ -435,18 +440,19 @@ export class GameSession {
     this.chaseEnd = null;
     this.alertUp = null;
     this.ambushUntil = 0;
+    this.crash = null;
     this.disabledUntil = 0;
-    this.moves.clear();
     this.unitsChange = 0;
     this.units.startChase(player, from);
     this.unitsShown = this.units.active.length;
     this.changed();
   }
 
-  /** Go live in KamoteCam: a cop starts right behind the player. Not during a run. */
-  startChase(): boolean {
+  /** Go live in KamoteCam: a cop starts right behind the player. Not during a run. `level`: for testing, where the alert level starts. */
+  startChase(level = 1): boolean {
     if (this.run || this.chase) return false;
     this.beginChase();
+    if (level > 1) this.chase = atLevel(this.chase!, level);
     return true;
   }
 
@@ -456,9 +462,40 @@ export class GameSession {
     this.chase = null;
     this.chaseEnd = null;
     this.alertUp = null;
-    this.moves.clear();
+    this.crash = null;
     this.force?.endChase();
     this.changed();
+  }
+
+  /** Level 5's rammer is a moment from hitting the player head on (scene/copBody.ts): the slow motion starts. */
+  wreckComing() {
+    if (!this.chasing || this.crash) return;
+    this.crash = { hit: false, time: 0 };
+    this.changed();
+  }
+
+  /** It hit: the player's car is wrecked and the chase is over, its result shown once the slow motion is. */
+  wreck() {
+    if (!this.chase || !this.chasing) return;
+    const { state, events } = total(this.chase);
+    this.chase = state;
+    this.crash = { hit: true, time: 0 };
+    this.chaseEvents(events);
+    this.changed();
+  }
+
+  /** One frame of the slow motion (`dt`: real time). Returns how fast the game's time runs now (1: as usual). */
+  stepCrash(dt: number): number {
+    const c = this.crash;
+    if (!c) return 1;
+    c.time += dt;
+    // Over; or it never came to a hit.
+    if (c.time >= (c.hit ? SLOW.shown : SLOW.coming)) {
+      this.crash = null;
+      this.changed();
+      return 1;
+    }
+    return slowMotion(c.hit, c.time);
   }
 
   /** The street at a point, for a result ("5th Avenue, BGC"). */
@@ -472,9 +509,9 @@ export class GameSession {
   /** A chase just ended: the fine paid or the payout credited, and what the result shows. */
   private settleChase(c: ChaseState) {
     const before = this.save.pesos;
-    const record = (pesos: number) => (s: Save) => recordChase(s, { away: c.phase === 'escaped', level: c.level, time: c.time, violations: violationCount(c), disabled: c.disabled ?? 0, pesos });
+    const record = (pesos: number) => (s: Save) => recordChase(s, { away: c.phase === 'escaped', level: c.level, time: c.time, violations: violationCount(c), disabled: c.disabled ?? 0, pesos, ...(c.phase === 'totaled' && { totaled: true }) });
     const where = this.whereIs(this.player.p);
-    if (c.phase === 'busted') {
+    if (caught(c)) {
       const fine = fineFor(c.level);
       this.updateSave((s) => record(fine)(payFine(s, fine)));
       this.chaseEnd = { fine, payout: null, before, after: this.save.pesos, where, number: this.save.busted, best: false };
@@ -526,7 +563,7 @@ export class GameSession {
     if (!c) return;
     for (const e of events) {
       if (e === 'level') this.alertUp = { level: c.level, until: this.clock + KAMOTE_HUD.alertUp };
-      if (e === 'busted' || e === 'escaped') this.settleChase(c);
+      if (e === 'busted' || e === 'totaled' || e === 'escaped') this.settleChase(c);
     }
   }
 
@@ -603,10 +640,10 @@ export class GameSession {
     this.parked = on;
   }
 
-  /** The car is held still (the intro, so a teleport there settles, the countdown, and a trip's loading screen). */
+  /** The car is held still (the intro, so a teleport there settles, the countdown, and a trip's loading screen), or wrecked. */
   get holding(): boolean {
     const p = this.run?.phase;
-    return this.parked || p === 'intro' || p === 'countdown';
+    return this.parked || p === 'intro' || p === 'countdown' || (this.crash?.hit ?? false);
   }
 
   /** An overlay is up that stops the game (the results, a chase's end). */

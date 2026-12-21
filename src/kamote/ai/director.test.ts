@@ -1,0 +1,279 @@
+/**
+ * The chase's director, headless: one play at a time, a warning before every strike, the
+ * breather after a hit, who gets which spot, and what each level can do. The cops here go
+ * straight to the spot they're given; the real driving: tests/chaseSim.test.ts.
+ */
+import { describe, expect, it } from 'vitest';
+import type { Point } from '../../map/types';
+import { slotPoint, type SlotName } from '../pursuit';
+import { assignSlots, Director, DIRECTOR, DRIVING, inPlace, SLOT_KEEP, type DirectorCop, type DirectorWorld, type Phase, type PlayName, type SetUps } from './director';
+import { LEVELS, tacticsAt } from './levels';
+
+const DT = 1 / 30;
+const NONE: SetUps = { set: () => null, busy: () => false };
+
+function seeded(seed = 7): () => number {
+  let s = seed;
+  return () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+}
+
+/** A chase down a straight road: `n` cops that drive to their spots, the player at `speed`. */
+function chase(level: number, n: number, o: { seed?: number; setUps?: SetUps; speed?: number; suvs?: number } = {}) {
+  const d = new Director(seeded(o.seed));
+  d.clear();
+  const player = { p: [0, 0] as Point, heading: 0, speed: o.speed ?? 20, z: 0 };
+  const cops: DirectorCop[] = Array.from({ length: n }, (_, i) => ({ id: i + 1, kind: 'highway-sedan' as const, suv: i < (o.suvs ?? 0), p: [-12 - i * 8, i % 2 ? 1.5 : -1.5] as Point }));
+  const w: DirectorWorld = { player, level, seen: true, cops, road: { w: 12, left: -2 } };
+  let time = 0;
+  /** One frame; `stay`: the cops go on as they were instead of to their spots. */
+  const step = (stay = false) => {
+    player.p[0] += player.speed * DT;
+    for (const c of cops) {
+      c.p[0] += player.speed * DT;
+      const part = d.part(c.id);
+      if (stay) continue;
+      const at = slotPoint(part.slot, player, part.fit);
+      const back = part.slot === 'behind' && !part.in ? 8 + part.queue * 6 : 0;
+      const [dx, dy] = [at[0] - back - c.p[0], at[1] - c.p[1]];
+      const l = Math.hypot(dx, dy) || 1;
+      const v = Math.min(l, 14 * DT);
+      c.p[0] += (dx / l) * v;
+      c.p[1] += (dy / l) * v;
+    }
+    d.step(w, DT, o.setUps ?? NONE);
+    time += DT;
+  };
+  return { d, w, player, cops, step, now: () => time };
+}
+
+describe('the rhythm', () => {
+  it('follows, gets in place, warns, strikes: in that order, only cops in the play ever striking, one play at a time', () => {
+    for (const level of [1, 2, 3, 4]) {
+      const c = chase(level, 8);
+      const seen: Phase[] = [];
+      for (let t = 0; t < 120; t += DT) {
+        c.step();
+        if (seen[seen.length - 1] !== c.d.phase) seen.push(c.d.phase);
+        for (const k of c.cops) {
+          const part = c.d.part(k.id);
+          if (part.move || part.ahead !== 'keep') expect(c.d.phase).toBe('strike');
+          if (part.move) expect(part.in).toBe(true);
+        }
+      }
+      expect(seen).toContain('strike');
+      seen.forEach((p, i) => {
+        if (p === 'strike') expect(seen[i - 1]).toBe('tell');
+        if (p === 'tell') expect(seen[i - 1]).toBe('form');
+      });
+    }
+  });
+
+  it('holds its warning for as long as the level says, shorter at higher ones', () => {
+    for (let i = 1; i < LEVELS.length; i++) {
+      expect(LEVELS[i].tell).toBeLessThan(LEVELS[i - 1].tell);
+      expect(LEVELS[i].breather).toBeLessThan(LEVELS[i - 1].breather);
+      expect(LEVELS[i].calm).toBeLessThan(LEVELS[i - 1].calm);
+    }
+    const c = chase(2, 5);
+    let told = 0;
+    for (let t = 0; t < 60 && c.d.phase !== 'strike'; t += DT) {
+      c.step();
+      if (c.d.phase === 'tell') told += DT;
+      else if (c.d.phase === 'form') told = 0;
+    }
+    expect(told).toBeGreaterThan(tacticsAt(2).tell - 0.1);
+  });
+
+  it('after a hit nobody touches the player until they are driving again, and the breather on top', () => {
+    const c = chase(4, 6);
+    for (let t = 0; t < 60 && c.d.phase !== 'strike'; t += DT) c.step();
+    c.d.end(1, true);
+    const at = c.now();
+    // Spun round: standing still for a while.
+    c.player.speed = 0;
+    while (c.now() - at < 2) c.step(true);
+    expect(c.d.sparing).toBe(true);
+    c.player.speed = 20;
+    let free = 0;
+    while (!free && c.now() - at < 20) {
+      c.step(true);
+      for (const k of c.cops) expect(c.d.part(k.id).move).toBeNull();
+      if (!c.d.sparing) free = c.now();
+    }
+    expect(free - at).toBeGreaterThan(2 + tacticsAt(4).breather);
+    // Never driving off isn't a way to be left alone.
+    const still = chase(4, 6);
+    for (let t = 0; t < 60 && still.d.phase !== 'strike'; t += DT) still.step();
+    still.d.end(1, true);
+    still.player.speed = 0;
+    const hit = still.now();
+    while (still.d.sparing || still.now() - hit < 1) still.step(true);
+    expect(still.now() - hit).toBeLessThan(DRIVING.most + tacticsAt(4).breather + 1.5);
+  });
+
+  it('never makes the same play twice in a row, and knows more of them at higher levels', () => {
+    const plays = (level: number) => {
+      const c = chase(level, 8, { setUps: { set: () => [99], busy: () => false } });
+      const list: PlayName[] = [];
+      let play = c.d.play;
+      for (let t = 0; t < 300; t += DT) {
+        c.step();
+        if (c.d.play && c.d.play !== play) list.push(c.d.play.name);
+        play = c.d.play;
+      }
+      return list;
+    };
+    expect(new Set(plays(1))).toEqual(new Set(['nudge']));
+    const top = plays(4);
+    top.forEach((p, i) => p !== 'roadblock' && p !== 'hammer' && i && expect(p).not.toBe(top[i - 1]));
+    expect(new Set(top).size).toBeGreaterThan(6);
+    expect(new Set(plays(2))).not.toContain('box');
+  });
+});
+
+describe('a play', () => {
+  it('is called off when the player gets out of it before it is in place, and goes back to closing in when they brake out of the warning', () => {
+    const c = chase(2, 4);
+    for (let t = 0; t < 60 && c.d.phase !== 'form'; t += DT) c.step();
+    for (let t = 0; t < DIRECTOR.form + 1 && c.d.phase === 'form'; t += DT) c.step(true);
+    expect(c.d.phase).toBe('follow');
+    for (let t = 0; t < 60 && c.d.phase !== 'tell'; t += DT) c.step();
+    for (const k of c.cops) k.p = [c.player.p[0] + 70, 0];
+    for (let t = 0; t < 1 && c.d.phase === 'tell'; t += DT) c.step(true);
+    expect(c.d.phase).toBe('form');
+  });
+
+  it('a box or a rolling block is held for a while, slowing the player down, some ending in a full stop with a push from behind', () => {
+    let [held, halted, pushed] = [0, 0, 0];
+    for (let seed = 1; seed < 40; seed++) {
+      const c = chase(4, 8, { seed });
+      for (let t = 0; t < 60; t += DT) {
+        c.step();
+        const play = c.d.play;
+        if (!play || c.d.phase !== 'strike' || (play.name !== 'box' && play.name !== 'rolling')) continue;
+        held = Math.max(held, c.d.time);
+        c.player.speed = Math.max(9, c.player.speed - 3 * DT);
+        const ahead = c.cops.map((k) => c.d.part(k.id)).filter((p) => p.ahead !== 'keep');
+        expect(ahead.length).toBeGreaterThan(0);
+        if (ahead.some((p) => p.ahead === 'stop')) halted++;
+        if (c.cops.some((k) => c.d.part(k.id).move === 'pin')) pushed++;
+      }
+    }
+    expect(held).toBeGreaterThan(tacticsAt(4).hold[0]);
+    expect(held).toBeLessThan(tacticsAt(4).hold[1] + 0.5);
+    expect(halted).toBeGreaterThan(0);
+    expect(pushed).toBeGreaterThan(0);
+  });
+
+  it('pushes the player toward the nearer curb, from the open side', () => {
+    for (const [left, side] of [[3, 'right'], [-3, 'left']] as const) {
+      const c = chase(2, 5);
+      c.w.road = { w: 12, left };
+      for (let t = 0; t < 200 && c.d.play?.name !== 'curb'; t += DT) c.step();
+      expect(c.d.play!.cops[0].slot).toBe(side);
+    }
+  });
+
+  it('set up out of sight, has the rest only follow until it has come and gone', () => {
+    let busy = true;
+    const c = chase(4, 6, { setUps: { set: (p) => (p === 'headon' || p === 'roadblock' ? [50] : null), busy: () => busy } });
+    for (let t = 0; t < 60 && c.d.phase !== 'set'; t += DT) c.step();
+    expect(c.d.phase).toBe('set');
+    for (let t = 0; t < 5; t += DT) {
+      c.step();
+      expect(c.cops.every((k) => c.d.part(k.id).move === null && !c.d.part(k.id).in)).toBe(true);
+    }
+    busy = false;
+    c.step();
+    expect(c.d.phase).toBe('follow');
+  });
+
+  it('sets no roadblock soon after a hit, and no play at all for a player nobody sees', () => {
+    const asked: number[] = [];
+    let now = 0;
+    const c = chase(4, 6, { setUps: { set: (p) => (p === 'roadblock' || p === 'hammer' ? (asked.push(now), [50]) : null), busy: () => false } });
+    for (let t = 0; t < 4; t += DT) c.step();
+    c.d.end(1, true);
+    const hit = (now = c.now());
+    for (let t = 0; t < DIRECTOR.roadblockAfter - 0.5; t += DT) {
+      c.step();
+      now = c.now();
+    }
+    expect(asked.filter((t) => t >= hit)).toEqual([]);
+    const blind = chase(4, 6);
+    blind.w.seen = false;
+    for (let t = 0; t < 40; t += DT) {
+      blind.step();
+      expect(blind.d.play).toBeNull();
+    }
+  });
+});
+
+describe('the manhunt', () => {
+  it("sends its rammer about every half a minute or so, and never by the plays' odds", () => {
+    const at: number[] = [];
+    let now = 0;
+    const c = chase(5, 8, { seed: 3, setUps: { set: (p) => (p === 'headon' ? (at.push(now), [99]) : null), busy: () => false } });
+    for (; now < 200; now += DT) c.step();
+    expect(at.length).toBeGreaterThanOrEqual(4);
+    for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1]).toBeGreaterThan(tacticsAt(5).rammer! * 0.85);
+    expect(tacticsAt(5).plays.headon).toBeUndefined();
+  });
+
+  it('leaves the open side of a box free: its cars are too heavy to shove', () => {
+    let boxes = 0;
+    for (let seed = 1; seed < 30; seed++) {
+      const c = chase(5, 8, { seed });
+      for (let t = 0; t < 40; t += DT) {
+        c.step();
+        if (c.d.play?.name !== 'box') continue;
+        boxes++;
+        // The player is right of the middle (`left` -2): the open side is their left.
+        expect(c.d.play.cops.map((k) => k.slot).sort()).toEqual(['ahead', 'behind', 'right']);
+      }
+    }
+    expect(boxes).toBeGreaterThan(0);
+  });
+});
+
+describe('round a stopped player', () => {
+  it('closes the ring, the ones ahead stopping in the way; from level 2 one pushes in', () => {
+    for (const level of [1, 3]) {
+      const c = chase(level, 6);
+      c.player.speed = 0;
+      for (let t = 0; t < 8; t += DT) c.step();
+      expect(c.d.phase).toBe('surround');
+      const parts = c.cops.map((k) => c.d.part(k.id));
+      expect(new Set(parts.map((p) => p.slot)).size).toBeGreaterThan(2);
+      expect(parts.filter((p) => p.move === 'pin').length).toBe(tacticsAt(level).pins);
+      c.player.speed = 12;
+      for (let t = 0; t < 1; t += DT) c.step(true);
+      expect(c.d.phase).toBe('follow');
+    }
+  });
+
+  it('gives each spot to the nearest cop, who keeps it unless another is much nearer', () => {
+    const me = { p: [0, 0] as Point, heading: 0, speed: 0, z: 0 };
+    const p = (slot: SlotName) => slotPoint(slot, me);
+    const cops = [{ id: 1, p: p('left') }, { id: 2, p: p('behind') }, { id: 3, p: p('right') }, { id: 4, p: p('ahead') }, { id: 5, p: [-60, 0] as Point }];
+    const at = assignSlots(cops, me, 3);
+    expect([1, 2, 3, 4, 5].map((id) => at.get(id))).toEqual(['left', 'behind', 'right', 'ahead', 'ahead-left']);
+    expect([...assignSlots(cops, me, 1).values()].filter((s) => s !== 'behind').sort()).toEqual(['ahead', 'left']);
+    const ahead = p('ahead');
+    const two = [{ id: 1, p: [ahead[0] - 10, 0] as Point, slot: 'ahead' as const }, { id: 2, p: [ahead[0] - 2, 0] as Point }];
+    expect(assignSlots(two, me, 1, ['ahead']).get(1)).toBe('ahead');
+    two[0].p = [ahead[0] - SLOT_KEEP - 10, 0];
+    expect(assignSlots(two, me, 1, ['ahead']).get(2)).toBe('ahead');
+  });
+
+  it('knows when a cop is in its spot', () => {
+    expect(inPlace('rear-left', { along: -5, left: 2 }, 20)).toBe(true);
+    expect(inPlace('rear-left', { along: -5, left: -2 }, 20)).toBe(false);
+    expect(inPlace('ahead', { along: 16, left: 0 }, 20)).toBe(true);
+    expect(inPlace('ahead', { along: -6, left: 0 }, 20)).toBe(false);
+    expect(inPlace('right', { along: 0, left: -3.6 }, 20)).toBe(true);
+  });
+});

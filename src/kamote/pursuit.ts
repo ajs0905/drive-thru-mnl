@@ -112,17 +112,32 @@ export const PURSUIT = {
 };
 
 /**
- * Where a cop takes up position round the player (kamote/units.ts hands them out): behind,
- * beside the left or right door, or ahead. `SLOT` sets them: the doors `door` m to the
- * side and `doorBack` m back (a loose door at alert level 1: `looseDoor` and `looseBack`),
- * ahead `ahead` m plus `aheadPerSpeed` s of the player's speed. While closing on a door
- * or ahead it steers for a point `steerAhead` m (at least, or half a second of speed)
- * past its spot, so it runs alongside instead of cutting in.
+ * Where a cop takes up position round the player (kamote/ai/director.ts hands them out):
+ * behind, at the rear corners, beside the doors, or ahead. `SLOT` sets them: the doors
+ * `door` m to the side and `doorBack` m back; the rear corners `rearSide` m to the side and
+ * `rear` m back; two abreast behind, `behindSide` to the side; ahead `ahead` m plus
+ * `aheadPerSpeed` s of the player's speed. `Fit`: pulled in `tight` for a strike, or well
+ * clear ahead (`scout`). While closing on a spot it steers for a point `steerAhead` m (at
+ * least, or half a second of speed) past it, so it runs alongside instead of cutting in.
  */
-export type SlotName = 'behind' | 'left' | 'right' | 'ahead' | 'ahead-left' | 'ahead-right';
+export type SlotName = 'behind' | 'behind-left' | 'behind-right' | 'rear-left' | 'rear-right' | 'left' | 'right' | 'ahead' | 'ahead-left' | 'ahead-right';
+export type Fit = 'usual' | 'tight' | 'scout';
 
-/** `aheadSide`: how far to the side (m) the spots ahead-left and ahead-right are. */
-export const SLOT = { door: 3.6, doorBack: 1, looseDoor: 5, looseBack: 4, ahead: 12, aheadPerSpeed: 0.6, aheadSide: 3.4, steerAhead: 4 };
+/** `aheadSide`: how far to the side (m) the spots ahead-left and ahead-right are (`tight`: side by side). */
+export const SLOT = {
+  door: 3.6,
+  doorBack: 1,
+  rear: 5.5,
+  rearSide: 2.4,
+  behindBack: 8.5,
+  behindSide: 2.4,
+  ahead: 12,
+  aheadPerSpeed: 0.6,
+  aheadSide: 3.4,
+  tight: { door: 2.7, rear: 4.3, rearSide: 2.1, ahead: 8, aheadPerSpeed: 0.35, aheadSide: 1.9 },
+  scout: { ahead: 24, aheadPerSpeed: 0.9 },
+  steerAhead: 4,
+};
 
 /** Is it one of the spots ahead? */
 export function aheadSlot(slot: SlotName): boolean {
@@ -130,20 +145,21 @@ export function aheadSlot(slot: SlotName): boolean {
 }
 
 /** A slot's spot from the player (m): along the way it points (ahead positive), and to its left. `speed` is the player's (m/s); `gap`, the gap behind at a standstill. */
-export function slotOffset(slot: SlotName, speed: number, loose = false, gap: number = PURSUIT.gap): [number, number] {
+export function slotOffset(slot: SlotName, speed: number, fit: Fit = 'usual', gap: number = PURSUIT.gap): [number, number] {
   const P = PURSUIT;
   const ahead = Math.max(0, speed);
-  if (slot === 'left' || slot === 'right') {
-    const side = slot === 'left' ? 1 : -1;
-    return loose ? [-SLOT.looseBack, side * SLOT.looseDoor] : [-SLOT.doorBack, side * SLOT.door];
-  }
-  if (aheadSlot(slot)) return [SLOT.ahead + ahead * SLOT.aheadPerSpeed, slot === 'ahead' ? 0 : slot === 'ahead-left' ? SLOT.aheadSide : -SLOT.aheadSide];
+  const s = fit === 'tight' ? { ...SLOT, ...SLOT.tight } : fit === 'scout' ? { ...SLOT, ...SLOT.scout } : SLOT;
+  const side = slot.endsWith('left') ? 1 : slot.endsWith('right') ? -1 : 0;
+  if (slot === 'left' || slot === 'right') return [-s.doorBack, side * s.door];
+  if (aheadSlot(slot)) return [s.ahead + ahead * s.aheadPerSpeed, side * s.aheadSide];
+  if (slot === 'rear-left' || slot === 'rear-right') return [-s.rear, side * s.rearSide];
+  if (side) return [-s.behindBack, side * s.behindSide];
   return [-Math.max(Math.min(P.minGap, gap), gap + ahead * P.gapPerSpeed - ahead * P.lead), 0];
 }
 
 /** A slot's spot on the map for a player. */
-export function slotPoint(slot: SlotName, player: Moving, loose = false, gap?: number): Point {
-  const [along, left] = slotOffset(slot, player.speed, loose, gap);
+export function slotPoint(slot: SlotName, player: Moving, fit: Fit = 'usual', gap?: number): Point {
+  const [along, left] = slotOffset(slot, player.speed, fit, gap);
   const [fx, fy] = [Math.cos(player.heading), Math.sin(player.heading)];
   return [player.p[0] + fx * along - fy * left, player.p[1] + fy * along + fx * left];
 }
@@ -258,9 +274,9 @@ export function spawnAhead(graph: RoadGraph, player: Spot, ahead: number, lane =
  * middle as the player is now plus the slot's own offset, kept on the road. Null for the
  * other slots, or off the roads.
  */
-export function roadSlot(graph: RoadGraph, player: Spot & { speed: number }, slot: SlotName): RoadSpot | null {
+export function roadSlot(graph: RoadGraph, player: Spot & { speed: number }, slot: SlotName, fit: Fit = 'usual'): RoadSpot | null {
   if (!aheadSlot(slot)) return null;
-  const [along, side] = slotOffset(slot, player.speed);
+  const [along, side] = slotOffset(slot, player.speed, fit);
   const here = alongRoad(graph, player, 0);
   if (!here) return null;
   const g0 = here.against ? here.pose.heading + Math.PI : here.pose.heading;

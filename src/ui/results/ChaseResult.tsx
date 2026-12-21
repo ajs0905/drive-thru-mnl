@@ -1,5 +1,5 @@
 /**
- * A chase's end over the paused game: a rubber stamp slams down (BUSTED, or GOT AWAY),
+ * A chase's end over the paused game: a rubber stamp slams down (BUSTED, TOTALED, or GOT AWAY),
  * shrinks away, and the result comes in. A dark panel from the left says how it ended and
  * what it cost or paid; on the right, the citation, or KamoteCam's payout receipt, is
  * filled in letter by letter before the money counts up (ticket.ts). A tap, Enter or Esc
@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import type { GameSession } from '../../game/session';
-import { violationCount } from '../../kamote/chase';
+import { caught, violationCount, type ChasePhase } from '../../kamote/chase';
 import { VIOLATIONS, type ViolationKind } from '../../kamote/violations';
 import { clock, price, sentence, serial } from '../format';
 import { useResultKeys } from './keys';
@@ -20,12 +20,15 @@ export function ChaseResult({ game }: { game: GameSession }) {
   const onStamped = useCallback(() => setStamped(true), []);
   const { chase, chaseEnd } = game;
   if (!chase || !chaseEnd || chase.phase === 'chasing') return null;
-  const busted = chase.phase === 'busted';
-  if (!stamped) return <Stamp busted={busted} number={chaseEnd.number} onDone={onStamped} />;
-  return <Ticket game={game} busted={busted} />;
+  if (!stamped) return <Stamp end={chase.phase} number={chaseEnd.number} onDone={onStamped} />;
+  return <Ticket game={game} busted={caught(chase)} title={TITLES[chase.phase]} />;
 }
 
-function Stamp({ busted, number, onDone }: { busted: boolean; number: number; onDone: () => void }) {
+type End = Exclude<ChasePhase, 'chasing'>;
+const TITLES: Record<End, string> = { busted: 'BUSTED', totaled: 'TOTALED', escaped: 'GOT AWAY' };
+const SAID: Record<End, string> = { busted: 'Busted', totaled: 'Totaled', escaped: 'You got away' };
+
+function Stamp({ end, number, onDone }: { end: End; number: number; onDone: () => void }) {
   const [canSkip, setCanSkip] = useState(false);
   useEffect(() => {
     const [a, b] = [setTimeout(() => setCanSkip(true), STAMP.skip), setTimeout(onDone, STAMP.done)];
@@ -38,10 +41,10 @@ function Stamp({ busted, number, onDone }: { busted: boolean; number: number; on
   const skip = () => canSkip && onDone();
   useResultKeys(skip, skip);
   return (
-    <div className="results stamping" role="status" aria-label={busted ? 'Busted' : 'You got away'} onClick={skip}>
+    <div className="results stamping" role="status" aria-label={SAID[end]} onClick={skip}>
       <div className="stamp">
-        <img src={busted ? STAMPS.busted : STAMPS.away} alt="" />
-        {busted && (
+        <img src={end === 'escaped' ? STAMPS.away : STAMPS[end]} alt="" />
+        {end !== 'escaped' && (
           <div className="stamp-no">
             {[...serial(number)].map((d, i) => (
               // Six digits that never move.
@@ -60,7 +63,8 @@ interface Line {
   value: string;
 }
 
-function Ticket({ game, busted }: { game: GameSession; busted: boolean }) {
+/** `busted`: caught, one way or the other: the citation. */
+function Ticket({ game, busted, title }: { game: GameSession; busted: boolean; title: string }) {
   const [t, setT] = useState(() => (matchMedia('(prefers-reduced-motion: reduce)').matches ? Infinity : 0));
   const [today] = useState(() => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).replace(',', '').toUpperCase());
   const chase = game.chase!;
@@ -101,14 +105,14 @@ function Ticket({ game, busted }: { game: GameSession; busted: boolean }) {
     </div>
   );
   return (
-    <div className={`results ended ${busted ? 'busted' : 'away'}${t === Infinity ? ' now' : ''}`} role="dialog" aria-modal="true" aria-label={busted ? 'Busted' : 'You got away'} onClick={() => !now.button && setT(Infinity)}>
+    <div className={`results ended ${busted ? 'busted' : 'away'}${t === Infinity ? ' now' : ''}`} role="dialog" aria-modal="true" aria-label={title} onClick={() => !now.button && setT(Infinity)}>
       <div className="ended-panel" />
       <div className="ended-words">
         <span className="ended-off">
           <i />
           <span className="caps">STREAM ENDED</span>
         </span>
-        <h2>{busted ? 'BUSTED' : 'GOT AWAY'}</h2>
+        <h2>{title}</h2>
         <p>
           Chase {time}, {street === 'BGC' ? 'in BGC' : `near ${street}`}
         </p>

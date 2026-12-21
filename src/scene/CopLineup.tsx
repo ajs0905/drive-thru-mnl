@@ -1,5 +1,5 @@
 /**
- * For testing the cop cars (`?cops`): the four of them parked in a row behind where the
+ * For testing the cop cars (`?cops`): the five of them parked in a row behind where the
  * drive starts, light bars on. Each is a level of detail switch between its full model and
  * its lighter `-far` one (COP_LOD), so driving away shows the swap. They're only drawn
  * (no physics), so the car drives through them.

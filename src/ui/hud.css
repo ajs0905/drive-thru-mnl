@@ -750,6 +750,14 @@
   }
 }
 
+/* A wreck in slow motion: only the crash, till the stamp comes down. */
+.hud2 {
+  transition: opacity 200ms ease-out;
+}
+.app.wrecked .hud2 {
+  opacity: 0;
+}
+
 /* ---------- The stamp at a chase's end jolts the game and the HUD as it lands (results.css) ---------- */
 .app.stamped canvas[data-engine],
 .app.stamped .hud2 {

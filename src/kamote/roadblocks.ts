@@ -1,15 +1,22 @@
 /**
  * Kamote Mode's chase roadblocks (K5), from alert level 3 (`ROADBLOCKS.from`): set up down
- * the road ahead of the player, out of sight, while a cop sees them. Two or three cop cars
- * parked across the road, lights on, in one of a few layouts (`RoadblockShape`), each car a
- * little off its exact place: the level's cop car, or SUVs (light at level 3, light or
- * heavy at 4), a row of cones in front, and barricades and drums closing whatever the cars
- * leave open across the road (`FILL`), so the whole road is blocked; it's always on the
- * player's own carriageway. On a divided road the median and the other carriageway beside it
- * are closed too (`acrossRoads`: barricades and drums), since nothing solid stands between
- * them and a car would just swerve round. The cones, barricades and drums are the roadblocks' loose
- * pieces (geometry/roadblocks.ts), knocked about the same way. kamote/units.ts sets them up and keeps their cars (role `block`); once the player
- * is past (or after `ROADBLOCKS.for` s) the cars join the chase.
+ * the road ahead of the player, out of sight, while a cop sees them. Cop cars parked
+ * across the road, lights on, in one of the formations (`RoadblockShape`), each car a little
+ * off its exact place; barricades and drums close whatever the cars leave open across the
+ * road (`FILL`), so the whole road is blocked; it's always on the player's own carriageway.
+ * On a divided road the median and the other carriageway beside it are closed too
+ * (`acrossRoads`: barricades and drums), since nothing solid stands between them and a car
+ * would just swerve round.
+ *
+ * **Every one has a weak side** (`weak`), and the cones lead to it: a stretch at least
+ * `WEAK` m wide closed by nothing but light barricades, or, where it's cars all the way
+ * across, the one light car among the SUVs.
+ *
+ * The cones, barricades and drums are the roadblocks' loose pieces (geometry/roadblocks.ts),
+ * knocked about the same way. kamote/units.ts sets them up and keeps their cars (role
+ * `block`); once the player is past (or after `ROADBLOCKS.for` s) the cars join the chase.
+ * Two kinds of car don't just stand there (`BlockJob`): one waiting behind the weak side
+ * that comes at the player, and one that rolls into an open gap to shut it.
  *
  * Pure: the road graph, no three.js or React.
  */
@@ -20,36 +27,40 @@ import { anchorPose, type RoadGraph } from '../routing/graph';
 import { PURSUIT, spawnAhead, type Moving, type Spot } from './pursuit';
 
 /**
- * From alert level `from`: seconds between tries at each level, counted only while no
- * roadblock is up (and at most `first` s after the level goes up to 3 or 4), the chance a
- * try comes at each level (often at 3, every time at 4), `retry` s to the next try when a
- * try that came found no spot out of sight, how far ahead along the road (m: the first one that's a fit, still
+ * From alert level `from`, when the director asks for one (how often: kamote/ai/levels.ts):
+ * how far ahead along the road (m: the first one that's a fit, still
  * well ahead of the player as the crow flies),
  * how long the cars wait there at most (s), how far past them the player must be for them
- * to give chase (m), and when a roadblock's pieces go (the player this far from it, with
+ * to give chase (m), how much further off again (m) means the player has turned off (the other
+ * plays go on), and when a roadblock's pieces go (the player this far from it, with
  * its cars gone, or after `keep` s). Only on streets at least `minRoad` m wide, on the
  * ground, `clear` m or more from a junction (moved along the road to there if need be).
  */
 export const ROADBLOCKS = {
   from: 3,
-  every: [0, 0, 35, 6],
-  first: 5,
-  chance: [0, 0, 0.6, 1],
-  retry: 2,
   ahead: [170, 200, 230, 260, 290, 320],
   for: 30,
   passed: 8,
+  off: 45,
   gone: 260,
   keep: 150,
   minRoad: 8,
   clear: 10,
   /** Still this far ahead of the player as the crow flies (m) where the road has taken it (round a corner is fine, back behind them isn't). */
   aheadAtLeast: 40,
-  /** The cars: side by side across the road this far apart (m, center to center); three on roads at least `three` m wide. */
-  apart: 5.4,
-  three: 15,
-  /** The cones: a row this far in front of the cars (m, toward the player), one every `every` m across the road, this share left out. */
-  cones: { row: 7, every: 1.5, missing: 0.15 },
+  /** The cars: side by side across the road this far apart (m, center to center), at most `most`. */
+  apart: 5.2,
+  most: 4,
+  /** The cones: in a line slanting from the strong side, `from` m in front of the cars (toward the player), to `to` m in front of the near end of the weak side, one every `every` m, this share left out. */
+  cones: { from: 24, to: 7, every: 2, missing: 0.1 },
+  /** A car behind the weak side comes at the player once they're this near (m), or this many seconds away; one by an open gap rolls into it. */
+  wake: { near: 35, eta: 2.2 },
+  /** The speed a car shuts a gap at (m/s). */
+  shut: 6,
+  /** A side street before it is closed off by a car of its own this often (the player is herded on into it), if there's one at least `coverFrom` m ahead and `coverBefore` m short of it. */
+  cover: 0.5,
+  coverFrom: 60,
+  coverBefore: 35,
 };
 
 /** A chase roadblock: where (the road's middle), the way it faces (toward where the player comes from), its loose pieces, its cars (unit ids) and its age (s). */
@@ -62,6 +73,8 @@ export interface ChaseRoadblock {
   pieces: (RoadblockProp & { kind: LooseKind })[];
   units: number[];
   time: number;
+  /** The nearest the player has come to it (m). */
+  nearest: number;
 }
 
 /** Where a roadblock goes: its middle (on the player's carriageway), the way it faces, its height, the carriageway's width, and how far it reaches across (m left of the middle, right to left: the carriageway, or more on a divided road). */
@@ -161,7 +174,7 @@ export function carCover(kind: CopId, turn: number): number {
   return Math.abs(L * Math.sin(turn)) + Math.abs(W * Math.cos(turn)) - FILL.room;
 }
 
-function fillGaps(site: RoadblockSite, cars: { spot: Spot; kind: CopId }[], at: (along: number, across: number) => Point): (RoadblockProp & { kind: LooseKind })[] {
+function fillGaps(site: RoadblockSite, cars: { spot: Spot; kind: CopId }[], at: (along: number, across: number) => Point, open: [number, number][] = [], whole = true): (RoadblockProp & { kind: LooseKind })[] {
   const [fx, fy] = [Math.cos(site.heading), Math.sin(site.heading)];
   const center = at(0, 0);
   // Each car's stretch across the road (m left of the middle).
@@ -171,6 +184,7 @@ function fillGaps(site: RoadblockSite, cars: { spot: Spot; kind: CopId }[], at: 
       const half = carCover(c.kind, c.spot.heading - site.heading);
       return [across - half, across + half] as [number, number];
     })
+    .concat(open)
     .sort((a, b) => a[0] - b[0]);
   const out: (RoadblockProp & { kind: LooseKind })[] = [];
   const fill = (from: number, to: number) => {
@@ -184,7 +198,8 @@ function fillGaps(site: RoadblockSite, cars: { spot: Spot; kind: CopId }[], at: 
       x += FILL.drum;
     }
   };
-  const [lo, hi] = site.span ?? [-site.w / 2, site.w / 2];
+  // A second row only closes its own carriageway.
+  const [lo, hi] = (whole && site.span) || [-site.w / 2, site.w / 2];
   let x = lo + FILL.edge;
   for (const [a, b] of covered) {
     if (a > x) fill(x, a);
@@ -194,70 +209,172 @@ function fillGaps(site: RoadblockSite, cars: { spot: Spot; kind: CopId }[], at: 
   return out;
 }
 
-/** A roadblock's layout: a straight wall across the road, a V pointing at the player, two staggered rows, a row all angled the same way, or a wall leaving a gap on one side with a car waiting behind it. */
-export type RoadblockShape = 'wall' | 'vee' | 'stagger' | 'angled' | 'gap';
-export const ROADBLOCK_SHAPES: RoadblockShape[] = ['wall', 'vee', 'stagger', 'angled', 'gap'];
+/**
+ * The formations. With signs, from level 3: `gate` (a car at each edge, barricades between),
+ * `pair` (two in the middle, barricades at the sides), `side` (cars against one side,
+ * barricades on the other), `zigzag` (two rows, the weak sides on opposite ends), `slant` (a
+ * row slanting across, pushing the player to its weak end). From level 4 also cars all the
+ * way across: `wall`, `vee` (pointing at the player), `stagger` (every other car further
+ * back); `double` (two rows of them, barricades at opposite ends); `trap` (an SUV behind the
+ * weak side, coming at the player) and `closing` (a gap left open, until a car rolls into it).
+ */
+export type RoadblockShape = 'gate' | 'pair' | 'side' | 'zigzag' | 'slant' | 'wall' | 'vee' | 'stagger' | 'double' | 'trap' | 'closing';
+export const ROADBLOCK_SHAPES: Record<'signs' | 'cars' | 'moving', RoadblockShape[]> = {
+  signs: ['gate', 'pair', 'side', 'zigzag', 'slant'],
+  cars: ['wall', 'vee', 'stagger', 'double'],
+  moving: ['trap', 'closing'],
+};
 
-/** The cars a roadblock is made of, by alert level: the level's own cop car, or SUVs (light ones at level 3, light or heavy at 4). */
-function carsFor(level: number, chaser: CopId): CopId[] {
-  return level >= 4 ? [chaser, 'light-suv', 'heavy-suv'] : [chaser, 'light-suv'];
+/** The formations an alert level uses. All heavy cars (level 5) never close the road with cars alone: there'd be none light enough to shove. */
+export function shapesAt(level: number): RoadblockShape[] {
+  const S = ROADBLOCK_SHAPES;
+  return level <= 3 ? S.signs : level === 4 ? [...S.signs, ...S.cars, ...S.moving] : [...S.signs, 'double', ...S.moving];
+}
+
+/** The least width of a weak side (m): a car and some room. */
+export const WEAK = 3.5;
+
+/** What a roadblock's car does besides stand there: come at the player, or roll to `to` to shut the gap. */
+export type BlockJob = { job: 'trap' } | { job: 'shut'; to: Point };
+
+export interface BlockCar {
+  spot: Spot;
+  kind: CopId;
+  does?: BlockJob;
+}
+
+export interface RoadblockLayout {
+  shape: RoadblockShape;
+  cars: BlockCar[];
+  pieces: (RoadblockProp & { kind: LooseKind })[];
+  /** The weak side nearest the player: m left of the road's middle, right to left. */
+  weak: [number, number];
+}
+
+/** The cars a roadblock is made of, by alert level: the level's own cop car (the light one), and the SUVs on its strong side. */
+function carsFor(level: number, chaser: CopId): { light: CopId; heavy: CopId[] } {
+  return { light: chaser, heavy: level >= 5 ? [chaser] : level >= 4 ? ['heavy-suv', 'heavy-suv', 'light-suv'] : ['light-suv'] };
+}
+
+/** How far across the road a car reaches parked square across it, and nose on (m). */
+const BROAD = 5;
+const NOSE = 2.1;
+
+/** One car's place: m toward the player, m left of the middle, its heading off the road's (rad, from facing the player), and whether it's the light one. */
+interface Place {
+  along: number;
+  across: number;
+  turn: number;
+  light?: boolean;
+  does?: 'trap' | 'shut';
+}
+
+/** Cars in a row from the edge `from` toward the other, `n` of them, covering at most `room` m: parked square across where they fit, else nose on. Their places, and how far they reach. */
+function rowFrom(edge: number, toward: 1 | -1, n: number, room: number, along: number): { places: Place[]; end: number } {
+  const places: Place[] = [];
+  let x = edge;
+  for (let i = 0; i < n; i++) {
+    const left = room - Math.abs(x - edge);
+    const broad = left - (n - 1 - i) * NOSE >= BROAD;
+    const reach = broad ? BROAD : NOSE;
+    if (left < reach - 0.05) break;
+    places.push({ along, across: x + (toward * reach) / 2, turn: broad ? (Math.PI / 2) * toward : 0 });
+    x += toward * (reach + 0.2);
+  }
+  return { places, end: x };
 }
 
 /**
  * The cars (where, and which car) and the loose pieces for a roadblock at `site` (see
- * `ROADBLOCKS`), by alert level (`level`, its cop car `chaser`): a layout picked by chance
- * (`shape` to choose one), each car a little off its exact place.
+ * `ROADBLOCKS`), by alert level (`level`, its cop car `chaser`): a formation picked by chance
+ * from the level's (`shape` to choose one), each car a little off its exact place.
  */
-export function roadblockLayout(site: RoadblockSite, random: () => number, level = 3, chaser: CopId = 'highway-sedan', shape?: RoadblockShape): { shape: RoadblockShape; cars: { spot: Spot; kind: CopId }[]; pieces: (RoadblockProp & { kind: LooseKind })[] } {
+export function roadblockLayout(site: RoadblockSite, random: () => number, level = 3, chaser: CopId = 'highway-sedan', shape?: RoadblockShape): RoadblockLayout {
   const R = ROADBLOCKS;
   const [fx, fy] = [Math.cos(site.heading), Math.sin(site.heading)];
   const [lx, ly] = [-fy, fx];
   const at = (along: number, across: number): Point => [site.p[0] + fx * along + lx * across, site.p[1] + fy * along + ly * across];
   const wrapped = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-  const kind = shape ?? ROADBLOCK_SHAPES[Math.floor(random() * ROADBLOCK_SHAPES.length)];
-  const wide = site.w >= R.three;
-  // Where each car goes (m toward the player, m to the left) and its heading off the road's (rad, from facing the player).
-  const places: [number, number, number][] = [];
-  const across = (n: number, apart: number) => Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * apart);
-  const same = random() < 0.5;
-  if (kind === 'wall') across(wide ? 3 : 2, R.apart).forEach((x, i) => places.push([0, x, Math.PI / 2 * (same || i % 2 === 0 ? 1 : -1)]));
-  else if (kind === 'vee') {
-    // The middle car nearest the player, the outer ones swept back and turned in.
-    const xs = across(wide ? 3 : 2, R.apart + 0.2);
-    for (const x of xs) places.push([1.5 - 0.45 * Math.abs(x), x, Math.PI / 2 + Math.sign(x) * 0.45]);
-  } else if (kind === 'stagger') {
-    const xs = across(wide ? 3 : 2, R.apart * 0.9);
-    xs.forEach((x, i) => places.push([i % 2 ? -6 : 0, x, Math.PI / 2 * (same ? 1 : i % 2 ? -1 : 1)]));
-  } else if (kind === 'angled') {
-    // All the same way, a third of a turn off square.
-    const turn = (random() < 0.5 ? 1 : -1) * 0.6;
-    for (const x of across(wide ? 3 : 2, R.apart + 0.3)) places.push([0, x, Math.PI / 2 + turn]);
+  const shapes = shapesAt(level);
+  const name = shape ?? shapes[Math.floor(random() * shapes.length)];
+  const { light, heavy } = carsFor(level, chaser);
+  const half = site.w / 2 - FILL.edge;
+  // The side the strong end is on: +1 the left.
+  const strong = random() < 0.5 ? 1 : -1;
+  const places: Place[] = [];
+  let weak: [number, number] = [0, 0];
+  const stretch = (a: number, b: number): [number, number] => [Math.min(a, b), Math.max(a, b)];
+  // Cars from the strong edge, the rest of the road the weak side.
+  const oneSide = (along: number, from: 1 | -1, n: number) => {
+    const row = rowFrom(from * half, -from as 1 | -1, n, 2 * half - WEAK, along);
+    places.push(...row.places);
+    return stretch(row.end, -from * half);
+  };
+  const across = Math.max(2, Math.min(R.most, Math.round(site.w / R.apart)));
+  if (name === 'gate') {
+    const each = half - WEAK / 2 >= BROAD ? BROAD : NOSE;
+    for (const side of [1, -1]) places.push({ along: 0, across: side * (half - each / 2), turn: each === BROAD ? (Math.PI / 2) * -side : 0 });
+    weak = stretch(-half + each, half - each);
+  } else if (name === 'pair') {
+    // Side by side, off the middle if the road is too narrow for a weak side there.
+    const each = 2 * half - 2 * BROAD >= WEAK ? BROAD : NOSE;
+    const width = 2 * each + 0.3;
+    const middle = strong * Math.max(0, width / 2 + WEAK - half);
+    for (const side of [1, -1]) places.push({ along: 0, across: middle + side * (each / 2 + 0.15), turn: each === BROAD ? (Math.PI / 2) * side : 0 });
+    weak = stretch(middle - (strong * width) / 2, -strong * half);
+  } else if (name === 'side' || name === 'trap' || name === 'closing') {
+    weak = oneSide(0, strong, name === 'side' ? Math.max(2, across - 1) : Math.max(1, across - 1));
+    const middle = (weak[0] + weak[1]) / 2;
+    if (name === 'trap') places.push({ along: -14, across: middle, turn: 0, does: 'trap' });
+    if (name === 'closing') places.push({ along: -9, across: middle, turn: 0, light: true, does: 'shut' });
+  } else if (name === 'zigzag' || name === 'double') {
+    const n = name === 'double' ? Math.max(1, Math.min(2, across - 1)) : 1;
+    weak = oneSide(0, strong, n);
+    oneSide(-12, -strong as 1 | -1, n);
+  } else if (name === 'slant') {
+    // Each car further back than the last toward the weak end, turned along the slant.
+    const row = rowFrom(strong * half, -strong as 1 | -1, Math.max(2, across - 1), 2 * half - WEAK, 0);
+    row.places.forEach((p, i) => places.push({ ...p, along: 3 - i * 3.5, turn: p.turn + (p.turn ? strong * 0.35 : 0) }));
+    weak = stretch(row.end, -strong * half);
   } else {
-    // A wall on one side, the other side open, a car waiting behind the gap facing the player.
-    const side = random() < 0.5 ? 1 : -1;
-    const n = wide ? 2 : 1;
-    const edge = site.w / 2 - 2.7;
-    for (let i = 0; i < n; i++) places.push([0, side * (edge - i * R.apart), Math.PI / 2]);
-    places.push([-8, -side * Math.max(1.5, edge - R.apart * 0.5), 0]);
+    // Cars all the way across: one light one among the SUVs, at an end more often than not.
+    const weakAt = random() < 0.7 ? (strong > 0 ? 0 : across - 1) : Math.floor(random() * across);
+    const same = random() < 0.5;
+    for (let i = 0; i < across; i++) {
+      const x = (i - (across - 1) / 2) * R.apart;
+      const turn = (Math.PI / 2) * (same || i % 2 === 0 ? 1 : -1);
+      if (name === 'wall') places.push({ along: 0, across: x, turn, light: i === weakAt });
+      else if (name === 'vee') places.push({ along: 1.5 - 0.45 * Math.abs(x), across: x, turn: Math.PI / 2 + Math.sign(x) * 0.4, light: i === weakAt });
+      else places.push({ along: i % 2 ? -6 : 0, across: x * 0.95, turn, light: i === weakAt });
+      if (i === weakAt) weak = [x - BROAD / 2, x + BROAD / 2];
+    }
   }
-  const kinds = carsFor(level, chaser);
-  // One car for the roadblock, now and then another of the pool mixed in.
-  const main = kinds[Math.floor(random() * kinds.length)];
-  const cars = places.map(([along, x, turn]) => {
-    const heading = wrapped(site.heading + turn + (random() - 0.5) * 0.24);
-    const k = random() < 0.25 ? kinds[Math.floor(random() * kinds.length)] : main;
-    return { spot: { p: at(along + (random() - 0.5) * 1.2, x + (random() - 0.5) * 0.8), heading, z: site.z }, kind: k };
+  const cars = places.map((p): BlockCar => {
+    const heading = wrapped(site.heading + p.turn + (random() - 0.5) * 0.16);
+    // With signs, one of the cars is the level's own; the one nearest the strong edge is an SUV.
+    const own = p.light || (!ROADBLOCK_SHAPES.cars.includes(name) && p !== places[0] && p.does !== 'trap' && random() < 0.5);
+    const kind = own ? light : heavy[Math.floor(random() * heavy.length)];
+    const spot = { p: at(p.along + (random() - 0.5) * 0.8, p.across + (random() - 0.5) * 0.3), heading, z: site.z };
+    return { spot, kind, ...(p.does === 'trap' ? { does: { job: 'trap' } } : p.does === 'shut' ? { does: { job: 'shut', to: at(0, p.across) } } : {}) };
   });
   const pieces: (RoadblockProp & { kind: LooseKind })[] = [];
-  const width = site.w - 1.2;
-  const cones = Math.max(2, Math.floor(width / R.cones.every) + 1);
-  for (let i = 0; i < cones; i++) {
-    if (random() < R.cones.missing) continue;
-    const x = -width / 2 + (width * i) / (cones - 1);
-    pieces.push({ kind: 'cone', p: at(R.cones.row + (random() - 0.5) * 0.8, x), rot: site.heading });
+  // The cones slant from the strong side out front to the near end of the weak side.
+  const C = R.cones;
+  const [near, far] = weak[0] + half > half - weak[1] ? [weak[0], -half] : [weak[1], half];
+  const n = Math.max(3, Math.floor(Math.hypot(C.from - C.to, near - far) / C.every));
+  for (let i = 0; i <= n; i++) {
+    if (random() < C.missing) continue;
+    const t = i / n;
+    pieces.push({ kind: 'cone', p: at(C.from + (C.to - C.from) * t + (random() - 0.5) * 0.5, far + (near - far) * t), rot: site.heading });
   }
-  pieces.push(...fillGaps(site, cars, at));
-  return { shape: kind, cars, pieces };
+  // Barricades close the rest, row by row: the first one the whole way, another one across its own weak side.
+  const rows = [...new Set(places.filter((p) => !p.does).map((p) => (name === 'zigzag' || name === 'double' ? p.along : 0)))];
+  for (const row of rows) {
+    const here = cars.filter((_, i) => !places[i].does && (rows.length === 1 || places[i].along === row));
+    const open = name === 'closing' ? [weak] : [];
+    pieces.push(...fillGaps(site, here, (along, x) => at(along + row, x), open, row === rows[0]));
+  }
+  return { shape: name, cars, pieces, weak };
 }
 
 /**

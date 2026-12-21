@@ -80,17 +80,21 @@ export class Street {
     for (const pool of [...this.pools, ...this.blocks.values()]) pool.update(viewer.p, dt, onScreen);
   }
 
-  /** How far to the side (m, + left) a player would pull to get by the traffic ahead of them; 0 with the road clear. */
-  dodge(viewer: Viewer, speed: number): number {
+  /** How far to the side (m, + left) a player would pull to get by what's ahead of them (traffic, and cops in their way); 0 with the road clear. Round the nearest one on the side with more room, and not into the next one. */
+  dodge(viewer: Viewer, speed: number, cops: Iterable<{ x: number; y: number; speed: number; heading: number }> = []): number {
     const [c, s] = [Math.cos(viewer.heading), Math.sin(viewer.heading)];
-    let [near, side] = [Math.max(12, speed * 1.4), 0];
-    for (const a of this.traffic.agents) {
-      const [dx, dy] = [a.x - viewer.p[0], a.y - viewer.p[1]];
+    const look = Math.max(16, speed * 1.8);
+    const ahead: { along: number; left: number }[] = [];
+    const add = (x: number, y: number, v: number, heading: number) => {
+      const [dx, dy] = [x - viewer.p[0], y - viewer.p[1]];
       const [along, left] = [dx * c + dy * s, -dx * s + dy * c];
-      if (along < 0 || along > near || Math.abs(left) > 2.2) continue;
-      // By the side with more of the road on it: left of a car keeping right, right of one coming.
-      [near, side] = [along, Math.cos(a.heading - viewer.heading) > -0.3 ? 2.8 : -2.8];
-    }
-    return side;
+      // Going the same way about as fast: nothing to get round.
+      if (along > 0 && along < look && Math.abs(left) < 7 && v * Math.cos(heading - viewer.heading) < speed - 1) ahead.push({ along, left });
+    };
+    for (const a of this.traffic.agents) add(a.x, a.y, a.v, a.heading);
+    for (const k of cops) add(k.x, k.y, k.speed, k.heading);
+    const free = (side: number) => ahead.every((a) => Math.abs(a.left - side) > 2.3);
+    for (const side of [0, 2.6, -2.6, 3.8, -3.8, 5.2, -5.2]) if (free(side)) return side;
+    return 0;
   }
 }
