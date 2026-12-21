@@ -30,7 +30,8 @@ export interface Budget {
  */
 export const BUDGETS: Budget[] = [
   { name: 'index', ext: 'js', kb: 470, why: 'three.js, React, React Three Fiber, drei, the menus, map building and the game session, Kamote Mode included' },
-  { name: 'Drive', ext: 'js', kb: 900, why: 'the drive: about 836 kB of it is Rapier (its compat build packs the WebAssembly into the JavaScript), plus the car, traffic and props' },
+  { name: 'Drive', ext: 'js', kb: 70, why: 'the drive: the car, traffic, props and Kamote Mode\'s scene (Rapier is its own chunk since the test track shares it)' },
+  { name: 'rapier', ext: 'js', kb: 860, why: 'Rapier, loaded with the drive (its compat build packs the WebAssembly into the JavaScript); its own chunk because the test track (?lab) loads it too' },
   { name: 'index', ext: 'css', kb: 9.5, why: 'all the UI styles' },
 ];
 export const OTHER_KB = 25;

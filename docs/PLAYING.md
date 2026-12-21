@@ -110,4 +110,6 @@ Added to the address, for development and bug reports:
 | `?render=always` | Draw every frame, even when nothing changes |
 | `?drive=supercar` | Drive another car than the one picked, for testing (owned or not, nothing is bought): `hot-hatch`, `compact-coupe` or `supercar`, or a Kamote Mode cop car: `patrol-sedan`, `highway-sedan`, `light-suv`, `heavy-suv` or `ram-pickup` |
 | `?chase` | Start a Kamote Mode chase a moment after driving starts (as Go live in KamoteCam does): a patrol car comes after you from behind. `?chase=5` starts at that alert level (the manhunt without the 20 minutes) |
+| `?oldphysics` | Your car on the old physics (the ray-cast vehicle) instead of the new car model, to compare for a round; a cop driven with `?drive=` always uses the old one |
+| `?lab` | The test track for the new car physics instead of the game: pick a car, 60 or 120 Hz, the drive layout, a setup and a few sliders, then drive the straight, skidpads, slalom, drift lot, curbs, ramp, wall, parked cars, traffic and props, or call a cop in for a head-on, a PIT or a lean in |
 | `?cops` | Park the five cop cars in a row behind the start, light bars on; drive about 60 m away to see them switch to their lighter far models |

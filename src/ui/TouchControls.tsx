@@ -9,7 +9,10 @@ import type { DriveKeys } from '../car/controls';
 import type { DriveSession } from '../scene/driveSession';
 import { Chevron, Handbrake, LookBack } from './icons';
 
-export function TouchControls({ session }: { session: DriveSession }) {
+/** What the controls write to: the drive's session, or the test track's (lab/session.ts). */
+export type TouchTarget = Pick<DriveSession, 'setTouch' | 'releaseTouch'>;
+
+export function TouchControls({ session }: { session: TouchTarget }) {
   // Let go of everything when the controls go away (pause, big map, leaving).
   useEffect(() => {
     const release = () => session.releaseTouch();
@@ -52,7 +55,7 @@ export function TouchControls({ session }: { session: DriveSession }) {
 }
 
 /** A button that holds one control while pressed. */
-function Hold({ session, control, label, className, children }: { session: DriveSession; control: keyof DriveKeys; label: string; className: string; children: ReactNode }) {
+function Hold({ session, control, label, className, children }: { session: TouchTarget; control: keyof DriveKeys; label: string; className: string; children: ReactNode }) {
   return (
     <button
       type="button"

@@ -85,6 +85,13 @@ src/
               screen), replays, autopilot                          (Rapier passed in)
   traffic/    light traffic: IDM car-following, junction           pure TS, no three.js, no React
               clusters, spawning around the player
+  physics/    the new car model (suspension, slip-curve tires,     pure TS, no three.js, no React
+              drivetrain, assists, drift), engine-neutral, with   (Rapier passed in)
+              a world on Rapier; the player's car in the game
+              runs on it (playerCar.ts; `?oldphysics` keeps
+              car/vehicle.ts, which cops and traffic still use)
+  lab/        the test track (?lab): its own chunk, never loaded   React and three.js
+              by the game
   scene/      three.js / React Three Fiber components            the only place that knows about rendering
   ui/         menu, loading screens, HUD, maps, the tablet       DOM and 2D canvas, no three.js
   App.tsx     screens, drive mode, wiring

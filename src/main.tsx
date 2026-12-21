@@ -5,13 +5,13 @@ import '@fontsource-variable/overpass'
 // The menu font (Montserrat Black Italic, OFL): the menu, page titles, loading screens and popups.
 import '@fontsource/montserrat/latin-900-italic.css'
 import './index.css'
-import App from './App.tsx'
+import Root from './Root.tsx'
 import { startAnalytics } from './analytics'
 
 startAnalytics()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <Root />
   </StrictMode>,
 )

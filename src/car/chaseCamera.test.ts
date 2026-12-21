@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, LOW_CEILING, lowCeilingView, shakeOffset, speedFov, turnToward, viewDirection } from './chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, LIVELY, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, rumbleOffset, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection } from './chaseCamera';
 
 describe('looking back', () => {
   it('turns the view round: in front of the car, looking back past it', () => {
@@ -162,5 +162,63 @@ describe('lowCeilingView', () => {
     const full = lowCeilingView(view, car, 0, 1, 6.25, 1);
     expect(half.position[2]).toBeLessThan(full.position[2]);
     expect(half.position[2]).toBeGreaterThan(view.position[2]);
+  });
+});
+
+describe('the livelier camera', () => {
+  it('backs off gently with speed: the car keeps most of its size on screen, more than with the plain view', () => {
+    const back = (speed: number) => -livelyView([0, 0, 0], 0, 1, speed).position[2];
+    const size = (speed: number) => 1 / (back(speed) * Math.tan((livelyFov(speed) * Math.PI) / 360));
+    const plain = (speed: number) => 1 / (-chaseView([0, 0, 0], 0, 1, speed).position[2] * Math.tan((speedFov(speed) * Math.PI) / 360));
+    expect(size(38) / size(0)).toBeGreaterThan(0.75);
+    expect(size(38) / size(0)).toBeLessThan(0.9);
+    expect(size(38) / size(0)).toBeGreaterThan(plain(38) / plain(0));
+  });
+
+  it('hangs back less than the plain one on the gas, and dips in less on the brakes', () => {
+    expect(livelyPull(6)).toBeLessThan(cameraPull(6));
+    expect(livelyPull(-12)).toBeGreaterThan(cameraPull(-12));
+    expect(livelyPull(100)).toBe(LIVELY.pull.back);
+  });
+
+  it('dips in at an upshift and is back after it', () => {
+    expect(shiftIn(-0.1)).toBe(0);
+    expect(shiftIn(LIVELY.shift.time * 0.2)).toBeCloseTo(LIVELY.shift.in, 5);
+    expect(shiftIn(LIVELY.shift.time)).toBe(0);
+  });
+
+  it('widens more toward top speed, and only rumbles when fast', () => {
+    expect(livelyFov(0)).toBe(speedFov(0));
+    expect(livelyFov(38)).toBeGreaterThan(speedFov(38) + 3);
+    expect(rumbleOffset(10, 1.3)).toEqual([0, 0]);
+    const [x, y] = rumbleOffset(45, 1.3);
+    expect(Math.hypot(x, y)).toBeLessThan(LIVELY.rumble.size * 1.5);
+    expect(Math.hypot(x, y)).toBeGreaterThan(0);
+  });
+
+  it('follows the car down a landing with a small dip, then settles', () => {
+    let s = { y: 1, v: -4 };
+    let lowest = 1;
+    for (let i = 0; i < 180; i++) {
+      s = stepBounce(s, 0, 1 / 60);
+      lowest = Math.min(lowest, s.y);
+    }
+    expect(lowest).toBeLessThan(0);
+    expect(lowest).toBeGreaterThan(-0.5);
+    expect(Math.abs(s.y)).toBeLessThan(0.01);
+  });
+
+  it('punches in on a crash and lets go quickly', () => {
+    expect(punchFor(2)).toBe(0);
+    expect(punchFor(100)).toBe(LIVELY.punch.in);
+    let p = punchFor(100);
+    for (let i = 0; i < 30; i++) p = fadePunch(p, 1 / 60);
+    expect(p).toBeLessThan(LIVELY.punch.in * 0.1);
+  });
+
+  it('leans only slightly in a corner', () => {
+    let t = 0;
+    for (let i = 0; i < 120; i++) t = stepTilt(t, 30, 1 / 60);
+    expect((t * 180) / Math.PI).toBeCloseTo(LIVELY.tilt.most, 1);
   });
 });

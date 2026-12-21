@@ -1,0 +1,281 @@
+/**
+ * How each car drives in the new car model (physics/car.ts): its body for collisions, its
+ * suspension, tires, engine and gears, drive layout, brakes, aero, assists and drift help.
+ * The size and wheel layout come from the car's spec (car/playerCars.ts, car/cops.ts), the
+ * rest is set here. Starting points toward the feel targets in the plan, to tune on the test
+ * track. Pure numbers.
+ *
+ * Car frame, as in car/spec.ts: +y up, +z forward, +x to the car's left; the origin on the
+ * road under the middle of the car, at rest.
+ */
+import { COPS, type CopId } from '../car/cops';
+import { PLAYER_CARS, type PlayerCarId } from '../car/playerCars';
+import { SEDAN, type CarSpec, type WheelName } from '../car/spec';
+import type { TireCurve } from './tire';
+
+export type DriveLayout = 'fwd' | 'rwd' | 'awd';
+
+export interface Handling {
+  id: string;
+  /** The model to draw (under the site's base URL), and whether its light bar is blue. */
+  model: string;
+  blueSirens?: boolean;
+  sirens?: boolean;
+  mass: number;
+  wheels: { name: WheelName; x: number; z: number; front: boolean }[];
+  wheelRadius: number;
+  /** Wheel centers' height over the road at rest (m). */
+  wheelY: number;
+  /**
+   * The body for collisions, in the car frame (m over the road at rest): a lower box from
+   * `bottom` to `top`, the size of the drawn body, and a cabin box over it. Rounded by
+   * `round` at the edges, so glancing hits slide off instead of catching.
+   */
+  body: { halfWidth: number; halfLength: number; bottom: number; top: number; round: number; cabin?: { halfWidth: number; halfLength: number; top: number; z: number } };
+  /** Center of mass over the road (m) and ahead of the middle (m), and how much more the body resists turning than a plain box of its size. */
+  cgHeight: number;
+  cgZ: number;
+  inertia: number;
+  suspension: {
+    /** Spring length with no load (m): the ray from each wheel's top mount reaches this plus the wheel radius. */
+    free: number;
+    /** How far it can compress from free before the bump stop (m). */
+    travel: number;
+    /** Ride frequency, front and rear (Hz): how stiff, for the weight on it. */
+    hz: [number, number];
+    /** Damping as a share of critical, and its multipliers compressing (`bump`) and extending (`rebound`): firmer going up, so a wheel takes a curb at once, softer coming down. */
+    damping: number;
+    bump: number;
+    rebound: number;
+    /** Anti-roll bars, front and rear (N per m of difference between the two sides). */
+    antiRoll: [number, number];
+    /** Tire forces act this share of the way up from the road to the center of mass (1: no body roll from cornering). */
+    raise: number;
+    /** How many rays feel each tire's shape (car.ts `TIRE_RAYS`: 9 for the player's car, 3 for the others, which costs less). */
+    rays: 1 | 3 | 5 | 9;
+  };
+  steering: {
+    /** Front wheel angle at full lock at a standstill and at `fast` m/s (rad). */
+    lock: number;
+    lockFast: number;
+    fast: number;
+    /** How fast the wheels turn to the input and back (rad/s). */
+    rate: number;
+    back: number;
+  };
+  tires: { front: TireCurve; rear: TireCurve };
+  engine: {
+    /** Peak torque (Nm), and the engine's speeds (rpm): idle, peak torque, redline. */
+    torque: number;
+    idle: number;
+    peak: number;
+    red: number;
+    gears: number[];
+    final: number;
+    reverse: number;
+    /** Shift up and down at these engine speeds (rpm); the drive drops during a shift (s). */
+    up: number;
+    down: number;
+    shift: number;
+    /** Speed (m/s) where the drive fades out: its top speed, and backing up. */
+    top: number;
+    reverseTop: number;
+  };
+  drive: { layout: DriveLayout; /** AWD: the share to the front. */ front: number };
+  brakes: { /** Braking force at full pedal, all wheels together (N); the front's share; the handbrake on the rear (N). */ force: number; front: number; handbrake: number };
+  aero: { /** Drag, N per (m/s)^2; downforce, N per (m/s)^2. */ drag: number; downforce: number };
+  /**
+   * The assists, 0 (off) to 1: stops spins, stops wheelspin, steers into slides; and `steady`,
+   * the share of a hit's sudden pitch and roll taken out (as if the hit landed at the center
+   * of mass's height), so a hit spins or shoves a car but doesn't flip it.
+   */
+  assists: {
+    stability: number;
+    traction: number;
+    countersteer: number;
+    abs: boolean;
+    steady: number;
+    /** At speed, the front wheels never turn past the angle where they grip best (0 off, 1 fully). */
+    steer: number;
+    /** Out of a drift, the rear grips more the more it slides (up to 35% more), so a slide settles instead of spinning: 0 off, 1 the most. */
+    yawControl: number;
+  };
+  /**
+   * The drift (physics/car.ts `DRIFT`): the handbrake takes the rear's sideways grip down to
+   * `rearGrip` (a share), and let go it comes back at `recover` a second. In drift mode only,
+   * the gas keeps a drift's speed (`keep`, m/s^2).
+   */
+  drift: { rearGrip: number; recover: number; keep: number };
+}
+
+const tire = (grip: number, peakDeg: number, slide: number, falloff = 1.6, load = 0.12): TireCurve => ({ grip, peak: (peakDeg * Math.PI) / 180, slide, falloff, load });
+
+/**
+ * The body and wheels from a car's spec (sizes measured from its model), the drawn body a
+ * little wider and longer than the old box. The old specs' heights are over the car's origin
+ * with the wheels hanging free (the old car sagged `restLift` under it); here the origin is
+ * on the road at rest, with the wheels standing on it, as the models are drawn.
+ */
+function fromSpec(spec: CarSpec) {
+  const [hx, hy, hz] = spec.halfExtents;
+  const top = spec.colliderY + hy;
+  const cabin = spec.cabin
+    ? { halfWidth: spec.cabin.halfExtents[0], halfLength: spec.cabin.halfExtents[2], top: spec.cabin.y + spec.cabin.halfExtents[1], z: spec.cabin.z }
+    : undefined;
+  return {
+    model: spec.model,
+    sirens: spec.sirens,
+    blueSirens: spec.blueSirens,
+    mass: spec.mass,
+    wheels: spec.wheels.map((w) => ({ name: w.name, x: w.x, z: w.z, front: w.front })),
+    wheelRadius: spec.wheelRadius,
+    wheelY: spec.wheelY,
+    body: { halfWidth: hx + 0.04, halfLength: hz + 0.05, bottom: 0.17, top, round: 0.06, cabin },
+  };
+}
+
+const SUSPENSION: Handling['suspension'] = { free: 0.32, travel: 0.2, hz: [1.7, 1.85], damping: 0.34, bump: 1.3, rebound: 0.8, antiRoll: [9000, 6000], raise: 0.55, rays: 9 };
+const STEERING: Handling['steering'] = { lock: 0.6, lockFast: 0.2, fast: 42, rate: 3.2, back: 5 };
+
+function car(spec: CarSpec, rest: Omit<Handling, 'id' | keyof ReturnType<typeof fromSpec>> & { id?: string }): Handling {
+  return { id: spec.id, ...fromSpec(spec), ...rest };
+}
+
+/** His three cars. */
+export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
+  // The starter: front-wheel drive, forgiving and grippy, understeers a little at the limit.
+  'hot-hatch': car(PLAYER_CARS['hot-hatch'], {
+    cgHeight: 0.5,
+    cgZ: 0.22,
+    inertia: 1.15,
+    suspension: { ...SUSPENSION, antiRoll: [11000, 7000] },
+    steering: { ...STEERING, lock: 0.62 },
+    tires: { front: tire(1.15, 7, 0.8), rear: tire(1.19, 7.5, 0.82) },
+    engine: { torque: 150, idle: 900, peak: 4200, red: 6600, gears: [4.26, 2.66, 1.96, 1.6, 1.35], final: 4.1, reverse: 3.6, up: 6300, down: 3000, shift: 0.16, top: 35, reverseTop: 9 },
+    drive: { layout: 'fwd', front: 1 },
+    brakes: { force: 12000, front: 0.68, handbrake: 9000 },
+    aero: { drag: 0.42, downforce: 0.15 },
+    assists: { stability: 0.6, traction: 1, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.5 },
+    drift: { rearGrip: 0.3, recover: 1.6, keep: 1.5 },
+  }),
+  // Rear-wheel drive, between the other two (the player didn't want a drifter: it drifts on the handbrake like the others).
+  'compact-coupe': car(PLAYER_CARS['compact-coupe'], {
+    cgHeight: 0.48,
+    cgZ: 0.05,
+    inertia: 1.1,
+    suspension: { ...SUSPENSION, antiRoll: [11000, 7500] },
+    steering: { ...STEERING, lock: 0.65 },
+    tires: { front: tire(1.16, 7, 0.8), rear: tire(1.2, 7, 0.8) },
+    engine: { torque: 245, idle: 900, peak: 4800, red: 7200, gears: [4.41, 2.76, 2.1, 1.74, 1.49, 1.31], final: 3.9, reverse: 3.6, up: 6900, down: 3400, shift: 0.13, top: 41.7, reverseTop: 9 },
+    drive: { layout: 'rwd', front: 0 },
+    brakes: { force: 13500, front: 0.64, handbrake: 10000 },
+    aero: { drag: 0.4, downforce: 0.2 },
+    assists: { stability: 0.55, traction: 0.95, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.5 },
+    drift: { rearGrip: 0.3, recover: 1.6, keep: 2.1 },
+  }),
+  // Fast and sharp: lots of grip, snaps if pushed too hard.
+  supercar: car(PLAYER_CARS.supercar, {
+    cgHeight: 0.42,
+    cgZ: -0.12,
+    inertia: 1.05,
+    suspension: { ...SUSPENSION, hz: [2.0, 2.15], damping: 0.4, travel: 0.16, antiRoll: [14000, 11000], raise: 0.6 },
+    steering: { ...STEERING, lock: 0.58, lockFast: 0.18, fast: 50, rate: 3.6 },
+    tires: { front: tire(1.3, 6.5, 0.74), rear: tire(1.32, 6, 0.7) },
+    engine: { torque: 500, idle: 1000, peak: 5500, red: 8200, gears: [4.38, 2.85, 2.2, 1.82, 1.57, 1.39], final: 3.6, reverse: 3.6, up: 7900, down: 4200, shift: 0.09, top: 51.4, reverseTop: 10 },
+    drive: { layout: 'rwd', front: 0 },
+    brakes: { force: 17000, front: 0.62, handbrake: 11000 },
+    aero: { drag: 0.36, downforce: 0.8 },
+    assists: { stability: 0.5, traction: 0.97, countersteer: 0.45, abs: true, steady: 0.85, steer: 1, yawControl: 0.45 },
+    drift: { rearGrip: 0.3, recover: 1.6, keep: 1.8 },
+  }),
+};
+
+/** The cops on the test track (for the hits), with steady assists. */
+export const COP_HANDLING: Partial<Record<CopId, Handling>> = {
+  'patrol-sedan': car(COPS['patrol-sedan'], {
+    cgHeight: 0.52,
+    cgZ: 0.1,
+    inertia: 1.15,
+    suspension: { ...SUSPENSION, rays: 3 },
+    steering: STEERING,
+    tires: { front: tire(1.1, 7, 0.8), rear: tire(1.12, 7, 0.8) },
+    engine: { torque: 250, idle: 900, peak: 4500, red: 6800, gears: [3.2, 2.1, 1.45, 1.1, 0.88], final: 3.9, reverse: 3.1, up: 6500, down: 2800, shift: 0.18, top: 42, reverseTop: 10 },
+    drive: { layout: 'rwd', front: 0 },
+    brakes: { force: 13500, front: 0.65, handbrake: 10000 },
+    aero: { drag: 0.42, downforce: 0.2 },
+    assists: { stability: 0.85, traction: 0.9, countersteer: 0.6, abs: true, steady: 0.7, steer: 1, yawControl: 0.7 },
+    drift: { rearGrip: 0.3, recover: 1.6, keep: 1.2 },
+  }),
+  'heavy-suv': car(COPS['heavy-suv'], {
+    cgHeight: 0.72,
+    cgZ: 0.1,
+    inertia: 1.2,
+    suspension: { ...SUSPENSION, hz: [1.4, 1.5], antiRoll: [22000, 16000], raise: 0.65, rays: 3 },
+    steering: { ...STEERING, lock: 0.52 },
+    tires: { front: tire(1.02, 8, 0.8), rear: tire(1.04, 8, 0.8) },
+    engine: { torque: 560, idle: 800, peak: 4000, red: 6000, gears: [3.4, 2.2, 1.5, 1.12, 0.88], final: 3.7, reverse: 3.2, up: 5700, down: 2400, shift: 0.22, top: 43, reverseTop: 9 },
+    drive: { layout: 'awd', front: 0.4 },
+    brakes: { force: 25000, front: 0.65, handbrake: 16000 },
+    aero: { drag: 0.6, downforce: 0.1 },
+    assists: { stability: 0.9, traction: 0.9, countersteer: 0.5, abs: true, steady: 0.7, steer: 1, yawControl: 0.8 },
+    drift: { rearGrip: 0.3, recover: 1.6, keep: 0.9 },
+  }),
+};
+
+/** Traffic on the test track: the plain sedan, calm. */
+export const TRAFFIC_HANDLING: Handling = car(SEDAN, {
+  cgHeight: 0.55,
+  cgZ: 0.1,
+  inertia: 1.15,
+  suspension: { ...SUSPENSION, hz: [1.3, 1.4], damping: 0.35, rays: 3 },
+  steering: STEERING,
+  tires: { front: tire(1.0, 7, 0.8), rear: tire(1.02, 7, 0.8) },
+  engine: { torque: 180, idle: 800, peak: 4000, red: 6200, gears: [3.3, 2.0, 1.35, 1.0, 0.8], final: 3.9, reverse: 3.1, up: 5600, down: 2400, shift: 0.25, top: 38, reverseTop: 8 },
+  drive: { layout: 'fwd', front: 1 },
+  brakes: { force: 12000, front: 0.68, handbrake: 8000 },
+  aero: { drag: 0.45, downforce: 0.1 },
+  assists: { stability: 0.9, traction: 1, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.8 },
+  drift: { rearGrip: 0.3, recover: 1.6, keep: 0.6 },
+});
+
+export const handlingFor = (id: string): Handling => (PLAYER_HANDLING as Record<string, Handling>)[id] ?? (COP_HANDLING as Record<string, Handling>)[id] ?? PLAYER_HANDLING['hot-hatch'];
+
+/** Wheelbase (m) and the share of the weight on the front wheels at rest (from where the center of mass sits between the axles). */
+export function axles(h: Handling): { base: number; front: number; rear: number; frontShare: number } {
+  const front = Math.max(...h.wheels.filter((w) => w.front).map((w) => w.z));
+  const rear = Math.min(...h.wheels.filter((w) => !w.front).map((w) => w.z));
+  return { base: front - rear, front, rear, frontShare: (h.cgZ - rear) / (front - rear) };
+}
+
+/** A box of the car's body, car frame: its center and half sizes. */
+export interface BodyBox {
+  center: [number, number, number];
+  half: [number, number, number];
+}
+
+/**
+ * The collision body as boxes, car frame. In a hit Rapier pushes where the boxes touch, so
+ * the box that reaches the nose and tail (the bumpers) sits around the center of mass's
+ * height: a hit shoves or spins the car instead of tipping it up. Under it a floor box nearly
+ * as long (props and curbs can't slip under the car), over it the hood and trunk box, and
+ * the cabin. The first box is the main one (the engines put the mass on it).
+ */
+export function bodyBoxes(h: Handling): BodyBox[] {
+  const { halfWidth: hw, halfLength: hl, bottom, top, cabin } = h.body;
+  const low = Math.max(bottom + 0.08, h.cgHeight - 0.2);
+  const high = Math.min(top - 0.04, h.cgHeight + 0.24);
+  const box = (y0: number, y1: number, halfLength: number, z = 0, halfWidth = hw): BodyBox => ({ center: [0, (y0 + y1) / 2, z], half: [halfWidth, (y1 - y0) / 2, halfLength] });
+  const boxes = [box(low, high, hl), box(bottom, low, hl - 0.04)];
+  if (top > high + 0.04) boxes.push(box(high, top, hl - 0.22));
+  if (cabin && cabin.top > top + 0.04) boxes.push(box(top, cabin.top, cabin.halfLength, cabin.z, cabin.halfWidth));
+  return boxes;
+}
+
+/** The body's rotational inertia (kg m^2, about its own x, y, z) from its size and mass. */
+export function inertiaOf(h: Handling): [number, number, number] {
+  const w = h.body.halfWidth * 2;
+  const l = h.body.halfLength * 2;
+  const t = (h.body.cabin?.top ?? h.body.top) - h.body.bottom;
+  const k = (h.mass / 12) * h.inertia;
+  return [k * (t * t + l * l), k * (w * w + l * l), k * (w * w + t * t)];
+}

@@ -185,3 +185,116 @@ export function turnToward(cur: [number, number], goal: [number, number], t: num
   const r = a + d * Math.max(0, Math.min(1, t));
   return [Math.cos(r), Math.sin(r)];
 }
+
+/**
+ * A livelier chase camera, on the same view as above (`chaseView`): the test track's for
+ * now, the game's once the new car physics goes in. With speed it backs off only gently:
+ * the view widens and the camera comes in part of the way to match, so the car shrinks a
+ * little while the road stretches past; and it never swings round the car in a drift (the
+ * player said no to that). What it adds:
+ *
+ * - **Gas, brake and gears**: hangs back a little on the gas and dips in on the brakes
+ *   (`pull`), and comes in a little at each upshift, then eases back (`shift`).
+ * - **Speed**: the view widens more toward top speed (`fovPerSpeed`) and a faint rumble
+ *   grows with speed (`rumble`).
+ * - **Bumps and hits**: it follows the car's height on a soft spring (`bounce`), so it rides
+ *   over curbs and dips a little on a landing; a crash punches it in (`punch`) as well as
+ *   shaking it.
+ * - **Corners**: it leans slightly into the turn with the car's sideways pull (`tilt`, at
+ *   most 1.5 degrees: more could make people dizzy).
+ */
+export const LIVELY = {
+  /**
+   * This far behind (m) and this high at a standstill. With speed the view widens and the
+   * camera comes in `match` of the way that would keep the car's size on screen, plus
+   * `distancePerSpeed` m per m/s: it still backs off, but gently (the player found the full
+   * back-off too far, even in first gear, and none at all too little). The car shows about
+   * 80% of its standing size at top speed.
+   */
+  distance: 6.6,
+  distancePerSpeed: 0.015,
+  match: 0.5,
+  height: 2.45,
+  pull: { perAccel: 0.06, back: 0.25, in: 0.5 },
+  shift: { in: 0.15, time: 0.6 },
+  fovPerSpeed: 0.3,
+  rumble: { from: 15, full: 45, size: 0.025 },
+  bounce: { hz: 2.2, damping: 0.55 },
+  punch: { in: 0.9, decay: 6, from: 3 },
+  /** Kept small: more leaning made the player worry about motion sickness. */
+  tilt: { perG: 1.2, most: 1.5, rate: 3 },
+};
+
+/** Extra distance behind the car (m) for its forward acceleration (m/s^2), livelier than `cameraPull`. */
+export function livelyPull(forwardAccel: number): number {
+  const a = Math.max(-CHASE.maxAccel, Math.min(CHASE.maxAccel, forwardAccel));
+  return Math.max(-LIVELY.pull.in, Math.min(LIVELY.pull.back, a * LIVELY.pull.perAccel));
+}
+
+/** How far in (m) the camera is `t` s after an upshift: quickly in, then eased back out. */
+export function shiftIn(t: number): number {
+  const s = LIVELY.shift;
+  if (t < 0 || t >= s.time) return 0;
+  const x = t / s.time;
+  const k = x < 0.2 ? x / 0.2 : 1 - (x - 0.2) / 0.8;
+  return s.in * k * k * (3 - 2 * k);
+}
+
+/** Field of view (degrees) at a speed, widening more than `speedFov`. */
+export function livelyFov(speed: number): number {
+  return CHASE.fov + Math.min(Math.abs(speed), CHASE.maxSpeed) * LIVELY.fovPerSpeed;
+}
+
+/** The rumble's offset (m: sideways, up) at a speed (m/s) and a time (s): nothing slow, a faint shiver fast. */
+export function rumbleOffset(speed: number, time: number): [number, number] {
+  const r = LIVELY.rumble;
+  const a = r.size * Math.max(0, Math.min(1, (Math.abs(speed) - r.from) / (r.full - r.from)));
+  if (a === 0) return [0, 0];
+  return [a * (0.6 * Math.sin(time * 37) + 0.4 * Math.sin(time * 23 + 0.9)), a * (0.6 * Math.sin(time * 31 + 0.4) + 0.4 * Math.sin(time * 47))];
+}
+
+/** A soft spring following a height: where it is and how fast it moves. */
+export interface Spring {
+  y: number;
+  v: number;
+}
+
+/** One step of the camera's height spring toward the car's height `target` (a little bouncy: it rides bumps and dips on landings). */
+export function stepBounce(s: Spring, target: number, dt: number): Spring {
+  const w = 2 * Math.PI * LIVELY.bounce.hz;
+  const h = Math.min(dt, 1 / 30);
+  const a = w * w * (target - s.y) - 2 * LIVELY.bounce.damping * w * s.v;
+  const v = s.v + a * h;
+  return { y: s.y + v * h, v };
+}
+
+/** The crash punch (m in) for a speed change of `dv` m/s, and its strength after `dt` s. */
+export function punchFor(dv: number): number {
+  const p = LIVELY.punch;
+  return Math.min(1, Math.max(0, (dv - p.from) / CHASE.shakeImpact)) * p.in;
+}
+export function fadePunch(punch: number, dt: number): number {
+  return punch * (1 - damp(LIVELY.punch.decay, dt));
+}
+
+/** The camera's lean (rad) easing toward the car's sideways pull (m/s^2, + to the car's left); turned by minus this about its view line, it leans into the turn. */
+export function stepTilt(tilt: number, leftAccel: number, dt: number): number {
+  const t = LIVELY.tilt;
+  const goal = Math.max(-t.most, Math.min(t.most, (leftAccel / 9.81) * t.perG)) * (Math.PI / 180);
+  return tilt + (goal - tilt) * damp(t.rate, dt);
+}
+
+/** The livelier view: as `chaseView`, with its own distance and height (`LIVELY`), coming in part of the way as the view widens, so it only backs off gently with speed. */
+export function livelyView(car: Vec3, fx: number, fz: number, speed: number, pull = 0): ChaseView {
+  const len = Math.hypot(fx, fz) || 1;
+  const [dx, dz] = [fx / len, fz / len];
+  const s = Math.min(Math.abs(speed), CHASE.maxSpeed);
+  const half = (deg: number) => Math.tan((deg * Math.PI) / 360);
+  const keep = 1 + (half(livelyFov(0)) / half(livelyFov(speed)) - 1) * LIVELY.match;
+  const back = LIVELY.distance * keep + LIVELY.distancePerSpeed * s + pull;
+  const up = LIVELY.height * (0.5 + 0.5 * keep);
+  return {
+    position: [car[0] - dx * back, car[1] + up, car[2] - dz * back],
+    lookAt: [car[0] + dx * CHASE.lookAhead, car[1] + CHASE.lookHeight, car[2] + dz * CHASE.lookAhead],
+  };
+}

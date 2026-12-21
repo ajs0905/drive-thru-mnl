@@ -284,7 +284,8 @@ export type FindReset = (x: number, y: number, z: number, heading: number, free?
  * standing still, at its resting height on the static ground below it (the ground plane,
  * a road deck; not a parked car or a cone). The height comes from the ground, never from
  * where the car was, so resetting again and again lands it in the same place. With no
- * ground found (fallen off the world), it goes to `fallbackY`.
+ * ground found (fallen off the world), it goes to `fallbackY`. `lift`: the body's origin over
+ * the ground at rest (the old car sags below it; the new car model stands on it).
  */
 /** How far from the map's origin (m) the car can be before it's taken as lost (the map is about 3 km across). */
 export const LOST_AT = 10_000;
@@ -298,7 +299,7 @@ export function poseLost(t: { x: number; y: number; z: number }, r: { x: number;
   return !numbers.every(Number.isFinite) || Math.abs(t.x) > LOST_AT || Math.abs(t.z) > LOST_AT || Math.abs(t.y) > LOST_AT;
 }
 
-export function resetOnGround(world: RAPIER.World, rapier: Rapier, body: RAPIER.RigidBody, spec: CarSpec, fallbackY: number, to?: ResetPose) {
+export function resetOnGround(world: RAPIER.World, rapier: Rapier, body: RAPIER.RigidBody, spec: CarSpec, fallbackY: number, to?: ResetPose, lift = restLift(spec)) {
   const p = to ? { x: to.x, y: to.y, z: to.z } : body.translation();
   const r = body.rotation();
   // Heading from the car's forward (+z) axis, flattened.
@@ -311,7 +312,7 @@ export function resetOnGround(world: RAPIER.World, rapier: Rapier, body: RAPIER.
     return !parent || parent.isFixed();
   });
   const groundY = hit ? from.y - hit.timeOfImpact : fallbackY;
-  body.setTranslation({ x: p.x, y: groundY + restLift(spec), z: p.z }, true);
+  body.setTranslation({ x: p.x, y: groundY + lift, z: p.z }, true);
   body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
   body.setLinvel({ x: 0, y: 0, z: 0 }, true);
   body.setAngvel({ x: 0, y: 0, z: 0 }, true);

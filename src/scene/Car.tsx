@@ -1,11 +1,14 @@
 /**
- * The player's car: the model on a Rapier rigid body driven by a ray-cast vehicle
- * (src/car/vehicle.ts), keyboard input, the chase camera (turned round while C or the
- * touch BACK button is held), the contact shadow, brake lights and lamp halos, and the body's
- * pitch and roll.
+ * The player's car: the model on a Rapier rigid body driven by the new car model
+ * (physics/playerCar.ts: suspension, tires, drivetrain, drift; `?oldphysics` drives the old
+ * ray-cast vehicle, src/car/vehicle.ts, for one round of comparing, and a cop driven for
+ * testing always does), keyboard input, the chase camera (turned round while L or the touch
+ * BACK button is held; livelier on the new physics, car/chaseCamera.ts `LIVELY`), the contact
+ * shadow, brake lights and lamp halos, the body's drawn jolt at each upshift, and on the old
+ * physics its drawn pitch and roll too (the new one pitches and rolls for real).
  *
- * Physics steps at a fixed 60 Hz (Drive.tsx); before each step `stepVehicle` turns the
- * keys into what the wheels do (arcade controls, drift assist, gearbox). The rendered
+ * Physics steps at a fixed 60 Hz (Drive.tsx); before each step the car model (or
+ * `stepVehicle`) turns the keys into what the wheels do. The rendered
  * car is interpolated between steps by @react-three/rapier, and after that, each frame,
  * the wheels, body lean, camera, shadow and lights are placed from it. Moving the map
  * controls' target along with the car keeps the sun's shadow area and the prop distance
@@ -23,7 +26,8 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { kick, STILL, stepBody } from '../car/bodyMotion';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, LOW_CEILING, lowCeilingView, shakeOffset, speedFov, turnToward, viewDirection, type Vec3 } from '../car/chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, rumbleOffset, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, type Spring, type Vec3 } from '../car/chaseCamera';
+import { GameCar, playerHandling } from '../physics/playerCar';
 import { DECK } from '../geometry/parkingDecks';
 import { inputFromKeys, KEY_BINDINGS, NO_KEYS, type DriveInput } from '../car/controls';
 import { headingOfDirection, yawForHeading } from '../car/spawn';
@@ -42,6 +46,12 @@ import type { RoadLights } from './roadLights';
 import { useRoadLightSlot } from './useRoadLightSlot';
 import { knockOver, rollPush } from './takedownBodies';
 import { copBody, notACar, separate, spotFree } from './clearSpot';
+
+/** `?oldphysics`: the old ray-cast vehicle for the player's car too, to compare for a round. */
+const OLD_PHYSICS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('oldphysics');
+
+/** The new car model's body stands on the ground at rest (m over it). */
+const NEW_LIFT = 0.02;
 
 /** No cops (a drive without a session). */
 const NO_COPS: ReadonlySet<number> = new Set();
@@ -117,7 +127,8 @@ export function Car({
   const own = useRef<RapierRigidBody>(null);
   const body = bodyRef ?? own;
   const { world, rapier } = useRapier();
-  const sim = useRef({ vc: null as VehicleController | null, drive: newDriveState(), keys: { ...NO_KEYS }, held: { ...NO_KEYS }, reset: false, stuck: 0, time: 0, lastReset: -Infinity, roll: newCrashRoll(), carImpacts: 0, before: [0, 0] as [number, number], good: { x: spawn.position[0], y: spawn.position[1], z: spawn.position[2], heading: 0 } });
+  const handling = useMemo(() => (OLD_PHYSICS ? null : playerHandling(spec)), [spec]);
+  const sim = useRef({ vc: null as VehicleController | null, car: null as GameCar | null, drive: newDriveState(), keys: { ...NO_KEYS }, held: { ...NO_KEYS }, reset: false, stuck: 0, time: 0, lastReset: -Infinity, roll: newCrashRoll(), carImpacts: 0, before: [0, 0] as [number, number], good: { x: spawn.position[0], y: spawn.position[1], z: spawn.position[2], heading: 0 } });
   const view = useRef({
     dir: [0, 1] as [number, number],
     placed: false,
@@ -136,6 +147,12 @@ export function Car({
     quat: new Quaternion(),
     fwd: new Vector3(),
     toCamera: new Vector3(),
+    // The livelier camera's (new physics): the height spring, the crash punch, the lean, the last upshift's time.
+    height: { y: 0, v: 0 } as Spring,
+    punch: 0,
+    tilt: 0,
+    shiftAt: -9,
+    time: 0,
   });
 
   // The cops' pace goes by the car driven.
@@ -146,6 +163,18 @@ export function Car({
     const b = body.current;
     if (!b) return;
     const s = sim.current;
+    if (handling) {
+      const car = new GameCar(rapier, world, b, handling);
+      // The spawn's height is for the old car, which sags below its origin: the new one stands on it.
+      const at = b.translation();
+      b.setTranslation({ x: at.x, y: at.y - restLift(spec) + NEW_LIFT, z: at.z }, true);
+      s.car = car;
+      s.drive = car.drive;
+      return () => {
+        s.car = null;
+        car.dispose(world);
+      };
+    }
     const collider = world.createCollider(chassisCollider(rapier, spec), b);
     const cabinDesc = cabinCollider(rapier, spec);
     const cabin = cabinDesc ? world.createCollider(cabinDesc, b) : null;
@@ -158,7 +187,7 @@ export function Car({
       world.removeCollider(collider, false);
       if (cabin) world.removeCollider(cabin, false);
     };
-  }, [world, rapier, spec, body]);
+  }, [world, rapier, spec, body, handling]);
 
   // Leaving drive mode: lift the camera to an overview behind where the car stopped, so the
   // map view doesn't start inside a building.
@@ -204,15 +233,24 @@ export function Car({
   useBeforePhysicsStep((w) => {
     const s = sim.current;
     const b = body.current;
-    if (!s.vc || !b) return;
+    if ((!s.vc && !s.car) || !b) return;
     const dt = w.timestep;
+    const lift = s.car ? NEW_LIFT : restLift(spec);
+    // After the car is put somewhere: its state cleared (the crash count kept).
+    const cleared = () => {
+      if (s.car) {
+        s.car.reset();
+        s.drive = s.car.drive;
+      } else s.drive = { ...newDriveState(), gearbox: { ...s.drive.gearbox, gear: 1, shifting: 0 }, impacts: s.drive.impacts };
+    };
     const r = b.rotation();
     const at = b.translation();
     // Lost (not a number, or far off the map): straight back to where it last was fine, standing still.
     if (poseLost(at, r)) {
       const g = s.good;
-      resetOnGround(w, rapier, b, spec, spawn.position[1] - restLift(spec), findReset?.(g.x, g.y, g.z, g.heading, spotFree(w, rapier, b)) ?? { x: g.x, y: g.y, z: g.z, yaw: yawForHeading(g.heading) });
-      Object.assign(s, { lastReset: s.time, reset: false, stuck: 0, drive: { ...newDriveState(), gearbox: { ...s.drive.gearbox, gear: 1, shifting: 0 }, impacts: s.drive.impacts } });
+      resetOnGround(w, rapier, b, spec, spawn.position[1] - restLift(spec), findReset?.(g.x, g.y, g.z, g.heading, spotFree(w, rapier, b)) ?? { x: g.x, y: g.y, z: g.z, yaw: yawForHeading(g.heading) }, lift);
+      Object.assign(s, { lastReset: s.time, reset: false, stuck: 0 });
+      cleared();
       return;
     }
     Object.assign(s.good, { x: at.x, y: at.y, z: at.z, heading: headingOfDirection(2 * (r.x * r.z + r.w * r.y), 1 - 2 * (r.x * r.x + r.y * r.y)) });
@@ -223,22 +261,26 @@ export function Car({
     const teleport = session?.takeTeleport();
     if (teleport) {
       // Somewhere else entirely (a run's start, a checkpoint): on the road there, standing still.
-      resetOnGround(w, rapier, b, spec, spawn.position[1] - restLift(spec), { x: teleport.p[0], y: teleport.z, z: -teleport.p[1], yaw: yawForHeading(teleport.heading) });
-      Object.assign(s, { lastReset: s.time, reset: false, stuck: 0, drive: { ...newDriveState(), gearbox: { ...s.drive.gearbox, gear: 1, shifting: 0 }, impacts: s.drive.impacts } });
+      resetOnGround(w, rapier, b, spec, spawn.position[1] - restLift(spec), { x: teleport.p[0], y: teleport.z, z: -teleport.p[1], yaw: yawForHeading(teleport.heading) }, lift);
+      Object.assign(s, { lastReset: s.time, reset: false, stuck: 0 });
+      cleared();
     } else if (s.reset || s.stuck > STUCK_RESET) {
       // Not again while the last reset is still settling: spamming it can't stack anything.
       if (s.time - s.lastReset >= RESET.cooldown) {
         const t = b.translation();
         const heading = headingOfDirection(2 * (r.x * r.z + r.w * r.y), 1 - 2 * (r.x * r.x + r.y * r.y));
-        resetOnGround(w, rapier, b, spec, spawn.position[1] - restLift(spec), findReset?.(t.x, t.y, t.z, heading, spotFree(w, rapier, b)) ?? undefined);
-        Object.assign(s, { lastReset: s.time, drive: { ...newDriveState(), gearbox: { ...s.drive.gearbox, gear: 1, shifting: 0 }, impacts: s.drive.impacts } });
+        resetOnGround(w, rapier, b, spec, spawn.position[1] - restLift(spec), findReset?.(t.x, t.y, t.z, heading, spotFree(w, rapier, b)) ?? undefined, lift);
+        s.lastReset = s.time;
+        cleared();
       }
       Object.assign(s, { reset: false, stuck: 0 });
     }
     // Sunk into another car (squeezed between cops, say): pushed back out. Only cars: props are knocked aside by the solver.
     separate(w, b, notACar(copBody(session?.copColliders ?? NO_COPS)));
     const keys = session ? mergeKeys(s.keys, session.touch, s.held) : s.keys;
-    stepVehicle(s.vc, b, spec, s.drive, session?.hold ? HOLD : inputFromKeys(keys), dt);
+    const input = session?.hold ? HOLD : inputFromKeys(keys);
+    if (s.car) s.car.step(input, dt);
+    else if (s.vc) stepVehicle(s.vc, b, spec, s.drive, input, dt);
     // In a Kamote Mode chase, a hard crash can roll the car (kamote/takedowns.ts).
     const roll = crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing);
     if (session?.bigHits) rollPush(b, roll);
@@ -259,7 +301,8 @@ export function Car({
 
   useFrame((state, frameDt) => {
     const vc = sim.current.vc;
-    if (!vc) return;
+    const car = sim.current.car;
+    if (!vc && !car) return;
     // Paused, everything holds still (after the first frame, which places the camera).
     if (paused && view.current.placed) return;
     // A long gap (coming back from a pause, a slow frame) isn't time to catch up on.
@@ -267,8 +310,14 @@ export function Car({
     // Wheels: suspension travel, steering, spin.
     spec.wheels.forEach((w, i) => {
       const node = model.wheels[w.name];
-      node.position.y = wheelHardPoint(spec, w)[1] - (vc.wheelSuspensionLength(i) ?? spec.tuning.suspensionRest);
-      node.rotation.set(vc.wheelRotation(i) ?? 0, vc.wheelSteering(i) ?? 0, 0);
+      if (car) {
+        const d = car.wheel(i);
+        node.position.y = d.y;
+        node.rotation.set(d.spin, d.steer, 0);
+      } else if (vc) {
+        node.position.y = wheelHardPoint(spec, w)[1] - (vc.wheelSuspensionLength(i) ?? spec.tuning.suspensionRest);
+        node.rotation.set(vc.wheelRotation(i) ?? 0, vc.wheelSteering(i) ?? 0, 0);
+      }
     });
 
     // Blinking for a moment after a reset (not with reduced motion: a time before the reset shows the car).
@@ -280,13 +329,17 @@ export function Car({
     model.root.getWorldPosition(v.pos);
     model.root.getWorldQuaternion(v.quat);
     v.fwd.set(0, 0, 1).applyQuaternion(v.quat);
-    const speed = vc.currentVehicleSpeed();
+    const speed = car ? car.speed() : vc!.currentVehicleSpeed();
 
-    // Body lean from acceleration, with a nose-down kick at each upshift.
-    v.body = stepBody(v.body, drive.accel.forward, drive.accel.left, dt);
-    if (drive.gearbox.upshifts > v.upshifts) v.body = kick(v.body);
-    v.upshifts = drive.gearbox.upshifts;
+    // The body's drawn lean from acceleration (old physics only: the new one leans for real), and the jolt at each upshift (both).
+    v.body = car ? stepBody(v.body, 0, 0, dt) : stepBody(v.body, drive.accel.forward, drive.accel.left, dt);
+    if (drive.gearbox.upshifts > v.upshifts) {
+      v.body = kick(v.body);
+      if (car && v.placed && Math.abs(speed) > 3) v.shiftAt = v.time;
+    }
     poseBody(model, v.body.pitch, v.body.roll);
+    v.upshifts = drive.gearbox.upshifts;
+    v.time += dt;
 
     // Chase camera: snaps behind the car the first time, then its direction trails the
     // car's; its distance eases with the car's acceleration, and the view widens with a
@@ -295,11 +348,17 @@ export function Car({
     // (Wrecked: from where it was, not after the car spinning round.)
     const swing = wreckView(session?.crash ?? null);
     if (!session?.crash?.hit) v.dir = first ? turnToward(v.dir, [v.fwd.x, v.fwd.z], 1) : turnToward(v.dir, [v.fwd.x, v.fwd.z], damp(CHASE.turnRate, dt));
-    v.pull += (cameraPull(drive.accel.forward) - v.pull) * (first ? 1 : damp(CHASE.pullRate, dt));
+    v.pull += ((car ? livelyPull : cameraPull)(drive.accel.forward) - v.pull) * (first ? 1 : damp(CHASE.pullRate, dt));
     v.speed += (Math.abs(speed) - v.speed) * (first ? 1 : damp(CHASE.speedRate, dt));
-    if (drive.impacts > v.impacts || drive.crashing) v.shake = Math.max(v.shake, crashShake(drive.impact));
+    if (drive.impacts > v.impacts || drive.crashing) {
+      v.shake = Math.max(v.shake, crashShake(drive.impact));
+      if (car) v.punch = Math.max(v.punch, punchFor(drive.impact));
+    }
     v.impacts = drive.impacts;
     v.shake *= 1 - damp(CHASE.shakeDecay, dt);
+    v.punch = fadePunch(v.punch, dt);
+    v.height = first ? { y: v.pos.y, v: 0 } : stepBounce(v.height, v.pos.y, dt);
+    v.tilt = car && !first ? stepTilt(v.tilt, drive.accel.left, dt) : 0;
     v.placed = true;
     // Looking back: the same view turned round (the camera's own direction keeps trailing the car's).
     const s = sim.current;
@@ -315,7 +374,8 @@ export function Car({
       }
       [lx, lz] = turned(lx, lz, v.side * WRECK_VIEW.turn * swing);
     } else v.side = 0;
-    let cam = chaseView([v.pos.x, v.pos.y, v.pos.z], lx, lz, v.speed, v.pull);
+    // New physics: the livelier view, on a soft spring over the car's height, in a little at each upshift and on a crash.
+    let cam = car ? livelyView([v.pos.x, v.height.y, v.pos.z], lx, lz, v.speed, v.pull - shiftIn(v.time - v.shiftAt) - v.punch) : chaseView([v.pos.x, v.pos.y, v.pos.z], lx, lz, v.speed, v.pull);
     // Under a low ceiling (a parking deck's slab over the car or over where the camera would
     // be): in close and low, under it.
     const overhead = ceilings?.current;
@@ -348,10 +408,14 @@ export function Car({
     const hit = world.castRay(new rapier.Ray(from, dir), full, true, undefined, undefined, undefined, own, blockers ? (c) => c.handle === blockers.handle || c.handle === decks?.handle : undefined);
     v.clip = clipDistance(Math.min(v.clip, full), hit ? hit.timeOfImpact : null, full, dt);
     const camera = state.camera as PerspectiveCamera;
-    const [sx, sy] = shakeOffset(v.shake, state.clock.elapsedTime);
+    const [shx, shy] = shakeOffset(v.shake, state.clock.elapsedTime);
+    const [rx, ry] = car ? rumbleOffset(v.speed, state.clock.elapsedTime) : [0, 0];
+    const [sx, sy] = [shx + rx, shy + ry];
     camera.position.set(from.x + dir.x * v.clip - dir.z * sx, from.y + dir.y * v.clip + sy + compressedLift(v.clip), from.z + dir.z * v.clip + dir.x * sx);
     camera.lookAt(...cam.lookAt);
-    const fov = speedFov(v.speed);
+    // Leaning slightly into turns (new physics, not looking back or in a wreck).
+    if (v.tilt && !swing && !(s.keys.lookBack || (session?.touch.lookBack ?? false))) camera.rotateZ(-v.tilt);
+    const fov = (car ? livelyFov : speedFov)(v.speed);
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -367,10 +431,15 @@ export function Car({
     // Contact shadow on the ground under the wheels that touch it.
     let y = 0;
     let n = 0;
-    for (let i = 0; i < spec.wheels.length; i++) {
-      if (!vc.wheelIsInContact(i)) continue;
-      y += vc.wheelContactPoint(i)?.y ?? 0;
-      n++;
+    if (car) {
+      const g = car.groundY();
+      if (g !== null) [y, n] = [g, 1];
+    } else if (vc) {
+      for (let i = 0; i < spec.wheels.length; i++) {
+        if (!vc.wheelIsInContact(i)) continue;
+        y += vc.wheelContactPoint(i)?.y ?? 0;
+        n++;
+      }
     }
     placeShadow(shadow, v.pos.x, n > 0 ? y / n : null, v.pos.z, Math.atan2(v.fwd.x, v.fwd.z));
     // And its shadow from the sun, beside it (not in the sun's shadow map, which lags behind a moving car).
@@ -388,8 +457,10 @@ export function Car({
     v.toCamera.copy(camera.position).sub(v.pos).normalize();
     const facing = dark ? 0 : v.fwd.dot(v.toCamera);
     updateHalos(model, braking, -facing, facing, reversing);
-    if (session) writeCar(session, v.pos, v.fwd, speed, drive);
-    onSpeed?.(speed);
+    // The speedometer and the game read the speed over the ground (a drift reads its real speed, not only the forward part).
+    const shown = car ? car.groundSpeed() : speed;
+    if (session) writeCar(session, v.pos, v.fwd, shown, drive);
+    onSpeed?.(shown);
   });
 
   return (
@@ -401,8 +472,8 @@ export function Car({
         rotation={[0, spawn.yaw, 0]}
         canSleep={false}
         ccd
-        angularDamping={spec.tuning.angularDamping}
-        linearDamping={spec.tuning.linearDamping}
+        angularDamping={handling ? 0.05 : spec.tuning.angularDamping}
+        linearDamping={handling ? 0 : spec.tuning.linearDamping}
       >
         <primitive object={model.root} />
       </RigidBody>
