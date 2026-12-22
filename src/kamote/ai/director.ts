@@ -3,6 +3,11 @@
  * follows. Pure (kamote/units.ts steps it once a frame and hands each cop its part; the
  * brain, brain.ts, drives it).
  *
+ * **Who stands where** (`handOut`): one right behind the player, a couple at the rear corners
+ * and one or two ahead (by level: `flankers`, `scouts`); that's everyone who comes close
+ * between plays. The rest hang back in support, in rows of two along the line the player drove
+ * (`trail`), and take a closer cop's place when it drops out or is in a play.
+ *
  * **The rhythm** (`Phase`), with the level's times (levels.ts):
  * - `follow`: they keep their distance, nobody strikes. Then a play is picked: never the
  *   same twice in a row, and only one the cops there can make (`fits`).
@@ -13,15 +18,17 @@
  * - `recover`: after a hit nobody touches the player until they're driving again (over
  *   `DRIVING.speed`, pointing the way they go; `DRIVING.most` s at most), then the level's
  *   breather on top.
- * - `set`: a play set up out of sight (a side street, a head-on ram, a roadblock): the others
- *   follow until it has come and gone.
+ * - A play set up out of sight (a side street, a head-on ram, a roadblock: `setup`) waits for
+ *   the player next to all that: the cops behind go on with their own plays meanwhile, and
+ *   only follow once the player is nearly at it.
  * - `surround`: the player (nearly) stopped: the cops close the ring round them, which is
  *   what fills the BUSTED bar; from level 2 one or two push in to keep them there. Never
  *   while the player is getting over a hit.
  *
  * **The plays**: what the player sees first, and the way out of each.
  * - `nudge`: one closes right up behind, then bumps. Pull away, or change lanes.
- * - `pit`: one sits at the rear corner, then steers into it. Brake: it slides past.
+ * - `pit`: one sits at the rear corner, then leans on it until the tail goes. Steer against
+ *   it, or get clear of it.
  * - `curb`: one runs level with the door on the open side, then leans in, toward the near
  *   curb. Brake.
  * - `squeeze`: both doors, one lean each. Brake.
@@ -40,9 +47,10 @@ import type { Point } from '../../map/types';
 import { aheadSlot, SLOT, slotPoint, type Fit, type SlotName } from '../pursuit';
 import { tacticsAt, type LevelTactics } from './levels';
 import type { MoveName } from './moves';
+import { Trail } from './trail';
 
 export type PlayName = 'nudge' | 'pit' | 'curb' | 'squeeze' | 'check' | 'box' | 'rolling' | 'side' | 'pincer' | 'headon' | 'roadblock' | 'hammer';
-export type Phase = 'follow' | 'form' | 'tell' | 'strike' | 'recover' | 'set' | 'surround';
+export type Phase = 'follow' | 'form' | 'tell' | 'strike' | 'recover' | 'surround';
 
 /** The plays units.ts sets up out of sight. */
 const SET_UP: readonly PlayName[] = ['side', 'pincer', 'headon', 'roadblock', 'hammer'];
@@ -85,10 +93,11 @@ export interface DirectorWorld {
   road: { w: number; left: number } | null;
 }
 
-/** Sets up a play out of sight: the units in it, or null with no place for it now. `busy`: are any of them still at it. */
+/** Sets up a play out of sight: the units in it, or null with no place for it now. `busy`: are any of them still at it; `near`: is the player nearly there. */
 export interface SetUps {
   set: (play: PlayName) => number[] | null;
   busy: (ids: readonly number[]) => boolean;
+  near?: (ids: readonly number[]) => boolean;
 }
 
 /** The player is driving again after a hit: over `speed` (m/s) and within `slip` (rad) of the way they point; taken as so after `most` s. */
@@ -113,12 +122,15 @@ export const DIRECTOR = {
   form: 7,
   formMany: 11,
   strike: 2,
-  /** A play set up out of sight lasts at most this long (s). */
+  /** A play set up out of sight lasts at most this long (s); the cops behind start one of their own after this share of the calm meanwhile. */
   set: 28,
+  meanwhile: 0.5,
   /** A cop that has just struck is out of the next plays this long (s). */
   rest: 5,
   /** After a play that never came off, the next one is tried this soon (s); after a miss, this share of the calm. */
   again: 1.5,
+  /** The cops ahead of the player are this far along their way again (m): left behind. */
+  lost: -10,
   missed: 0.8,
   /** After a hit's breather, this share of the calm. */
   after: 0.45,
@@ -128,9 +140,18 @@ export const DIRECTOR = {
   together: 0.5,
   /** A full stop comes once the player is slowed under this (m/s), with the brake lights on this long first (s). */
   haltUnder: 15,
+  /** This share of rolling blocks end in one, and a play that's stopping goes on this much longer (s). */
+  rollingHalt: 0.85,
+  haltFor: 4,
   haltTell: 0.8,
   /** A box (or a rolling block) with this many cops out of place for this long (s) is broken. */
   broken: 1.2,
+  /** A cop keeps its middle this far (m) in from the road's edge, and spreads at most `open` m to the player's side; the rear corner needs `flank` m there. One keeps its place until another is `keep` m nearer. A cop that's getting ahead by another street comes from at least `round` m off. */
+  edge: 1.3,
+  open: 4.5,
+  flank: 2.4,
+  keep: 8,
+  round: 60,
   /** The road has to be this wide (m) for the six-car box, and this narrow or less counts a curb as a side of it. */
   wideBox: 10,
 };
@@ -140,6 +161,8 @@ interface Play {
   cops: { id: number; slot: SlotName }[];
   /** Held (a box, a rolling block) for this long (s), and whether it ends in a full stop; how long it has been stopping (s). */
   hold: number;
+  /** One of its cops ahead has been in front of the player. */
+  led: boolean;
   halt: boolean;
   halting: number;
   off: number;
@@ -160,17 +183,24 @@ export function inPlace(slot: SlotName, at: { along: number; left: number }, spe
   if (slot === 'behind-left' || slot === 'behind-right') return along > -18 && along < -3 && left * side > -0.8 && Math.abs(left) < 6;
   if (slot === 'rear-left' || slot === 'rear-right') return along > -9.5 && along < -1 && left * side > 0.3 && Math.abs(left) < 5;
   if (slot === 'left' || slot === 'right') return along > -4.5 && along < 4 && left * side > 1.2 && Math.abs(left) < 6.5;
-  return along > 5 && along < SLOT.ahead + 8 + Math.max(0, speed) * 1.1 && Math.abs(left) < 6;
+  return along > 3 && along < SLOT.tight.ahead + 7 + Math.max(0, speed) * 0.6 && Math.abs(left) < 6;
 }
 
 export class Director {
   phase: Phase = 'follow';
-  /** The play on (form, tell, strike, set), and the last one. */
+  /** The play on (form, tell, strike), the one set up ahead out of sight, and the last one. */
   play: Play | null = null;
+  setup: { name: PlayName; ids: number[]; time: number } | null = null;
   last: PlayName | null = null;
+  private lastSet: PlayName | null = null;
   /** Seconds in this phase. */
   time = 0;
   readonly parts = new Map<number, Part>();
+  /** The line the player has driven, and the road's room to their left and right (m): the cops behind follow the one, spread over the other. */
+  readonly trail = new Trail();
+  readonly room: [number, number] = [0, 0];
+  /** The cops in support, in the order they stand behind the player. */
+  private order: number[] = [];
   private clock = 0;
   private calm = 0;
   private roadblockIn = 0;
@@ -194,11 +224,13 @@ export class Director {
   /** A new chase. */
   clear() {
     this.enter('follow');
-    this.play = null;
-    this.last = null;
+    this.play = this.setup = null;
+    this.last = this.lastSet = null;
     this.parts.clear();
     this.resting.clear();
     this.tracks.clear();
+    this.trail.clear();
+    this.order = [];
     this.was = this.hitAt = this.breather = null;
     this.lastHit = -Infinity;
     this.slowFor = this.goingFor = this.clock = 0;
@@ -248,13 +280,23 @@ export class Director {
       this.velocity = [this.velocity[0] + ((player.p[0] - this.was[0]) / dt - this.velocity[0]) * k, this.velocity[1] + ((player.p[1] - this.was[1]) / dt - this.velocity[1]) * k];
     }
     this.was = [player.p[0], player.p[1]];
+    this.trail.push(player.p);
+    const half = w.road ? w.road.w / 2 - D.edge : D.open;
+    this.room[0] = Math.min(D.open, Math.max(0, half - (w.road?.left ?? 0)));
+    this.room[1] = Math.min(D.open, Math.max(0, half + (w.road?.left ?? 0)));
     this.track(w.cops, dt);
     const speed = Math.abs(player.speed);
     this.slowFor = speed < D.slow ? this.slowFor + dt : 0;
     this.goingFor = speed > D.going ? this.goingFor + dt : 0;
     // The next roadblock's wait only runs while none is up.
-    if (L.roadblocks && this.play?.name !== 'roadblock' && this.play?.name !== 'hammer') this.roadblockIn -= dt;
-    if (L.rammer && this.play?.name !== 'headon') this.rammerIn -= dt;
+    if (L.roadblocks && this.setup?.name !== 'roadblock' && this.setup?.name !== 'hammer') this.roadblockIn -= dt;
+    if (L.rammer && this.setup?.name !== 'headon') this.rammerIn -= dt;
+    // The one set up ahead: over once its cops have come and gone.
+    if (this.setup) {
+      this.setup.time += dt;
+      if (!setUps.busy(this.setup.ids) || this.setup.time > D.set) this.setup = null;
+    }
+    const arriving = this.setup !== null && (setUps.near?.(this.setup.ids) ?? false);
 
     // A hit: over with the play (a moment later, for the other half of a pair), and the breather.
     if (this.hitAt !== null && this.clock - this.hitAt >= D.together) {
@@ -273,15 +315,16 @@ export class Director {
       }
     } else if (this.phase === 'surround') {
       if (this.goingFor > D.goingFor) this.rest(L.calm * 0.5);
-    } else if (w.seen && this.slowFor > D.slowFor && !(this.play && (this.held(this.play) || this.phase === 'set'))) {
+    } else if (w.seen && this.slowFor > D.slowFor && !(this.play && this.held(this.play))) {
       this.play = null;
       this.enter('surround');
     }
 
     if (this.phase === 'follow') {
       this.calm -= dt;
-      if (this.calm <= 0 && w.seen && speed > D.fast) this.pick(w, L, setUps);
-    } else if (this.play) this.run(w, L, dt, setUps);
+      if (this.calm <= 0 && w.seen && speed > D.fast && !arriving) this.pick(w, L, setUps);
+    } else if (this.play && arriving && this.phase === 'form') this.rest(D.again);
+    else if (this.play) this.run(w, L, dt);
     this.handOut(w, L);
   }
 
@@ -319,28 +362,28 @@ export class Director {
   /** The next play: the level 5 rammer or a roadblock when one is due, else by the level's odds, never the last one again, the first the cops there can make. */
   private pick(w: DirectorWorld, L: LevelTactics, setUps: SetUps) {
     const D = DIRECTOR;
-    if (L.rammer && this.rammerIn <= 0) {
+    if (!this.setup && L.rammer && this.rammerIn <= 0) {
       const ids = setUps.set('headon');
       if (ids) {
         this.rammerIn = L.rammer * (0.9 + 0.2 * this.random());
-        this.start({ name: 'headon', cops: ids.map((id) => ({ id, slot: 'behind' as const })), hold: 0, halt: false, halting: 0, off: 0 }, 'set');
+        this.setOut('headon', ids, L);
         return;
       }
       // No road for it just here.
       this.rammerIn = 2;
     }
-    if (L.roadblocks && this.roadblockIn <= 0 && this.clock - this.lastHit > D.roadblockAfter) {
+    if (!this.setup && L.roadblocks && this.roadblockIn <= 0 && this.clock - this.lastHit > D.roadblockAfter) {
       const name: PlayName = this.random() < L.hammer ? 'hammer' : 'roadblock';
       const ids = setUps.set(name);
       if (ids) {
         this.roadblockIn = L.roadblocks * (0.8 + 0.4 * this.random());
-        this.start({ name, cops: ids.map((id) => ({ id, slot: 'behind' as const })), hold: 0, halt: false, halting: 0, off: 0 }, 'set');
+        this.setOut(name, ids, L);
         return;
       }
       // No place for one just here.
       this.roadblockIn = 2;
     }
-    const names = (Object.keys(L.plays) as PlayName[]).filter((n) => n !== this.last || Object.keys(L.plays).length === 1);
+    const names = (Object.keys(L.plays) as PlayName[]).filter((n) => ((n !== this.last && n !== this.lastSet) || Object.keys(L.plays).length === 1) && !(this.setup && SET_UP.includes(n)));
     while (names.length) {
       let r = this.random() * names.reduce((n, x) => n + L.plays[x]!, 0);
       let i = 0;
@@ -348,22 +391,25 @@ export class Director {
       const name = names.splice(i, 1)[0];
       if (SET_UP.includes(name)) {
         const ids = setUps.set(name);
-        if (ids) return this.start({ name, cops: ids.map((id) => ({ id, slot: 'behind' as const })), hold: 0, halt: false, halting: 0, off: 0 }, 'set');
+        if (ids) return this.setOut(name, ids, L);
         continue;
       }
       const slots = this.slots(name, w, L);
       const cops = slots && this.cast(slots, w);
       if (!cops) continue;
       const hold = L.hold[0] + this.random() * (L.hold[1] - L.hold[0]);
-      return this.start({ name, cops, hold, halt: this.random() < L.halt, halting: 0, off: 0 }, 'form');
+      this.play = { name, cops, hold, halt: this.random() < (name === 'rolling' ? D.rollingHalt : L.halt), halting: 0, off: 0, led: false };
+      return this.enter('form');
     }
     // Nothing they can do from where they are: soon again.
     this.calm = D.again;
   }
 
-  private start(play: Play, phase: Phase) {
-    this.play = play;
-    this.enter(phase);
+  /** A play set up ahead: the rest go on with their own soon. */
+  private setOut(name: PlayName, ids: number[], L: LevelTactics) {
+    this.setup = { name, ids, time: 0 };
+    this.lastSet = name;
+    this.calm = L.calm * DIRECTOR.meanwhile;
   }
 
   /** The spots a play needs, or null where it can't be played. */
@@ -420,7 +466,7 @@ export class Director {
   }
 
   /** The play on, this step. */
-  private run(w: DirectorWorld, L: LevelTactics, dt: number, setUps: SetUps) {
+  private run(w: DirectorWorld, L: LevelTactics, dt: number) {
     const D = DIRECTOR;
     // It has landed: the breather comes next (`step`).
     if (this.hitAt !== null) return;
@@ -429,10 +475,6 @@ export class Director {
       this.last = play.name;
       this.rest(calm);
     };
-    if (this.phase === 'set') {
-      if (!setUps.busy(play.cops.map((c) => c.id)) || this.time > D.set) over(L.calm * D.missed);
-      return;
-    }
     if (this.phase === 'form') this.swap(play, w);
     const cops = play.cops.map((c) => w.cops.find((x) => x.id === c.id));
     // Out of sight, or one of them gone: called off.
@@ -441,7 +483,11 @@ export class Director {
     const late = play.cops.filter((c, i) => !inPlace(c.slot, frame(w.player, cops[i]!.p), w.player.speed)).length;
     const out = Math.max(0, late - (play.name === 'box' ? Math.floor(play.cops.length / 3 - 0.3) : 0));
     if (this.phase === 'form') {
+      const front = play.cops.flatMap((c, i) => (aheadSlot(c.slot) ? [frame(w.player, cops[i]!.p).along] : []));
+      play.led ||= front.some((a) => a > 0);
       if (out === 0) this.enter('tell');
+      // The player turned off and left the ones in front behind: another play, not a race back round.
+      else if (play.led && front.every((a) => a < DIRECTOR.lost)) over(D.again);
       else if (this.time > (play.cops.length > 1 ? D.formMany : D.form)) over(D.again);
     } else if (this.phase === 'tell') {
       // Lost their spots: a way out taken.
@@ -456,7 +502,7 @@ export class Director {
       // A car or more shoved out of it: they've broken out.
       play.off = out > 0 ? play.off + dt : 0;
       if (play.off > D.broken) over(L.calm * D.missed);
-      else if (this.time > play.hold) {
+      else if (this.time > play.hold + (play.halting > 0 ? D.haltFor : 0)) {
         // Held long enough: they let go, and it counts as a hit for the breather.
         this.last = play.name;
         this.play = null;
@@ -496,13 +542,13 @@ export class Director {
       return;
     }
     const play = this.play;
-    if (play && this.phase !== 'set') {
+    if (play) {
       const going = this.phase === 'strike';
       for (const c of play.cops) {
         if (!rest.delete(c.id)) continue;
         set(c.id, { slot: c.slot, in: true, fit: this.phase === 'form' ? 'usual' : 'tight', move: going ? this.moveOf(play, c, w) : null, ahead: this.aheadOf(play, going) });
       }
-    } else if (play?.name === 'hammer') {
+    } else if (this.setup?.name === 'hammer') {
       // A line across the road behind, closing in while the player runs out of road.
       const near = [...rest.values()].sort((a, b) => frame(player, a.p).d - frame(player, b.p).d).slice(0, (w.road?.w ?? 0) >= 12 ? 3 : 2);
       (['behind-left', 'behind-right', 'behind'] as const).forEach((slot, i) => {
@@ -511,17 +557,50 @@ export class Director {
         set(near[i].id, { slot, in: true });
       });
     }
-    // A cop or two keeps ahead, well clear, ready for the next play (those ahead already).
-    const scouts = [...rest.values()].filter((c) => !c.suv && frame(player, c.p).along > 2).sort((a, b) => frame(player, a.p).d - frame(player, b.p).d).slice(0, L.scouts);
+    // A cop or two keeps ahead, well clear, ready for the next play: those ahead already, else one from far back, that can get there by another street.
+    const by = (list: DirectorCop[]) => list.sort((a, b) => frame(player, a.p).d - frame(player, b.p).d);
+    const scouts = by([...rest.values()].filter((c) => !c.suv && frame(player, c.p).along > 2)).slice(0, L.scouts);
+    for (const c of by([...rest.values()].filter((c) => !c.suv && !scouts.includes(c) && frame(player, c.p).d > (aheadSlot(before.get(c.id)?.slot ?? 'behind') ? 0 : DIRECTOR.round)))) if (scouts.length < L.scouts) scouts.push(c);
     scouts.sort((a, b) => frame(player, b.p).left - frame(player, a.p).left);
     scouts.forEach((c, i) => {
       rest.delete(c.id);
       // One on its own keeps its side; of two, the one further left goes left.
       set(c.id, { slot: (scouts.length > 1 ? i === 0 : frame(player, c.p).left >= 0) ? 'ahead-left' : 'ahead-right', fit: 'scout' });
     });
-    // The rest behind, nearest first, each further back than the last.
-    const taken = play && this.phase !== 'set' ? play.cops.filter((c) => c.slot.startsWith('behind')).length : 0;
-    [...rest.values()].sort((a, b) => frame(player, a.p).d - frame(player, b.p).d).forEach((c, i) => set(c.id, { queue: i + taken }));
+    this.support([...rest.values()], w, L, before, set);
+  }
+
+  /** The cops behind: one right behind, a couple at the rear corners where the road has room (not beside a play's cops), the rest hanging back in their order. */
+  private support(cops: DirectorCop[], w: DirectorWorld, L: LevelTactics, before: ReadonlyMap<number, Part>, set: (id: number, part: Partial<Part>) => void) {
+    const D = DIRECTOR;
+    const { player } = w;
+    const { play } = this;
+    // In line: as they were, one only getting past another that's well further off.
+    const far = new Map(cops.map((c) => [c.id, frame(player, c.p).d]));
+    this.order = [...this.order.filter((id) => far.has(id)), ...cops.map((c) => c.id).filter((id) => !this.order.includes(id)).sort((a, b) => far.get(a)! - far.get(b)!)];
+    for (let i = 1; i < this.order.length; i++) for (let k = i; k > 0 && far.get(this.order[k])! < far.get(this.order[k - 1])! - D.keep; k--) [this.order[k - 1], this.order[k]] = [this.order[k], this.order[k - 1]];
+    const line = [...this.order];
+    const busy = play ? play.cops.map((c) => c.slot) : [];
+    // The place right behind is a play's, or the first one's.
+    let queue = busy.some((s) => s.startsWith('behind')) ? 1 : 0;
+    const lead = queue === 0 ? line.shift() : undefined;
+    if (lead !== undefined) set(lead, { queue: queue++ });
+    // With a play of several cops on, the others leave them the room.
+    const flanks = busy.length > 1 ? 0 : L.flankers;
+    const sides = (['rear-left', 'rear-right'] as const).filter((slot, i) => this.room[i] >= D.flank && !busy.includes(slot) && !busy.includes(i ? 'right' : 'left'));
+    sides.sort((a, b) => this.room[b === 'rear-left' ? 0 : 1] - this.room[a === 'rear-left' ? 0 : 1]);
+    for (const slot of sides.slice(0, flanks)) {
+      const at = slotPoint(slot, player, 'wide');
+      const cost = (id: number) => {
+        const c = cops.find((x) => x.id === id)!;
+        return Math.hypot(c.p[0] - at[0], c.p[1] - at[1]) - (before.get(id)?.slot === slot ? D.keep : 0);
+      };
+      const best = line.filter((id) => far.get(id)! < D.near).sort((a, b) => cost(a) - cost(b))[0];
+      if (best === undefined) break;
+      line.splice(line.indexOf(best), 1);
+      set(best, { slot, fit: 'wide' });
+    }
+    for (const id of line) set(id, { queue: queue++ });
   }
 
   /** What a play's cop strikes with, now. */

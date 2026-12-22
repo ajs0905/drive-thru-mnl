@@ -38,6 +38,10 @@ export function knockedAbout(body: RAPIER.RigidBody, time: number) {
   KNOCKED.set(body.handle, time);
 }
 
+/** How each car was steered last step, by its body's handle: a cop leaning on it feels it fight back (scene/copHits.ts `leanPit`). */
+const STEERED = new Map<number, number>();
+export const steeringOf = (body: RAPIER.RigidBody) => STEERED.get(body.handle) ?? 0;
+
 /** How far over the ground a car on the new model is put down (m): its wheels stand on the road, so a hair over it. */
 export const NEW_LIFT = 0.02;
 
@@ -103,6 +107,7 @@ export class GameCar {
 
   /** One physics step: before the world steps. */
   step(input: DriveInput, dt: number, opts: CarOptions = CAR_OPTIONS) {
+    STEERED.set(this.body.handle, input.steer);
     const s = this.drive;
     const v = this.body.linvel();
     const rot = this.body.rotation();

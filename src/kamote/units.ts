@@ -50,7 +50,8 @@
  *     chase: kamote/takedowns.ts `TOTAL`) come in on the player's own road in front of
  *     them (role `ambush`, `AMBUSH`), in their lane facing them, one or two at a time,
  *     already rolling at the player: hidden if there's something to hide them, else far down
- *     the road. They charge head on, and once past, turn round and chase;
+ *     the road. They charge head on, and once past, turn round and chase (the pickup drives
+ *     off: it only comes to ram);
  *   - **side street cops** (`LURK`): one waits on a street coming into a junction ahead, or one
  *     on each side of it, lights off; they come on as the player gets near, and out it charges;
  *   - **roadblocks** (from level 3, kamote/roadblocks.ts), down the road ahead: cop cars
@@ -69,7 +70,7 @@ import { CHASE, type PlayerSpot } from './chase';
 import { isSuv, type CopId } from '../car/cops';
 import { Director, IDLE_PART, type Part, type PlayName } from './ai/director';
 import { spawnAhead, spawnBehind, type Spot } from './pursuit';
-import { roadblockLayout, roadblockSite, ROADBLOCKS, type BlockCar, type BlockJob, type ChaseRoadblock } from './roadblocks';
+import { roadblockLayout, roadblockSite, ROADBLOCKS, type BlockCar, type BlockJob, type ChaseRoadblock, type RoadblockLayout, type RoadblockSite } from './roadblocks';
 import type { SightLines } from './sightLines';
 
 export type UnitRole = 'idle' | 'patrol' | 'chase' | 'ambush' | 'block' | 'lurk' | 'leave' | 'disabled';
@@ -116,6 +117,8 @@ export interface Unit {
   nearest: number;
   /** Its speed (m/s) the moment it comes in (ambushers come in already rolling). */
   startSpeed: number;
+  /** Driving off, it comes back into the chase if it gets to see the player again (decided as it leaves). */
+  returns: boolean;
   /** Trailing far behind the player: for how long (s), and the nearest it's got in that time (m). */
   trail: number;
   trailBest: number;
@@ -215,8 +218,11 @@ export const UNITS = {
   arrive: 70,
   /** The chase's first cop, when the player starts one from KamoteCam: this far behind (m). */
   firstBack: 40,
-  /** A leaving unit gets a new place to drive off to every this many seconds. */
+  /** A leaving unit gets a new place to drive off to every this many seconds. This share of them, of the level's own kind, come back in if they see the player within `returnNear` m, from `returnAfter` s on. */
   leaveFor: 25,
+  returns: 0.6,
+  returnNear: 90,
+  returnAfter: 4,
   /** Wrecks lying about at once: past this many, the oldest out of sight goes, however near. */
   wrecks: 6,
   /** Past the lineup by this many while the old level's kind is still about. */
@@ -227,6 +233,9 @@ export const UNITS = {
 
 /** A disabled unit: the next backup waits `after` s (somewhere between), and by `chance` one is owed for it then. */
 export const REPLACE_DISABLED = { chance: 0.6, after: [8, 14] as [number, number] };
+
+/** The player is nearly at a play set up ahead of them within `near` m of one of its cops plus `perSpeed` s of their speed: the cops behind start nothing of their own. */
+export const ARRIVING = { near: 35, perSpeed: 1.6 };
 
 /** Seconds between looks at the road the player is on. */
 const ROAD_EVERY = 0.3;
@@ -448,10 +457,15 @@ export class Units {
     }
   }
 
-  /** A unit in the chase is disabled (flipped over, or slammed into something): out of it where it lies, backup owed. True if it was in the chase. */
+  /** A unit in the chase, or on its way out of it, is disabled (flipped over, or slammed into something): out of it where it lies, backup owed for one that was in it. True if it counts. */
   disable(id: number): boolean {
     const u = this.get(id);
-    if (!u || (u.role !== 'chase' && !settingUp(u.role))) return false;
+    if (!u || (u.role !== 'chase' && u.role !== 'leave' && !settingUp(u.role))) return false;
+    // One driving off still counts; nobody's owed for it.
+    if (u.role === 'leave') {
+      this.setRole(u, 'disabled');
+      return true;
+    }
     const chaser = u.place === 'chaser' && u.role === 'chase';
     this.setRole(u, 'disabled');
     // Not straight away: a while before the next backup comes, and only by chance one owed for it.
@@ -467,7 +481,7 @@ export class Units {
   }
 
   private add(kind: CopId, role: UnitRole, spot: Spot, rough = false): Unit {
-    const u: Unit = { id: this.nextId++, kind, role, place: 'chaser', spot, rough, live: role !== 'idle', part: IDLE_PART, hiddenFor: 0, roleTime: 0, goal: null, lostFor: 0, movedAt: null, still: 0, charge: 0, warn: false, does: null, rolling: false, nearest: Infinity, startSpeed: 0, trail: 0, trailBest: Infinity };
+    const u: Unit = { id: this.nextId++, kind, role, place: 'chaser', spot, rough, live: role !== 'idle', part: IDLE_PART, hiddenFor: 0, roleTime: 0, goal: null, lostFor: 0, movedAt: null, still: 0, charge: 0, warn: false, does: null, rolling: false, nearest: Infinity, startSpeed: 0, returns: false, trail: 0, trailBest: Infinity };
     this.list.push(u);
     this.version++;
     return u;
@@ -598,7 +612,10 @@ export class Units {
       if (u.role !== 'ambush') continue;
       const p = at(u);
       const along = (p[0] - player.p[0]) * Math.cos(player.heading) + (p[1] - player.p[1]) * Math.sin(player.heading);
-      if (along < -10 || u.roleTime > AMBUSH.for) this.setRole(u, 'chase');
+      if (along >= -10 && u.roleTime <= AMBUSH.for) continue;
+      // The pickup only comes to ram: past them, it drives off and another comes later.
+      if (u.kind === 'ram-pickup') this.leave(u, player);
+      else this.setRole(u, 'chase');
     }
     // Roadblock cars: once the player is past them (or after a while), they chase while there's a place among the others; else they drive off.
     for (const u of [...this.list]) {
@@ -698,6 +715,15 @@ export class Units {
       if (place === 'chaser') u.place = place;
     }
 
+    // One on its way out that sees the player again: some come back in, if there's a place.
+    for (const u of this.list) {
+      if (u.role !== 'leave' || !u.returns || u.kind !== lineup.chaser || u.roleTime < UNITS.returnAfter || !reports.get(u.id)?.seen || dist(at(u), player.p) > UNITS.returnNear) continue;
+      const place = this.openPlace(u.kind);
+      if (!place) continue;
+      this.enter(u, place);
+      events.push({ type: 'joined', id: u.id });
+    }
+
     // Cops left far behind, or stuck, drop out; backup is owed for each chaser.
     for (const u of [...this.list]) {
       if (u.role !== 'chase' || !reports.has(u.id)) continue;
@@ -757,6 +783,7 @@ export class Units {
     this.director.step({ player, level, seen, road: this.road, cops: chasers.filter((u) => u.charge <= 0).map((u) => ({ id: u.id, kind: u.kind, suv: isSuv(u.kind) && u.kind !== lineup.chaser, p: at(u) })) }, dt, {
       set: (play) => this.setUp(play, level, player, events),
       busy: (ids) => ids.some((id) => this.atIt(this.get(id), player)),
+      near: (ids) => ids.some((id) => this.arriving(this.get(id), player)),
     });
     for (const u of chasers) u.part = this.director.part(u.id);
   }
@@ -781,6 +808,12 @@ export class Units {
     const d = dist(b.p, player.p);
     b.nearest = Math.min(b.nearest, d);
     return d < b.nearest + ROADBLOCKS.off;
+  }
+
+  /** Is the player nearly at a unit set up ahead of them (`ARRIVING`). */
+  private arriving(u: Unit | undefined, player: PlayerSpot): boolean {
+    if (!u || !this.atIt(u, player)) return false;
+    return dist(this.where(u), player.p) < ARRIVING.near + Math.max(0, player.speed) * ARRIVING.perSpeed;
   }
 
   /** Sets up one of the director's plays ahead of the player, out of their sight: the units in it, or null with no place (in the lineup, or on the road) for it now. */
@@ -894,11 +927,20 @@ export class Units {
 
   /** A roadblock down the road ahead, at the first distance with a spot out of sight and clear of parked cars and other cops (one at a time, on top of the lineup): its cars, or null when there's none. */
   private placeRoadblock(level: number, chaser: CopId, player: PlayerSpot, events: UnitEvent[]): number[] | null {
+    // The first place it's a wall of cars; with none, the one with the fewest barricades.
+    let best: { site: RoadblockSite; layout: RoadblockLayout; bars: number } | null = null;
     for (const m of ROADBLOCKS.ahead) {
       const site = roadblockSite(this.graph, player, m);
       if (!site || !this.unseen(player.p, site.p)) continue;
-      const { cars, pieces } = roadblockLayout(site, this.random, level, chaser);
-      if (!cars.every((c) => this.clearAt(c.spot.p))) continue;
+      const layout = roadblockLayout(site, this.random, level, chaser, undefined, (p) => this.clearAt(p));
+      if (!layout.cars.every((c) => this.clearAt(c.spot.p))) continue;
+      const bars = layout.pieces.filter((x) => x.kind === 'barricade').length - layout.cars.length;
+      if (!best || bars < best.bars) best = { site, layout, bars };
+      if (bars <= 0) break;
+    }
+    if (best) {
+      const { site, layout } = best;
+      const { cars, pieces } = layout;
       const cover = this.random() < ROADBLOCKS.cover ? this.coverSpot(player, site.p, chaser) : null;
       const units = [...cars, ...(cover ? [cover] : [])].map((c) => {
         const u = this.add(c.kind, 'block', c.spot);
@@ -966,6 +1008,7 @@ export class Units {
   /** A unit falls back: lights off, away from the player. */
   private leave(u: Unit, player: PlayerSpot) {
     this.setRole(u, 'leave');
+    u.returns = u.kind !== 'ram-pickup' && this.random() < UNITS.returns;
     this.away(u, player);
   }
 

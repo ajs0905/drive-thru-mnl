@@ -14,7 +14,7 @@ import { chassisCollider, newDriveState, poseLost, resetOnGround, setupWheels, s
 import type { GameSession } from '../game/session';
 import { CHASE, COOLDOWN } from '../kamote/chase';
 import { pursue, OVERTAKE } from '../kamote/ai/brain';
-import { FEELER_ANGLE, feelerReach, newDriver, planFrom, setRoute, steerTo, takeRoute, wantsRoute, type Feelers } from '../kamote/ai/driver';
+import { FEELER_ANGLE, FEELER_NEAR, feelerReach, newDriver, planFrom, setRoute, steerTo, takeRoute, wantsRoute, type Feelers } from '../kamote/ai/driver';
 import { CROWD, type Neighbour } from '../kamote/ai/crowd';
 import { endMove, PURSUIT_MOVES, type Tactic } from '../kamote/ai/moves';
 import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec } from '../kamote/ai/pace';
@@ -25,10 +25,10 @@ import { PATROL, type Unit } from '../kamote/units';
 import { drivePassing, openGaps, PASSING, passRoadblock, roadblockAhead, ROADBLOCKS, sampleAcross, type ChaseRoadblock, type Gap } from '../kamote/roadblocks';
 import { copBody, notACar, separate, spotFree } from './clearSpot';
 import type { CopReport, DriveSession } from './driveSession';
-import { intoSide, landStrike, playerHitsCop } from './copHits';
+import { intoSide, landStrike, leanPit, playerHitsCop } from './copHits';
 import { DRIVER, rubCar } from './hitCar';
 import { holdRoll, rollPush, shove, spin, touchingBody } from './takedownBodies';
-import { copHandling, copPace, GameCar, NEW_LIFT } from '../physics/playerCar';
+import { copHandling, copPace, GameCar, NEW_LIFT, steeringOf } from '../physics/playerCar';
 
 
 /** A body or collider that may not be there (yet). */
@@ -147,6 +147,8 @@ const newSim = (unit: Unit, vc: VehicleController | null, car: GameCar | null, c
   weight: 1,
   massAt: -1,
   moving: false,
+  /** Its PIT: how hard it's leaning on the player's car so far (0 to 1, copHits.ts `leanPit`). */
+  lean: 0,
   /** The pickup charging: whether its nose would wreck the player's car as they were both going a moment ago, and how long ago that was (physics steps). */
   wrecking: false,
   wreckAge: 0,
@@ -444,7 +446,7 @@ export class CopBody {
       if (--s.feelIn < 0) {
         s.feelIn = FEEL_EVERY - 1;
         this.lookRound(cop.p);
-        feelAhead(w, rapier, b, blockers[0], blockers[2], passing ? null : (playerBody?.current ?? null), spec.halfExtents[2], heading, cop.speed, s.feel, playerBody?.current ?? null, Math.abs(car.speed), session.copColliders);
+        feelAhead(w, rapier, b, blockers[0], blockers[2], passing ? null : (playerBody?.current ?? null), spec.halfExtents, heading, cop.speed, s.driver.aim, s.feel, session.copColliders);
       }
       if (unit.role === 'leave') {
         const goal = unit.goal ?? unit.spot;
@@ -468,7 +470,7 @@ export class CopBody {
         // Its part says what it may do now; an ambusher charges in whatever the rest are doing (not at a player getting over a hit). One still catching up, too fast to strike fairly, doesn't.
         const { part } = unit;
         const charging = (unit.role === 'ambush' || unit.charge > 0) && !game.director.sparing;
-        const tactic: Tactic = { level: alert, suv, move: catchingUp(s.more) ? null : part.move, ahead: part.ahead, charge: charging, place: part.slot === 'behind' ? part.queue : 0, calm: !part.in };
+        const tactic: Tactic = { level: alert, suv, move: catchingUp(s.more) ? null : part.move, ahead: part.ahead, charge: charging, place: part.slot === 'behind' ? part.queue : 0, calm: !part.in, trail: s.seen || chase?.seen ? game.director.trail : null, room: game.director.room };
         if (s.seen || !chase?.lastSeen) s.search = null;
         else if (chase.seen && chase.radio) {
           s.search = null;
@@ -518,7 +520,15 @@ export class CopBody {
         // A move that reaches the player's car: a PIT spins it, a ram or a swipe shoves it (an SUV's ram rolls it too); a pin keeps pushing for as long as it lasts.
         const pb = playerBody?.current;
         const move = s.driver.move;
-        if (move && move !== 'pin' && pb && s.collider && session.bigHits && !session.hold && touchingBody(w, s.collider, pb)) {
+        if (s.car && move === 'pit' && pb && session.bigHits && !session.hold) {
+          // A PIT: leaning on the rear corner until the tail goes.
+          s.lean = leanPit(w, b, pb, s.driver.moveSide, alert, s.lean, steeringOf(pb), dt);
+          if (s.lean >= 1) {
+            endMove(s.driver);
+            endMoveOf(s, game, unit.id, true);
+          }
+        } else if (move !== 'pit') s.lean = 0;
+        if (move && move !== 'pin' && !(s.car && move === 'pit') && pb && s.collider && session.bigHits && !session.hold && touchingBody(w, s.collider, pb)) {
           // The side the cop is on (+1 its left): a PIT pushes the tail the other way, so the nose turns toward the cop; a ram or a swipe pushes the car away.
           const side = s.driver.moveSide;
           const landed = s.car ? landStrike(w, b, pb, move, side, alert) : true;
@@ -577,7 +587,7 @@ export class CopBody {
       [s.was.x, s.was.z] = [v.x, v.z];
       [s.playerWas.x, s.playerWas.z] = [p?.x ?? 0, p?.z ?? 0];
     }
-    if (inChase) {
+    if (inChase || (unit.role === 'leave' && game.chasing)) {
       // Hit by the player, it rolls easily; crashing into anything else, much less.
       const roll = s.byPlayer ? crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing, TAKEDOWN.byPlayer) : crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing) * TAKEDOWN.otherRoll;
       if (!s.car || !s.byPlayer) rollPush(b, copRoll(roll, s.weight) * (s.car ? TAKEDOWN.copRoll : 1));
@@ -603,7 +613,10 @@ export class CopBody {
   }
 }
 
-/** The feelers: three rays from the cop's nose, ahead and off to each side, against buildings and walls (`walls`), the parking decks' columns (`columns`) and anything not fixed in place but the player's car (which it's after, not avoiding). */
+/** The feelers' rays: from this far in from the car's sides (m). */
+const FEELER_IN = 0.15;
+
+/** The feelers (kamote/ai/driver.ts `Feelers`): rays from the cop's nose, against buildings and walls (`walls`), the parking decks' columns (`columns`) and anything not fixed in place but the player's car (which it's after, not avoiding). */
 function feelAhead(
   world: RAPIER.World,
   rapier: typeof RAPIER,
@@ -611,12 +624,11 @@ function feelAhead(
   walls: Ref<RAPIER.Collider>,
   columns: Ref<RAPIER.Collider> | undefined,
   player: RAPIER.RigidBody | null,
-  halfLength: number,
+  half: readonly [number, number, number],
   heading: number,
   speed: number,
+  aim: readonly [number, number],
   out: Feelers,
-  playerBody: RAPIER.RigidBody | null = null,
-  playerSpeed = 0,
   cops: ReadonlySet<number> = new Set(),
 ) {
   const t = own.translation();
@@ -634,19 +646,40 @@ function feelAhead(
     return c.handle === wall || c.handle === column || (!(parent?.isFixed() ?? true) && parent?.handle !== target);
   };
   // The nose (map heading to three.js: x = cos, z = -sin), at bumper height.
-  const from = { x: t.x + Math.cos(heading) * halfLength, y: t.y + 0.7, z: t.z - Math.sin(heading) * halfLength };
-  let hitPlayer = false;
-  const cast = (turn: number) => {
+  const [fx, fz] = [Math.cos(heading), -Math.sin(heading)];
+  const [lx, lz] = [-Math.sin(heading), -Math.cos(heading)];
+  let body: RAPIER.RigidBody | null = null;
+  const cast = (turn: number, side = 0) => {
     const h = heading + turn;
+    const w = side * (half[0] - FEELER_IN);
+    const from = { x: t.x + fx * half[2] + lx * w, y: t.y + 0.7, z: t.z + fz * half[2] + lz * w };
     const hit = world.castRay(new rapier.Ray(from, { x: Math.cos(h), y: 0, z: -Math.sin(h) }), reach, true, undefined, undefined, undefined, own, solid);
-    if (hit && turn === 0 && playerBody && hit.collider.parent()?.handle === playerBody.handle) hitPlayer = true;
+    body = hit?.collider.parent() ?? null;
     return hit ? hit.timeOfImpact : Infinity;
   };
-  out.left = cast(FEELER_ANGLE);
-  out.ahead = cast(0);
-  out.right = cast(-FEELER_ANGLE);
-  // The player's car ahead: it's moving at the player's speed (going round it, the cop needn't brake as if it stood still).
-  out.aheadSpeed = hitPlayer ? playerSpeed : undefined;
+  // Ahead: from both front corners and its middle, whichever meets something first, and how fast that's going its way.
+  const l = cast(0, 1);
+  const lb = body as RAPIER.RigidBody | null;
+  const r = cast(0, -1);
+  const rb = body as RAPIER.RigidBody | null;
+  // A pole fits between those two.
+  const m = cast(0);
+  out.ahead = Math.min(l, m, r);
+  const met = out.ahead === l ? lb : out.ahead === r ? rb : (body as RAPIER.RigidBody | null);
+  const v = out.ahead < Infinity && met && !met.isFixed() ? met.linvel() : null;
+  out.aheadSpeed = v ? v.x * fx + v.z * fz : 0;
+  out.left = cast(FEELER_ANGLE, 1);
+  out.right = cast(-FEELER_ANGLE, -1);
+  // The rest only once there's something ahead.
+  if (out.ahead === Infinity) {
+    out.nearLeft = out.nearRight = out.aim = Infinity;
+    return;
+  }
+  out.nearLeft = cast(FEELER_NEAR, 1);
+  out.nearRight = cast(-FEELER_NEAR, -1);
+  const to = Math.atan2(aim[1] + t.z, aim[0] - t.x) - heading;
+  const turn = Math.atan2(Math.sin(to), Math.cos(to));
+  out.aim = Math.abs(turn) < 1.2 ? cast(turn, Math.sign(turn)) : 0;
 }
 
 /** A car's spec at a weight, by twentieths, made once each. */

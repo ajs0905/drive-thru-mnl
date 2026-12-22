@@ -17,8 +17,9 @@ export interface LevelTactics {
   /** Seconds between roadblocks (none: 0), and how many of them come with a line of cops closing in behind (a share). */
   roadblocks: number;
   hammer: number;
-  /** Cops keeping ahead of the player between plays, ready for one. */
+  /** Between plays: cops keeping ahead of the player, and ones at the rear corners, ready for a play. With the one right behind, that's all that come close: the rest hang back in support. */
   scouts: number;
+  flankers: number;
   /** The most cops in a box, how long a box or a rolling block is held (s), and the share of them that end in a full stop. */
   box: number;
   hold: [number, number];
@@ -32,11 +33,11 @@ export interface LevelTactics {
 }
 
 export const LEVELS: LevelTactics[] = [
-  { calm: 12, tell: 1.5, breather: 5, plays: { nudge: 1 }, roadblocks: 0, hammer: 0, scouts: 0, box: 0, hold: [0, 0], halt: 0, pins: 0 },
-  { calm: 9, tell: 1.2, breather: 4, plays: { nudge: 1, pit: 3, curb: 2, check: 2 }, roadblocks: 0, hammer: 0, scouts: 0, box: 0, hold: [0, 0], halt: 0, pins: 1 },
-  { calm: 6, tell: 1, breather: 3, plays: { pit: 3, curb: 2, check: 1.5, squeeze: 1, box: 5, side: 2, headon: 2.5 }, roadblocks: 40, hammer: 0, scouts: 1, box: 3, hold: [4, 6], halt: 0.33, pins: 1 },
-  { calm: 4, tell: 0.8, breather: 2.5, plays: { pit: 3, curb: 1.5, check: 1, squeeze: 1, box: 5, rolling: 5, side: 1, pincer: 1.5, headon: 2.5 }, roadblocks: 20, hammer: 0.35, scouts: 2, box: 6, hold: [5, 8], halt: 0.33, pins: 2 },
-  { calm: 3.5, tell: 0.7, breather: 2.2, plays: { pit: 3, curb: 1.5, check: 1, squeeze: 1, box: 5, rolling: 5, side: 1, pincer: 1.5 }, roadblocks: 22, hammer: 0.4, scouts: 2, box: 3, open: true, hold: [5, 8], halt: 0.33, pins: 2, rammer: 37 },
+  { calm: 12, tell: 1.5, breather: 5, plays: { nudge: 1 }, roadblocks: 0, hammer: 0, scouts: 0, flankers: 0, box: 0, hold: [0, 0], halt: 0, pins: 0 },
+  { calm: 9, tell: 1.2, breather: 4, plays: { nudge: 1, pit: 3, curb: 2, check: 2 }, roadblocks: 0, hammer: 0, scouts: 0, flankers: 1, box: 0, hold: [0, 0], halt: 0, pins: 1 },
+  { calm: 6, tell: 1, breather: 3, plays: { pit: 3, curb: 2, check: 1.5, squeeze: 1, box: 5, side: 2, headon: 2.5 }, roadblocks: 40, hammer: 0, scouts: 1, flankers: 2, box: 3, hold: [4, 6], halt: 0.5, pins: 1 },
+  { calm: 4, tell: 0.8, breather: 2.5, plays: { pit: 3, curb: 1.5, check: 1, squeeze: 1, box: 5, rolling: 5, side: 1, pincer: 1.5, headon: 2.5 }, roadblocks: 20, hammer: 0.35, scouts: 2, flankers: 2, box: 6, hold: [5, 8], halt: 0.5, pins: 2 },
+  { calm: 3.5, tell: 0.7, breather: 2.2, plays: { pit: 3, curb: 1.5, check: 1, squeeze: 1, box: 5, rolling: 5, side: 1, pincer: 1.5 }, roadblocks: 22, hammer: 0.4, scouts: 2, flankers: 2, box: 3, open: true, hold: [5, 8], halt: 0.5, pins: 2, rammer: 37 },
 ];
 
 export const tacticsAt = (level: number): LevelTactics => LEVELS[Math.min(LEVELS.length, Math.max(1, level)) - 1];

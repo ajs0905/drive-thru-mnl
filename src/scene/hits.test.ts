@@ -10,8 +10,11 @@ import { COPS, type CopId } from '../car/cops';
 import { PARKED_MODELS } from '../car/parked';
 import { PLAYER_CARS } from '../car/playerCars';
 import { sideRoll, TAKEDOWN, WEIGHT, weightFor } from '../kamote/takedowns';
-import { copHandling, GameCar, playerHandling } from '../physics/playerCar';
-import { intoSide, landStrike, playerHitsCop, touchAlong } from './copHits';
+import { copHandling, copPace, GameCar, playerHandling, steeringOf } from '../physics/playerCar';
+import { newDriver } from '../kamote/ai/driver';
+import { pursue } from '../kamote/ai/brain';
+import { pacedSpec } from '../kamote/ai/pace';
+import { intoSide, landStrike, leanPit, playerHitsCop, touchAlong } from './copHits';
 import { rubCar } from './hitCar';
 import { createParkedCar } from './parkedBodies';
 import { holdRoll } from './takedownBodies';
@@ -134,35 +137,104 @@ describe('a cop head on', () => {
 });
 
 describe("a cop's PIT", () => {
-  /** A Patrol Sedan's PIT on the Hot Hatch at 60 km/h: how far it turned (degrees), and when it had its grip back (s after the hit, null: never). */
-  function pit(level: number, counter: boolean) {
+  type Player = 'nothing' | 'against' | 'late';
+  /**
+   * A Highway Sedan going for a PIT on the Hot Hatch at 60 km/h with its own driving: how hard
+   * it got to lean, how far the car turned and slid (degrees), when it went (s of leaning) and
+   * whether it had its grip back at the end. `tap`: it lets go after 8 steps of touching.
+   * The player does nothing, steers against it, or only catches the slide after.
+   */
+  function pit(level: number, me: Player, tap = false) {
     const world = flat();
+    const kind = 'highway-sedan';
     const player = playerCar(world);
-    const cop = copCar(world, 'patrol-sedan', weightFor('patrol-sedan', 'attack'));
+    const cop = copCar(world, kind, weightFor(kind, 'attack'));
+    const paced = pacedSpec(COPS[kind], PLAYER_CARS['hot-hatch'], level);
+    cop.model.pace = copPace(paced, COPS[kind], PLAYER_CARS['hot-hatch'], copHandling(kind));
     put(player, 0, 0, 0, 60);
-    put(cop, 2.15, -3.4, -0.17, 69);
-    let [hit, turned] = [-1, 0];
-    let grip: number | null = null;
-    for (let i = 0; i < 240; i++) {
+    put(cop, 2.6, -7, 0, 60);
+    const d = newDriver();
+    const out: DriveInput = { ...COAST };
+    const mapped = (b: RAPIER.RigidBody, car: GameCar) => ({ p: [b.translation().x, -b.translation().z] as [number, number], heading: yawOf(b) - Math.PI / 2, speed: car.speed() });
+    let [lean, most, turned, slid, touched, went, first] = [0, 0, 0, 0, 0, -1, -1];
+    for (let i = 0; i < 300; i++) {
       const slip = slipOf(player.body);
-      // A quarter of a second to react, then full lock into the slide.
-      const steer = counter && hit >= 0 && i > hit + 15 && Math.abs(slip) > 0.09 ? Math.sign(slip) : 0;
-      player.step({ ...COAST, throttle: 0.3, steer }, DT);
-      cop.step({ ...COAST, throttle: hit < 0 ? 1 : 0, brake: hit < 0 ? 0 : 0.6 }, DT);
-      if (hit < 0 && touchAlong(world, player.body, cop.body) !== null) {
-        hit = i;
-        landStrike(world, cop.body, player.body, 'pit', 1, level);
+      let steer = 0;
+      if (me === 'against' && first >= 0 && i > first + 12) steer = went < 0 ? Math.max(-1, Math.min(1, slip * 8)) : Math.abs(slip) > 0.09 ? Math.sign(slip) : 0;
+      if (me === 'late' && went >= 0 && i > went + 15 && Math.abs(slip) > 0.09) steer = Math.sign(slip);
+      player.step({ ...COAST, throttle: went < 0 ? 0.6 : 0.3, steer }, DT);
+      const off = went >= 0 || (tap && touched > 8);
+      if (!off) pursue(d, mapped(cop.body, cop), mapped(player.body, player), true, paced.tuning.topSpeed, DT, out, undefined, 'rear-left', 'tight', { level, suv: false, move: 'pit', calm: false });
+      cop.step(off ? { ...COAST, brake: 0.4, steer: 0.4 } : out, DT);
+      if (touchAlong(world, player.body, cop.body) !== null) {
+        touched++;
+        if (first < 0) first = i;
+      }
+      if (!off && d.move === 'pit') {
+        lean = leanPit(world, cop.body, player.body, 1, level, lean, steeringOf(player.body), DT);
+        most = Math.max(most, lean);
+        if (lean >= 1) went = i;
       }
       world.step();
-      if (hit < 0) continue;
+      if (first < 0) continue;
       turned = Math.max(turned, Math.abs(degrees(yawOf(player.body))));
-      if (i > hit + 12 && grip === null && Math.abs(slipOf(player.body)) < 0.14 && Math.abs(player.body.angvel().y) < 0.5) grip = (i - hit) / 60;
+      slid = Math.max(slid, Math.abs(degrees(slipOf(player.body))));
     }
+    const grip = Math.abs(slipOf(player.body)) < 0.14;
     world.free();
-    return { hit, turned, grip };
+    return { touched, most, turned, slid, grip, after: went < 0 ? null : (went - first) / 60 };
   }
 
-  it.each(['pit', 'ram', 'shunt'] as const)("from right behind is only a bump: the car doesn't swerve (%s)", (move) => {
+  it('is a push that builds up: a tap only nudges the car, and it holds the road', () => {
+    for (const level of [2, 5]) {
+      const tap = pit(level, 'nothing', true);
+      expect(tap.touched).toBeGreaterThan(0);
+      expect(tap.most).toBeLessThan(0.4);
+      expect(tap.slid).toBeLessThan(18);
+      expect(tap.grip).toBe(true);
+    }
+  });
+
+  it('spins it once the cop has leant on it for half a second or so, sooner at higher alerts', () => {
+    const [low, high] = [pit(2, 'nothing'), pit(4, 'nothing')];
+    for (const p of [low, high]) {
+      expect(p.after).toBeGreaterThan(0.45);
+      expect(p.after).toBeLessThan(1);
+      expect(p.slid).toBeGreaterThan(40);
+    }
+    expect(high.after!).toBeLessThan(low.after!);
+  });
+
+  it.each([2, 3, 4])('is held off by steering against it (alert %i)', (level) => {
+    const fought = pit(level, 'against');
+    expect(fought.after).toBeNull();
+    expect(fought.slid).toBeLessThan(pit(level, 'nothing').slid);
+  });
+
+  it.each([2, 4])('is still caught by steering into the slide once it goes (alert %i)', (level) => {
+    expect(pit(level, 'late').grip).toBe(true);
+  });
+
+  it('has no hold from right behind, or on the front half', () => {
+    const world = flat();
+    const player = playerCar(world);
+    const cop = copCar(world, 'heavy-suv', weightFor('heavy-suv', 'attack'));
+    put(player, 0, 0, 0, 80);
+    put(cop, 0.5, -5.2, 0, 100);
+    let [lean, touched] = [0, false];
+    for (let i = 0; i < 120; i++) {
+      player.step({ ...COAST, throttle: 0.5 }, DT);
+      cop.step(COAST, DT);
+      touched ||= touchAlong(world, player.body, cop.body) !== null;
+      lean = Math.max(lean, leanPit(world, cop.body, player.body, 1, 4, lean, 0, DT));
+      world.step();
+    }
+    world.free();
+    expect(touched).toBe(true);
+    expect(lean).toBe(0);
+  });
+
+  it.each(['ram', 'shunt'] as const)("from right behind is only a bump: the car doesn't swerve (%s)", (move) => {
     const world = flat();
     const player = playerCar(world);
     const cop = copCar(world, 'heavy-suv', weightFor('heavy-suv', 'attack'));
@@ -183,21 +255,6 @@ describe("a cop's PIT", () => {
     expect(touched).toBe(true);
     expect(landed).toBe(move === 'shunt');
     expect(turned).toBeLessThan(8);
-  });
-
-  it('turns the car more the higher the alert', () => {
-    const [low, high] = [pit(1, false), pit(4, false)];
-    expect(low.hit).toBeGreaterThan(0);
-    expect(low.turned).toBeGreaterThan(30);
-    expect(high.turned).toBeGreaterThan(low.turned + 15);
-    expect(high.turned).toBeLessThan(130);
-  });
-
-  it.each([1, 4])('is caught by steering into the slide (alert %i)', (level) => {
-    const { turned, grip } = pit(level, true);
-    expect(turned).toBeLessThan(pit(level, false).turned);
-    expect(grip).not.toBeNull();
-    expect(grip!).toBeLessThan(2.2);
   });
 });
 

@@ -155,9 +155,9 @@ describe('the hit that wrecks the car', () => {
     expect(wrecks(noseMeets(ram(-10, 0, 20), car(20)))).toBe(false);
   });
 
-  it('counts the player swerving across its way or out of it', () => {
-    // Side on in its way: the whole length of the car is there to hit.
-    expect(wrecks(noseMeets(ram(10, 2, 20), car(0, Math.PI / 2)))).toBe(true);
+  it('needs the two nose to nose: a turn off its line still counts, its nose in the side of the car does not', () => {
+    expect(wrecks(noseMeets(ram(10, 0, 20), car(5, 0.4)))).toBe(true);
+    expect(wrecks(noseMeets(ram(10, 2, 20), car(0, Math.PI / 2)))).toBe(false);
     // Turned off far enough ahead: gone by the time it's there.
     expect(wrecks(noseMeets(ram(40, 0, 20), car(15, 0.6)))).toBe(false);
   });

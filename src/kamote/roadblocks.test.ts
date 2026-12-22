@@ -174,10 +174,38 @@ describe('chase roadblocks', () => {
         expect(hi).toBeGreaterThanOrEqual(site.w / 2);
         expect(hi - lo).toBeLessThanOrEqual(60);
         if (hi - lo > site.w + 6) divided++;
-        expect(acrossRoads(graph, site)).toEqual(site.span);
+        expect(acrossRoads(graph, site)).toEqual({ span: site.span, beside: site.beside });
         break;
       }
     expect(divided).toBeGreaterThan(sites / 4);
+  });
+
+  it('are walls of cars, not of barricades: more of them at higher levels, also across the carriageway beside', () => {
+    const sites: RoadblockSite[] = [8, 9, 12, 16, 22].map((w) => ({ p: [0, 0], heading: 0, z: 0, w }));
+    sites.push({ p: [0, 0], heading: 0, z: 0, w: 10, span: [-5, 17], beside: [[8, 17]] });
+    for (const level of [3, 4, 5]) {
+      let [cars, bars] = [0, 0];
+      for (const site of sites)
+        for (const shape of shapesAt(level))
+          for (let seed = 1; seed < 4; seed++) {
+            const l = roadblockLayout(site, seeded(seed), level, level === 5 ? 'heavy-suv' : 'highway-sedan', shape);
+            expect(l.cars.length, `${shape} on ${site.w} m at ${level}`).toBeGreaterThanOrEqual(2);
+            expect(l.cars.length).toBeLessThanOrEqual(ROADBLOCKS.cars.most[level - 1]);
+            cars += l.cars.length;
+            bars += l.pieces.filter((p) => p.kind === 'barricade').length;
+            // The other carriageway is closed by a car too.
+            if (site.beside) expect(l.cars.some((c) => c.spot.p[1] > 8), shape).toBe(true);
+          }
+      // By how much of the road each closes (m).
+      expect(cars * 4.2, `at ${level}`).toBeGreaterThan(bars * FILL.barricade * 1.4);
+    }
+  });
+
+  it('leave a space for a parked car in the way, and close it with barricades', () => {
+    const site: RoadblockSite = { p: [0, 0], heading: 0, z: 0, w: 10, span: [-5, 17], beside: [[8, 17]] };
+    const l = roadblockLayout(site, seeded(3), 4, 'highway-sedan', 'pair', (p) => p[1] < 8);
+    expect(l.cars.every((c) => c.spot.p[1] < 8)).toBe(true);
+    expect(l.pieces.some((p) => p.kind === 'barricade' && p.p[1] > 9)).toBe(true);
   });
 
   it('come in several formations, every car within the road, none on top of another', () => {
@@ -186,7 +214,7 @@ describe('chase roadblocks', () => {
       for (let seed = 1; seed < 6; seed++) {
         const { cars } = roadblockLayout(site, seeded(seed), 4, 'highway-sedan', shape);
         expect(cars.length).toBeGreaterThanOrEqual(2);
-        expect(cars.length).toBeLessThanOrEqual(ROADBLOCKS.most);
+        expect(cars.length).toBeLessThanOrEqual(ROADBLOCKS.cars.most[3]);
         for (const c of cars) expect(Math.abs(c.spot.p[1])).toBeLessThan(site.w / 2);
         for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) expect(dist(cars[i].spot.p, cars[j].spot.p)).toBeGreaterThan(3);
       }

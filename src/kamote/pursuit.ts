@@ -43,6 +43,9 @@ export const PURSUIT = {
   arrive: 1.5,
   /** Steering: full lock at this heading error (rad) and over. */
   fullLock: 0.4,
+  /** It steers by its heading `settle` s on, as fast as it's turning now (counted up to `settleMost` rad/s). */
+  settle: 0.12,
+  settleMost: 1.5,
   /** Following a route: look-ahead (m) for steering, base plus seconds of speed, clamped (aiming further cut the corners across the sidewalks). */
   look: 6,
   lookPerSpeed: 0.5,
@@ -62,10 +65,10 @@ export const PURSUIT = {
    * `cornerEvery` m, as far as it needs to stop from its speed, at least `cornerLook` m).
    */
   slowest: 8,
-  cornerGrip: 8.5,
+  cornerGrip: 10,
   cornerOver: 18,
   cornerRoom: 2,
-  cornerBrake: 6.5,
+  cornerBrake: 8,
   cornerEvery: 4,
   cornerLook: 40,
   /** Following a route: a turn of `slide` rad or more within `slideNear` m, going faster than `slideFrom` m/s and turning into it: the handbrake, sliding it round like a player would. */
@@ -91,13 +94,22 @@ export const PURSUIT = {
   feelMax: 42,
   avoid: 1.5,
   room: 2.5,
+  /** Having had to back up `tightAfter` times in a row: it goes as near as `tight` m. */
+  tight: 0.7,
+  tightAfter: 1,
   /** With nothing ahead, it leans off what's this far to its side (m from its middle), hardest at `scrape`. */
   beside: 2.4,
   scrape: 1.1,
-  /** Something ahead with one side clear: it goes round on that side, harder (`pass` times the steer), braking as if what's ahead were moving at `passSpeed` m/s (traffic usually is) with `passBrake` m/s^2 of braking. */
+  /** Something ahead with one side clear: it goes round on that side, harder (`pass` times the steer), braking as if what's ahead were moving at `passSpeed` m/s, or as fast as it is, with `passBrake` m/s^2 of braking. */
   pass: 1.4,
   passSpeed: 6,
   passBrake: 8,
+  /** A way past is open `passBeyond` m further than what's ahead, and `passWidth` m wide; it stays with a side for `passKeep` s. */
+  passBeyond: 4,
+  passWidth: 2.6,
+  passKeep: 0.5,
+  /** Turning by over this (rad) toward a clear way: what's ahead is only the outside of the bend. */
+  bendFrom: 0.12,
   /** Nearly stopped (m/s) for `stuckAfter` s while wanting to go faster than `stuckWant` (m/s): back up for `backFor` s. */
   stuckSpeed: 1,
   stuckWant: 1.5,
@@ -117,11 +129,11 @@ export const PURSUIT = {
  * `door` m to the side and `doorBack` m back; the rear corners `rearSide` m to the side and
  * `rear` m back; two abreast behind, `behindSide` to the side; ahead `ahead` m plus
  * `aheadPerSpeed` s of the player's speed. `Fit`: pulled in `tight` for a strike, or well
- * clear ahead (`scout`). While closing on a spot it steers for a point `steerAhead` m (at
+ * clear ahead (`scout`), or out at the rear corners between plays (`wide`). While closing on a spot it steers for a point `steerAhead` m (at
  * least, or half a second of speed) past it, so it runs alongside instead of cutting in.
  */
 export type SlotName = 'behind' | 'behind-left' | 'behind-right' | 'rear-left' | 'rear-right' | 'left' | 'right' | 'ahead' | 'ahead-left' | 'ahead-right';
-export type Fit = 'usual' | 'tight' | 'scout';
+export type Fit = 'usual' | 'tight' | 'scout' | 'wide';
 
 /** `aheadSide`: how far to the side (m) the spots ahead-left and ahead-right are (`tight`: side by side). */
 export const SLOT = {
@@ -136,6 +148,7 @@ export const SLOT = {
   aheadSide: 3.4,
   tight: { door: 2.7, rear: 4.3, rearSide: 2.1, ahead: 8, aheadPerSpeed: 0.35, aheadSide: 1.9 },
   scout: { ahead: 24, aheadPerSpeed: 0.9 },
+  wide: { rear: 8.5, rearSide: 3.3 },
   steerAhead: 4,
 };
 
@@ -148,7 +161,7 @@ export function aheadSlot(slot: SlotName): boolean {
 export function slotOffset(slot: SlotName, speed: number, fit: Fit = 'usual', gap: number = PURSUIT.gap): [number, number] {
   const P = PURSUIT;
   const ahead = Math.max(0, speed);
-  const s = fit === 'tight' ? { ...SLOT, ...SLOT.tight } : fit === 'scout' ? { ...SLOT, ...SLOT.scout } : SLOT;
+  const s = fit === 'tight' ? { ...SLOT, ...SLOT.tight } : fit === 'scout' ? { ...SLOT, ...SLOT.scout } : fit === 'wide' ? { ...SLOT, ...SLOT.wide } : SLOT;
   const side = slot.endsWith('left') ? 1 : slot.endsWith('right') ? -1 : 0;
   if (slot === 'left' || slot === 'right') return [-s.doorBack, side * s.door];
   if (aheadSlot(slot)) return [s.ahead + ahead * s.aheadPerSpeed, side * s.aheadSide];

@@ -427,7 +427,7 @@ describe('where cops come in', () => {
     const units = new Units(graph, seeded(3), [], sight);
     units.startChase(player);
     run(units, { level: 4, where: close }, 120);
-    const behind = units.chasers.filter((u) => u.part.slot === 'behind').map((u) => u.part.queue).sort((a, b) => a - b);
+    const behind = units.chasers.filter((u) => u.part.slot === 'behind' && !u.part.in).map((u) => u.part.queue).sort((a, b) => a - b);
     expect(behind.length).toBeGreaterThan(2);
     expect(behind).toEqual(behind.map((_, i) => i));
     expect(units.chasers.filter((u) => u.part.slot !== 'behind').every((u) => u.part.queue === 0)).toBe(true);
@@ -583,4 +583,52 @@ describe('roadblocks and disabled units', () => {
     expect(joined.length).toBeGreaterThan(0);
   });
 
+  it('counts one disabled on its way out of the chase too', () => {
+    const units = new Units(graph, seeded(2));
+    const first = units.startChase(player);
+    run(units, { level: 2 }, 1);
+    first.role = 'leave';
+    expect(units.disable(first.id)).toBe(true);
+    expect(first.role).toBe('disabled');
+  });
+
+  it('has some of the ones driving off come back in when they see the player again', () => {
+    let [back, off] = [0, 0];
+    for (let seed = 1; seed < 9; seed++) {
+      const units = new Units(graph, seeded(seed), [], sight);
+      units.startChase(player);
+      const left = new Set<number>();
+      for (let t = 0; t < 500; t++) {
+        // Those driving off still see the player, from close by.
+        const reports = new Map<number, UnitReport>(units.list.filter((u) => u.live).map((u) => [u.id, { p: [close(u)[0] + 3 * Math.sin(t), close(u)[1]] as Point, seen: u.role === 'leave' }]));
+        for (const u of units.list) if (u.role === 'leave') reports.set(u.id, { p: [player.p[0] - 50 + 3 * Math.sin(t), player.p[1]], seen: true });
+        units.step({ player, mode: 'free', level: 4, reports, seen: true }, 0.25);
+        for (const u of units.list) {
+          if (u.role === 'leave' && !left.has(u.id)) {
+            left.add(u.id);
+            off++;
+          } else if (u.role === 'chase' && left.delete(u.id)) back++;
+        }
+      }
+    }
+    expect(back).toBeGreaterThan(0);
+    expect(back).toBeLessThan(off);
+  });
+
+  it('sends the Ram Pickup to ram only: past the player it drives off, and never joins the chase', () => {
+    const units = new Units(graph, seeded(3), [], sight);
+    units.startChase(straight);
+    let gone = 0;
+    const was = new Map<number, Unit['role']>();
+    for (let t = 0; t < 400; t += 1) {
+      run(units, { level: 5, where: (u) => (u.kind === 'ram-pickup' && u.roleTime > 2 ? [straight.p[0] - 30 * Math.cos(straight.heading), straight.p[1] - 30 * Math.sin(straight.heading)] : closeTo(straight)(u)), me: straight }, 1);
+      for (const u of units.list) {
+        if (u.kind !== 'ram-pickup') continue;
+        expect(u.role).not.toBe('chase');
+        if (was.get(u.id) === 'ambush' && u.role === 'leave') gone++;
+        was.set(u.id, u.role);
+      }
+    }
+    expect(gone).toBeGreaterThan(0);
+  });
 });

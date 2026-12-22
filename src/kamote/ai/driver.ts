@@ -3,10 +3,12 @@
  * kamote/ai/brain.ts) into the pedals and steering for one physics step, the same kind of
  * input the player gives (car/controls.ts), so cops run on the same handling. Pure.
  *
- * - **Steering** at the order's point, and off what its **feelers** find: three rays ahead
- *   (the drive casts them) against buildings, parked cars and traffic. With something ahead
- *   and a side clear it goes round on the freer side without braking as if it stood still;
- *   hemmed in, it steers away from the nearer side and slows.
+ * - **Steering** at the order's point, and off what its **feelers** find: rays ahead from
+ *   its front's corners and middle, a little and further off to each side, and toward where it's heading
+ *   (the drive casts them) against buildings, props, parked cars and traffic. With something
+ *   ahead and a way past it goes round on the freer side, stays with that side for a moment,
+ *   and brakes for how fast the thing is really going; hemmed in, it steers away from the
+ *   nearer side and slows.
  * - **Round each other** (kamote/ai/crowd.ts): it keeps off the other cops by where they're
  *   about to be, not by braking for them like for a wall.
  * - **Turn**: what it's heading for is behind it: it stops, then reverses with the wheels
@@ -69,27 +71,38 @@ export interface Driver {
   line: Point | null;
   /** Stopped dead ahead of the player, in its way (a front block), or rolling ahead of them slowing them down. */
   stopping: boolean;
+  /** Its heading a step ago (rad), for how fast it's turning. */
+  heading: number | null;
+  /** Going round something: on which side (+1 left), and for how long it stays with that (s). */
+  passSide: number;
+  passFor: number;
   /** Where it's steering for this step (for the `?debug` minimap). */
   aim: Point;
 }
 
 export function newDriver(): Driver {
-  return { route: null, s: 0, goal: null, direct: false, replanIn: 0, stuck: 0, backing: 0, from: [Infinity, 0], nowhere: 0, tries: 0, reckoned: null, parked: false, turning: 0, turnRest: 0, turnSide: 0, turnHeld: 0, swinging: false, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveRest: 0, spent: false, line: null, stopping: false, aim: [0, 0] };
+  return { route: null, s: 0, goal: null, direct: false, replanIn: 0, stuck: 0, backing: 0, from: [Infinity, 0], nowhere: 0, tries: 0, reckoned: null, parked: false, turning: 0, turnRest: 0, turnSide: 0, turnHeld: 0, swinging: false, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveRest: 0, spent: false, line: null, stopping: false, heading: null, passSide: 0, passFor: 0, aim: [0, 0] };
 }
 
-/** How far (m) the three feelers reach before hitting something: ahead-left, ahead, ahead-right (Infinity: clear). */
+/** How far (m) the feelers reach before hitting something (Infinity: clear): well off to the left, ahead (from its front's corners and middle, the nearest), well off to the right. */
 export interface Feelers {
   left: number;
   ahead: number;
   right: number;
-  /** How fast what's ahead is going the cop's way (m/s), if the drive knows (the player's car); else traffic's usual. */
+  /** Just off its nose to each side (`FEELER_NEAR`): the ways past something ahead. As the wide ones when not given. */
+  nearLeft?: number;
+  nearRight?: number;
+  /** Toward where it's heading: clear, it's a bend to take, not something to stop for. */
+  aim?: number;
+  /** How fast what's ahead is going the cop's way (m/s), if the drive knows; else traffic's usual. */
   aheadSpeed?: number;
 }
 
 export const CLEAR: Feelers = { left: Infinity, ahead: Infinity, right: Infinity };
 
-/** The feelers' angle off the nose (rad), and how far they reach at a speed (m/s). */
+/** The feelers' angles off the nose (rad), and how far they reach at a speed (m/s). */
 export const FEELER_ANGLE = 0.45;
+export const FEELER_NEAR = 0.17;
 export function feelerReach(speed: number): number {
   return Math.min(PURSUIT.feelMax, PURSUIT.feel + PURSUIT.feelPerSpeed * Math.max(0, speed));
 }
@@ -196,6 +209,8 @@ export interface Order {
   slide?: boolean;
   /** Standing or striking: the feelers and the other cops don't turn it aside, and it isn't stuck. */
   set?: boolean;
+  /** No turning round now, whatever's behind it. */
+  on?: boolean;
 }
 
 /** The pedals and steering for an order. `top` is the car's top speed (m/s); `feel`, what its feelers found; `others`, the cops near it. */
@@ -204,26 +219,43 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
   const { aim } = order;
   let want = clamp(order.want, 0, top * P.topShare);
   const err = wrap(Math.atan2(aim[1] - cop.p[1], aim[0] - cop.p[0]) - cop.heading);
-  let steer = clamp(err / P.fullLock, -1, 1);
+  // By where its nose will be in a moment, not where it is: it straightens up in time instead of weaving.
+  const rate = d.heading === null || dt <= 0 ? 0 : clamp(wrap(cop.heading - d.heading) / dt, -P.settleMost, P.settleMost);
+  d.heading = cop.heading;
+  let steer = clamp((err - (cop.speed > P.turnSpeed ? rate * P.settle : 0)) / P.fullLock, -1, 1);
   d.mode = order.mode;
 
   if (!order.set) {
     // Feelers: steer away from the nearer side, slow for what's in front.
     const reach = feelerReach(cop.speed);
+    // Hemmed in back and front, it uses all the room there is: a turn in three goes, or more.
+    const room = d.tries >= P.tightAfter ? P.tight : P.room;
     const near = (x: number) => (x < reach ? 1 - x / reach : 0);
     // With the way ahead clear, what's off to a side only matters once it's about to be scraped: a row of parked cars alongside is no reason to swerve.
     const beside = (x: number) => clamp((P.beside - x * Math.sin(FEELER_ANGLE)) / (P.beside - P.scrape), 0, 1);
     const c = near(feel.ahead);
     const [l, r] = c > 0 ? [near(feel.left), near(feel.right)] : [beside(feel.left), beside(feel.right)];
-    if (c > 0 && Math.max(feel.left, feel.right) >= reach) {
-      // Something ahead and a side clear: round it on that side (the freer one), without braking as if it were standing still.
-      const side = feel.left >= feel.right ? 1 : -1;
-      steer = clamp(steer + P.avoid * P.pass * side * c, -1, 1);
-      want = Math.min(want, (feel.aheadSpeed ?? P.passSpeed) + Math.sqrt(2 * P.passBrake * Math.max(0, feel.ahead - P.room)));
+    // A way past on each side: open well beyond what's ahead, and wide enough for the car.
+    const open = (near: number, wide: number) => near > feel.ahead + P.passBeyond && wide * Math.sin(FEELER_ANGLE) > P.passWidth;
+    const [nl, nr] = [feel.nearLeft ?? feel.left, feel.nearRight ?? feel.right];
+    const [goL, goR] = [open(nl, feel.left), open(nr, feel.right)];
+    d.passFor = Math.max(0, d.passFor - dt);
+    if (c === 0 && d.passFor === 0) d.passSide = 0;
+    if (c > 0 && Math.abs(err) > P.bendFrom && (feel.aim ?? 0) >= Math.min(reach, dist(aim, cop.p))) {
+      // The way it's turning is clear: a bend, taken at the speed for it.
+      want = Math.min(want, P.passSpeed + Math.sqrt(2 * P.passBrake * Math.max(0, feel.ahead - room)));
+    } else if (c > 0 && (goL || goR)) {
+      // Something ahead and a way past: round it on the side it has already taken, else the freer one (the one it's heading for, if they're much the same).
+      const sameish = Math.abs(Math.min(nl, reach) - Math.min(nr, reach)) < P.passBeyond;
+      if (!d.passSide || !(d.passSide > 0 ? goL : goR)) d.passSide = goL !== goR ? (goL ? 1 : -1) : sameish && Math.abs(err) > 0.02 ? Math.sign(err) : nl >= nr ? 1 : -1;
+      d.passFor = P.passKeep;
+      // Gently while it's far off, hard once it's close.
+      steer = clamp(steer + P.avoid * P.pass * d.passSide * c * Math.min(1, 1.5 * c), -1, 1);
+      want = Math.min(want, Math.max(P.passSpeed, feel.aheadSpeed ?? 0) + Math.sqrt(2 * P.passBrake * Math.max(0, feel.ahead - room)));
     } else {
       const away = r - l || (c > 0 ? Math.sign(steer || 1) : 0);
       steer = clamp(steer + P.avoid * (away * Math.max(l, r, c)), -1, 1);
-      want = Math.min(want, Math.sqrt(2 * P.closing * Math.max(0, feel.ahead - P.room)));
+      want = Math.min(want, Math.max(0, feel.aheadSpeed ?? 0) + Math.sqrt(2 * P.closing * Math.max(0, feel.ahead - room)));
     }
     // The other cops: round them, and not into the one in front.
     const clear = keepClear(cop, others);
@@ -254,7 +286,7 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
 function turnRound(d: Driver, cop: Moving, order: Order, err: number, dt: number, out: DriveInput) {
   const P = PURSUIT;
   d.turnRest = Math.max(0, d.turnRest - dt);
-  if (order.set || d.backing > 0 || d.turnRest > 0 || !(d.turning > 0 || Math.abs(err) > (d.turnSide ? P.turnDone : P.turnFrom))) {
+  if (order.set || order.on || d.backing > 0 || d.turnRest > 0 || !(d.turning > 0 || Math.abs(err) > (d.turnSide ? P.turnDone : P.turnFrom))) {
     d.turnSide = 0;
     return;
   }

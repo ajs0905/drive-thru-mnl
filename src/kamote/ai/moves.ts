@@ -10,6 +10,7 @@
 import type { Moving } from '../pursuit';
 import type { Ahead } from './director';
 import type { Driver } from './driver';
+import type { Trail } from './trail';
 
 export type MoveName = 'shunt' | 'pit' | 'swipe' | 'ram' | 'pin' | 'intercept';
 
@@ -26,7 +27,7 @@ export type MoveName = 'shunt' | 'pit' | 'swipe' | 'ram' | 'pin' | 'intercept';
 export const PURSUIT_MOVES = {
   same: 0.8,
   shunt: { along: [-14, -3] as [number, number], side: [0, 2] as [number, number], speed: 8, for: 1.6, push: 4 },
-  pit: { along: [-9.5, -1] as [number, number], side: [0.3, 5] as [number, number], speed: 8, for: 2.8, push: 3, corner: 0.75, beside: -3.8, clear: 2.2, reach: 6 },
+  pit: { along: [-9.5, -1] as [number, number], side: [0.3, 5] as [number, number], speed: 8, for: 3.6, push: 2.5, corner: 0.35, beside: -3.8, clear: 2.2, reach: 6 },
   swipe: { along: [-4.5, 4] as [number, number], side: [1.2, 6.5] as [number, number], speed: 6, for: 1.3, push: 1.5 },
   ram: { along: [-4.5, 4] as [number, number], side: [1.2, 6.5] as [number, number], speed: 6, for: 1.4, push: 3 },
   pin: { speed: 3, near: 12, for: 1.2, push: 3, rest: 1.5 },
@@ -51,12 +52,29 @@ export interface Tactic {
   charge?: boolean;
   place?: number;
   calm?: boolean;
+  /** The line the player drove (while a cop sees them), and the road's room to the player's left and right (m): the cops behind follow the one, spread over the other. */
+  trail?: Trail | null;
+  room?: [number, number];
 }
 
-/** Cops following behind hang back for the ones in front: this much (m) each, at most `most` (so a full chase isn't one heap on the player's bumper). */
-export const QUEUE = { each: 5.5, most: 28 };
-export function queueBack(place: number): number {
-  return Math.min(QUEUE.most, Math.max(0, place) * QUEUE.each);
+/**
+ * The cops with nothing to do yet hang back in support: rows of two behind the lead, each
+ * row `each` m further back plus `perSpeed` s of the player's speed, the second of a row
+ * `stagger` of that behind the first, at most `most` m; `lane` m to each side as far as the
+ * road goes. With under `two` m between the lanes, one behind the other.
+ */
+export const QUEUE = { each: 9.5, perSpeed: 0.18, stagger: 0.45, most: 90, lane: 2.3, two: 3.2 };
+export function queueBack(place: number, speed = 0, room: [number, number] = [QUEUE.lane, QUEUE.lane]): number {
+  if (place <= 0) return 0;
+  const row = QUEUE.each + QUEUE.perSpeed * Math.max(0, speed);
+  const abreast = queueLane(1, room) - queueLane(2, room) >= QUEUE.two;
+  return Math.min(QUEUE.most, abreast ? Math.ceil(place / 2) * row + (place % 2 ? 0 : row * QUEUE.stagger) : place * row * 0.85);
+}
+
+/** And how far to the left of the player's line (m). */
+export function queueLane(place: number, room: [number, number] = [QUEUE.lane, QUEUE.lane]): number {
+  if (place <= 0) return 0;
+  return place % 2 ? Math.min(QUEUE.lane, Math.max(0, room[0])) : -Math.min(QUEUE.lane, Math.max(0, room[1]));
 }
 
 /** Following with nothing on: this far behind (m, plus seconds of the player's speed). */

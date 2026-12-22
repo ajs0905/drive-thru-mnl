@@ -129,7 +129,8 @@ describe('the rhythm', () => {
     expect(new Set(plays(1))).toEqual(new Set(['nudge']));
     const top = plays(4);
     top.forEach((p, i) => p !== 'roadblock' && p !== 'hammer' && i && expect(p).not.toBe(top[i - 1]));
-    expect(new Set(top).size).toBeGreaterThan(6);
+    // Beside those set up ahead: these six.
+    expect(new Set(top)).toEqual(new Set(['pit', 'curb', 'squeeze', 'check', 'rolling', 'box']));
     expect(new Set(plays(2))).not.toContain('box');
   });
 });
@@ -163,7 +164,7 @@ describe('a play', () => {
       }
     }
     expect(held).toBeGreaterThan(tacticsAt(4).hold[0]);
-    expect(held).toBeLessThan(tacticsAt(4).hold[1] + 0.5);
+    expect(held).toBeLessThan(tacticsAt(4).hold[1] + DIRECTOR.haltFor + 0.5);
     expect(halted).toBeGreaterThan(0);
     expect(pushed).toBeGreaterThan(0);
   });
@@ -177,18 +178,43 @@ describe('a play', () => {
     }
   });
 
-  it('set up out of sight, has the rest only follow until it has come and gone', () => {
+  it('set up out of sight, goes on beside the others: the rest keep making their own', () => {
     let busy = true;
     const c = chase(4, 6, { setUps: { set: (p) => (p === 'headon' || p === 'roadblock' ? [50] : null), busy: () => busy } });
-    for (let t = 0; t < 60 && c.d.phase !== 'set'; t += DT) c.step();
-    expect(c.d.phase).toBe('set');
-    for (let t = 0; t < 5; t += DT) {
+    for (let t = 0; t < 60 && !c.d.setup; t += DT) c.step();
+    expect(c.d.setup).not.toBeNull();
+    let struck = 0;
+    for (let t = 0; t < 40; t += DT) {
       c.step();
-      expect(c.cops.every((k) => c.d.part(k.id).move === null && !c.d.part(k.id).in)).toBe(true);
+      if (c.d.phase === 'strike') struck++;
     }
+    expect(struck).toBeGreaterThan(0);
+    expect(c.d.setup).not.toBeNull();
     busy = false;
     c.step();
-    expect(c.d.phase).toBe('follow');
+    expect(c.d.setup).toBeNull();
+  });
+
+  it('starts nothing new with the player nearly at one set up ahead', () => {
+    const c = chase(4, 6, { setUps: { set: (p) => (p === 'headon' || p === 'roadblock' ? [50] : null), busy: () => true, near: () => true } });
+    for (let t = 0; t < 60 && !c.d.setup; t += DT) c.step();
+    for (let t = 0; t < 20; t += DT) c.step();
+    for (let t = 0; t < 10; t += DT) {
+      c.step();
+      expect(c.d.phase).not.toBe('strike');
+    }
+  });
+
+  it('a block is given up once the player has turned off and left its front cop behind', () => {
+    const c = chase(4, 8);
+    const front = () => c.d.play?.cops.find((k) => k.slot.startsWith('ahead'));
+    for (let t = 0; t < 200 && !(front() && c.d.phase === 'form' && c.cops.find((k) => k.id === front()!.id)!.p[0] > c.player.p[0] + 1); t += DT) c.step();
+    c.step();
+    const play = c.d.play!;
+    expect(play).not.toBeNull();
+    for (const k of c.cops) k.p = [c.player.p[0] - 25, 0];
+    c.step(true);
+    expect(c.d.play).not.toBe(play);
   });
 
   it('sets no roadblock soon after a hit, and no play at all for a player nobody sees', () => {
@@ -209,6 +235,35 @@ describe('a play', () => {
       blind.step();
       expect(blind.d.play).toBeNull();
     }
+  });
+});
+
+describe('the pack', () => {
+  it('has at most two at the rear corners with the one behind, the rest in rows further back, each with a place of its own', () => {
+    for (const level of [1, 2, 3, 4, 5]) {
+      const c = chase(level, 8);
+      for (let t = 0; t < 30; t += DT) {
+        c.step();
+        const support = c.cops.map((k) => c.d.part(k.id)).filter((p) => !p.in);
+        const flankers = support.filter((p) => p.slot !== 'behind' && p.fit !== 'scout');
+        expect(flankers.length).toBeLessThanOrEqual(2);
+        expect(new Set(flankers.map((p) => p.slot)).size).toBe(flankers.length);
+        const queue = support.filter((p) => p.slot === 'behind').map((p) => p.queue);
+        expect(new Set(queue).size).toBe(queue.length);
+      }
+    }
+  });
+
+  it('moves the next one up when a closer cop drops out', () => {
+    const c = chase(4, 7);
+    for (let t = 0; t < 4; t += DT) c.step();
+    const back = () => c.cops.map((k) => c.d.part(k.id)).filter((p) => !p.in && p.slot === 'behind').map((p) => p.queue);
+    const was = Math.max(...back());
+    const lead = c.cops.find((k) => c.d.part(k.id).slot === 'behind' && c.d.part(k.id).queue === 0)!;
+    c.cops.splice(c.cops.indexOf(lead), 1);
+    for (let t = 0; t < 1; t += DT) c.step();
+    expect(back()).toContain(0);
+    expect(Math.max(...back())).toBeLessThanOrEqual(was);
   });
 });
 

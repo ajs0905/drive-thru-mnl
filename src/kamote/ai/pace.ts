@@ -14,9 +14,9 @@ import { aheadSlot, slotPoint, type Moving, type SlotName } from '../pursuit';
 
 export const PACE = {
   /** Shares of the player's top speed and pull (engine force for the weight) by alert level. */
-  top: [1.04, 1.1, 1.14, 1.18, 1.2],
-  pull: [1, 1.08, 1.15, 1.22, 1.25],
-  kind: { 'patrol-sedan': 1, 'highway-sedan': 1.04, 'light-suv': 0.97, 'heavy-suv': 0.94, 'ram-pickup': 1 } satisfies Record<CopId, number>,
+  top: [1.1, 1.15, 1.2, 1.24, 1.27],
+  pull: [1.06, 1.15, 1.22, 1.3, 1.33],
+  kind: { 'patrol-sedan': 1, 'highway-sedan': 1.06, 'light-suv': 0.98, 'heavy-suv': 0.97, 'ram-pickup': 1 } satisfies Record<CopId, number>,
   /** Never less than this share of the car's own top speed and pull (so a chase is still a chase). */
   least: 0.8,
   /** More of both when far, by level: none within `near` m of where it's going, all of it from `farAt` m; a spot ahead counts `overtake` m more while the cop is behind the player (it has to get past), and one getting into place for a play `forming` m more until it's there. Out of sight, at least `unseen` of it. */
@@ -28,7 +28,7 @@ export const PACE = {
   unseen: 0.5,
   /** It changes at most this much a second, so it never jumps; over `strike` it's still catching up: no moves. */
   ease: 0.3,
-  strike: 0.12,
+  strike: 0.19,
   /** From this level on, the Heavy SUVs are no slower than the rest and corner like the sedans. */
   suvsFrom: 5,
 };

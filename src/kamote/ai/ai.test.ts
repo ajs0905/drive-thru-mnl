@@ -13,8 +13,9 @@ import type { Route } from '../../routing/route';
 import { PURSUIT, slotPoint, type Moving } from '../pursuit';
 import { PARK, pursue, SWING } from './brain';
 import { CROWD, keepClear } from './crowd';
-import { CLEAR, cornerSpeed, newDriver, planFrom, setRoute, takeRoute } from './driver';
+import { CLEAR, cornerSpeed, newDriver, planFrom, setRoute, takeRoute, type Feelers } from './driver';
 import { tacticFor } from './moves';
+import { Trail } from './trail';
 import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec } from './pace';
 
 const DT = 1 / 60;
@@ -39,7 +40,7 @@ describe('the pace', () => {
         // Next to the player it's a little quicker than them, never by much (the slowest car gets the closest to that).
         const super_ = pacedSpec(COPS[id], PLAYER_CARS.supercar, level).tuning.topSpeed / PLAYER_CARS.supercar.tuning.topSpeed;
         expect(super_).toBeGreaterThan(0.95);
-        expect(super_).toBeLessThan(1.3);
+        expect(super_).toBeLessThan(1.35);
       }
     }
   });
@@ -50,8 +51,10 @@ describe('the pace', () => {
       expect(sedan[i].tuning.topSpeed).toBeGreaterThan(sedan[i - 1].tuning.topSpeed);
       expect(pull(sedan[i])).toBeGreaterThanOrEqual(pull(sedan[i - 1]));
     }
-    expect(sedan[0].tuning.topSpeed / hatch.tuning.topSpeed).toBeLessThan(1.1);
-    expect(pull(sedan[0]) / pull(hatch)).toBeLessThan(1.1);
+    expect(sedan[0].tuning.topSpeed / hatch.tuning.topSpeed).toBeLessThan(1.11);
+    expect(pull(sedan[0]) / pull(hatch)).toBeLessThan(1.11);
+    // The Highway Sedan is the quickest of them.
+    for (const id of COP_IDS) if (id !== 'highway-sedan') expect(pacedSpec(COPS['highway-sedan'], hatch, 3).tuning.topSpeed).toBeGreaterThan(pacedSpec(COPS[id], hatch, 3).tuning.topSpeed);
   });
 
   it('has the Heavy SUVs corner like the sedans once they are the chasers (level 5), and not before', () => {
@@ -100,7 +103,7 @@ describe('cops near each other', () => {
   it('drives no faster than it can still brake for the one in front', () => {
     const close = keepClear(cop, [{ p: [8, 0], heading: 0, speed: 12 }]);
     const far = keepClear(cop, [{ p: [24, 0], heading: 0, speed: 12 }]);
-    expect(close.most).toBeGreaterThanOrEqual(12);
+    expect(close.most).toBeGreaterThan(9);
     expect(close.most).toBeLessThan(20);
     expect(far.most).toBeGreaterThan(close.most);
     // Behind it, or well to the side: not its problem.
@@ -148,14 +151,57 @@ describe('what a cop does', () => {
   });
 
   it('turns round ahead of a player coming at it fast, in time to go their way; not for a slow one, or charging them', () => {
-    const run = (speed: number, charge = false) => {
+    const run = (speed: number, charge = false, from = 130) => {
       const d = newDriver();
-      pursue(d, at([60, 0], Math.PI, 12), at([0, 0], 0, speed), true, TOP, DT, input(), undefined, 'behind', 'usual', { ...tacticFor(3, false), charge });
+      pursue(d, at([from, 0], Math.PI, 12), at([0, 0], 0, speed), true, TOP, DT, input(), undefined, 'behind', 'usual', { ...tacticFor(3, false), charge });
       return d.mode;
     };
     expect(run(25)).toBe('turn');
     expect(run(SWING.faster - 3)).not.toBe('turn');
     expect(run(25, true)).not.toBe('turn');
+    // Too late to get round: out of the way first, not side on across their nose.
+    expect(run(25, false, 60)).not.toBe('turn');
+  });
+
+  it('caught across the player in front of them, it clears their line instead of stopping there', () => {
+    for (const heading of [Math.PI / 2, -Math.PI / 2, Math.PI * 0.9]) {
+      const d = newDriver();
+      const out = pursue(d, at([30, 0.5], heading, 2), at([0, 0], 0, 20), true, TOP, DT, input(), undefined, 'behind', 'usual', tacticFor(3, false));
+      expect(d.mode).toBe('close');
+      expect(out.throttle, `${heading}`).toBeGreaterThan(0);
+    }
+  });
+
+  it("follows the way the player drove, not a straight line at them, spread over the road's lanes", () => {
+    // The player went ahead, then left round a corner.
+    const trail = new Trail();
+    for (let x = 0; x <= 40; x += 1) trail.push([x, 0]);
+    for (let y = 1; y <= 25; y += 1) trail.push([40, y]);
+    const player = at([40, 25], Math.PI / 2, 15);
+    const aimOf = (place: number) => {
+      const d = newDriver();
+      pursue(d, at([5, 0], 0, 15), player, true, TOP, DT, input(), undefined, 'behind', 'usual', { ...tacticFor(4, false), trail, room: [5, 5], place });
+      return d.aim;
+    };
+    // Still on the road it's on, not cutting the corner.
+    expect(Math.abs(aimOf(0)[1])).toBeLessThan(1);
+    expect(aimOf(0)[0]).toBeGreaterThan(10);
+    expect(Math.abs(aimOf(2)[1] - aimOf(1)[1])).toBeGreaterThan(2);
+  });
+
+  it('goes round what is ahead on the way that is open, and stays with that side', () => {
+    const drive = (feel: Feelers, d = newDriver()) => pursue(d, at([0, 0], 0, 20), at([150, 0], 0, 20), false, TOP, DT, input(), feel);
+    const ahead = { ahead: 14, left: 9, right: 9, aheadSpeed: 0 };
+    expect(drive({ ...ahead, nearLeft: Infinity, nearRight: 15 }).steer).toBeGreaterThan(0);
+    expect(drive({ ...ahead, nearLeft: 15, nearRight: Infinity }).steer).toBeLessThan(0);
+    // Now both are: the side it has taken.
+    const d = newDriver();
+    drive({ ...ahead, nearLeft: Infinity, nearRight: 15 }, d);
+    expect(drive({ ...ahead, nearLeft: 24, nearRight: Infinity }, d).steer).toBeGreaterThan(0);
+    // Hemmed in behind something moving, it slows to its speed; behind something standing, it stops.
+    const shut = { ahead: 8, left: 3, right: 3, nearLeft: 8, nearRight: 8 };
+    expect(drive({ ...shut, aheadSpeed: 18 }).brake).toBe(0);
+    expect(drive({ ...shut, aheadSpeed: 0 }).brake).toBeGreaterThan(0.5);
   });
 
   it('parks where the queue ends by a stopped player, and where it can get no closer', () => {

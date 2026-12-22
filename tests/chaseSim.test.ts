@@ -20,12 +20,17 @@ beforeAll(async () => {
 
 describe('a whole chase', () => {
   it('keeps on a Hot Hatch at level 4, and none of the cops gets stuck', () => {
-    const s = runChase(RAPIER, map, { level: 4, car: PLAYER_CARS['hot-hatch'], seconds: 60, seed: 'test', pace: 24 });
-    expect(s.near1).toBeGreaterThan(0.45);
-    expect(s.stuck).toBeLessThan(0.08);
-    expect(s.longestStuck).toBeLessThan(6);
-    expect(s.copOnCop).toBeLessThan(0.2);
-  }, 60_000);
+    let [near, time] = [0, 0];
+    for (const seed of ['test', 'a', 'g']) {
+      const s = runChase(RAPIER, map, { level: 4, car: PLAYER_CARS['hot-hatch'], seconds: 60, seed, pace: 24 });
+      near += s.near1 * s.counted;
+      time += s.counted;
+      expect(s.stuck).toBeLessThan(0.08);
+      expect(s.longestStuck).toBeLessThan(6);
+      expect(s.copOnCop).toBeLessThan(0.2);
+    }
+    expect(near / time).toBeGreaterThan(0.55);
+  }, 90_000);
 
   it('lets the player roll the chasing cops over, driving into their sides at an angle', () => {
     const tiltOf = (b: RAPIER.RigidBody) => {
@@ -76,6 +81,42 @@ describe('a whole chase', () => {
     // Most go over (a wall or another cop is in the way now and then).
     expect(hits.filter((tilt) => tilt > 75).length / hits.length).toBeGreaterThan(0.6);
   });
+
+  it('keeps the cops apart behind a player on the move, only a few of them close', () => {
+    const at = new Map<number, { time: number; p: [number, number]; heading: number; gap: number; v: number }>();
+    let [all, over, frames, crowd] = [0, 0, 0, 0];
+    let frame = -1;
+    const count = () => {
+      const now = [...at.values()].filter((c) => c.time === frame && c.gap < 70 && c.v > 12);
+      if (now.length < 2) return;
+      frames++;
+      if (now.filter((c) => c.gap < 9).length > 4) crowd++;
+      for (const a of now) {
+        all++;
+        const [c, s] = [Math.cos(a.heading), Math.sin(a.heading)];
+        // Another's middle well inside where this car is (4.8 by 1.9 m).
+        if (now.some((b) => b !== a && Math.abs((b.p[0] - a.p[0]) * c + (b.p[1] - a.p[1]) * s) < 4.4 && Math.abs(-(b.p[0] - a.p[0]) * s + (b.p[1] - a.p[1]) * c) < 1.7)) over++;
+      }
+    };
+    for (const seed of ['m0', 'm1', 'm2'])
+      runChase(RAPIER, map, {
+        level: 4,
+        car: PLAYER_CARS.supercar,
+        seconds: 50,
+        seed,
+        pace: 30,
+        street: true,
+        unbustable: true,
+        watch: ({ time, id, gap, cop, player }) => {
+          if (time !== frame) count();
+          frame = time;
+          at.set(id, { time, p: [cop.p[0], cop.p[1]], heading: cop.heading, gap, v: Math.abs(player.speed) });
+        },
+      });
+    expect(frames).toBeGreaterThan(300);
+    expect(over / all).toBeLessThan(0.05);
+    expect(crowd / frames).toBeLessThan(0.03);
+  }, 120_000);
 
   it('keeps up with the Supercar at level 2, in Patrol Sedans', () => {
     const s = runChase(RAPIER, map, { level: 2, car: PLAYER_CARS.supercar, seconds: 60, seed: 'd', pace: 34 });

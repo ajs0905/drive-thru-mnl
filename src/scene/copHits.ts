@@ -1,10 +1,11 @@
 /**
  * The cops' hits on the new car physics: what a strike (kamote/tactics.ts `PUSH`) adds to
  * the cars' own weights and speeds. A push where the cop touches the player's car, not a
- * spin or a shove set on it: into the rear corner it swings the tail out and the car turns
- * round its front, into the doors it goes sideways. While it's being turned its assists let
- * go for a moment (physics/car.ts `knocked`), then hold again, so countersteering catches
- * it. The player into a cop's rear corner turns the cop round too, by the hit alone.
+ * spin or a shove set on it: into the doors it goes sideways; a PIT is a push that builds
+ * up while the cop leans on the rear corner (`leanPit`), a wrestle the player can win by
+ * steering against it or braking out of it. At full pressure the car's assists let go for a
+ * moment (physics/car.ts `knocked`) and the tail comes round, then they hold again, so
+ * countersteering catches it. The player into a cop's rear corner turns the cop round too, by the hit alone.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { MoveName } from '../kamote/ai/moves';
@@ -75,19 +76,36 @@ function pushCar(b: RAPIER.RigidBody, along: number, ahead: number, left: number
 }
 
 /**
+ * A step of `dt` s of a cop's PIT, on the player's `side` (+1 left) at alert `level`, with the
+ * pressure so far (0 to 1) and the player's steering (-1 to 1, + left): the new pressure. The
+ * tail is pushed out by it, less while the player steers against it; at 1 it goes
+ * (and it's over: 1 is the end of it).
+ */
+export function leanPit(world: RAPIER.World, cop: RAPIER.RigidBody, player: RAPIER.RigidBody, side: number, level: number, pressure: number, steer: number, dt: number): number {
+  const P = PUSH.pit;
+  const touch = touchOf(world, player, cop);
+  if (!touch || Math.abs(touch.side) < PUSH.beside || touch.along > P.behind) return Math.max(0, pressure - dt / P.fades);
+  const [v, o] = [player.linvel(), cop.linvel()];
+  const into = Math.max(0, (o.x - v.x) * touch.nx + (o.z - v.z) * touch.nz);
+  const weight = Math.min(P.weight[1], Math.max(P.weight[0], Math.sqrt(cop.mass() / player.mass())));
+  // The nose goes toward the cop as the tail goes away from it: steering away from the cop holds it.
+  const held = 1 - P.fight * Math.min(1, Math.max(0, -side * steer));
+  const now = Math.min(1, pressure + (dt / pushAt(P.takes, level)) * weight * held * Math.min(1.5, 0.7 + into / P.speed));
+  pushCar(player, Math.min(touch.along, P.at), 0, -side * pushAt(P.lean, level) * now * weight * held * dt);
+  if (now >= 1) knockedAbout(player, pushAt(P.loose, level));
+  return now;
+}
+
+/**
  * A cop's strike, touching: `side`, the side of the player's car the cop is on (+1 its left),
- * at alert `level`. Did it land? A PIT, a swipe and a ram only against the car's side: from
+ * at alert `level`. Did it land? A swipe and a ram only against the car's side: from
  * right behind it's a bump like any other, and the cop has to get beside the car first.
  */
 export function landStrike(world: RAPIER.World, cop: RAPIER.RigidBody, player: RAPIER.RigidBody, move: MoveName, side: number, level: number): boolean {
   const touch = touchOf(world, player, cop);
   if (move !== 'shunt' && move !== 'intercept' && Math.abs(touch?.side ?? 0) < PUSH.beside) return false;
   const at = touch?.along ?? 0;
-  if (move === 'pit') {
-    // Where it touches, but at least a little behind the middle: a PIT always turns the car.
-    pushCar(player, Math.min(at, PUSH.pit.behind), 0, -side * pushAt(PUSH.pit.push, level));
-    knockedAbout(player, pushAt(PUSH.pit.loose, level));
-  } else if (move === 'ram') {
+  if (move === 'ram') {
     pushCar(player, at * PUSH.ram.share, 0, -side * pushAt(PUSH.ram.push, level));
     rollPush(player, side * pushAt(PUSH.ram.roll, level));
   } else if (move === 'swipe') pushCar(player, at * PUSH.swipe.share, 0, -side * pushAt(PUSH.swipe.push, level));

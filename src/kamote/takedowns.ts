@@ -88,11 +88,12 @@ export const WEIGHT = {
 
 /**
  * The pickup's hit that wrecks the player's car: at `closing` m/s between them or more (60 km/h),
- * at least `overlap` m of their widths meeting. `soon`: it's looked for this long (s) before
+ * at least `overlap` m of their widths meeting, and the two facing each other by at least
+ * `facing` (1: head on; its nose in the car's side is a hard hit, not a wreck). `soon`: it's looked for this long (s) before
  * the hit, for the slow motion. The wreck is thrown up (`lift`, m/s), round (`spin`) and over
  * (`roll`, rad/s) on top of the crash itself.
  */
-export const TOTAL = { closing: 16.7, overlap: 0.6, soon: 0.16, lift: 3.4, spin: 3.2, roll: 3 };
+export const TOTAL = { closing: 16.7, overlap: 0.6, facing: 0.6, soon: 0.16, lift: 3.4, spin: 3.2, roll: 3 };
 
 /** A car on the ground: where, which way it points, how it moves (m/s, map) and its half width and half length (m). */
 export interface Solid {
@@ -102,8 +103,8 @@ export interface Solid {
   half: [number, number];
 }
 
-/** How a charging car's nose meets another car, both going on as they are: in how long (s; under 0: past it or never), how fast (m/s) and over how much of their widths (m). */
-export function noseMeets(ram: Solid, car: Solid): { in: number; closing: number; overlap: number } {
+/** How a charging car's nose meets another car, both going on as they are: in how long (s; under 0: past it or never), how fast (m/s), over how much of their widths (m), and how squarely they face each other (1: head on, 0: into its side, -1: from behind). */
+export function noseMeets(ram: Solid, car: Solid): { in: number; closing: number; overlap: number; facing: number } {
   const [c, s] = [Math.cos(ram.heading), Math.sin(ram.heading)];
   const turn = car.heading - ram.heading;
   const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
@@ -113,12 +114,12 @@ export function noseMeets(ram: Solid, car: Solid): { in: number; closing: number
   const gap = dx * c + dy * s - ram.half[1] - (cos * car.half[1] + sin * car.half[0]);
   const time = closing > 0.1 ? Math.max(gap, 0) / closing : -1;
   const left = -dx * s + dy * c - (-vx * s + vy * c) * Math.max(0, time);
-  return { in: dx * c + dy * s > 0 ? time : -1, closing, overlap: ram.half[0] + cos * car.half[0] + sin * car.half[1] - Math.abs(left) };
+  return { in: dx * c + dy * s > 0 ? time : -1, closing, overlap: ram.half[0] + cos * car.half[0] + sin * car.half[1] - Math.abs(left), facing: -Math.cos(turn) };
 }
 
 /** Would that meeting wreck the car? */
-export function wrecks(m: { in: number; closing: number; overlap: number }): boolean {
-  return m.in >= 0 && m.closing >= TOTAL.closing && m.overlap >= TOTAL.overlap;
+export function wrecks(m: { in: number; closing: number; overlap: number; facing: number }): boolean {
+  return m.facing >= TOTAL.facing && m.in >= 0 && m.closing >= TOTAL.closing && m.overlap >= TOTAL.overlap;
 }
 
 /** The slow motion of that crash: at most `coming` s of it before the hit and `shown` s after (real time); time runs at `before`, then from `from` up to `to` of its usual speed. */
