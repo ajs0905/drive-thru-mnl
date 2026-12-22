@@ -2,7 +2,8 @@
  * The parked cars in the physics world, run once per frame by ParkedPhysics.tsx (Drive
  * mode). Kept out of the component so it can be tested in the real physics engine. The
  * roadblocks' loose pieces (cones, drums, barricades, signs) use the same pool, with
- * their own bodies and radius (`PoolOptions`).
+ * their own bodies and radius (`PoolOptions`). On the new car physics a parked car runs on
+ * the car model once it's hit (`createCar`, parkedBodies.ts).
  *
  * - Only the cars within `PARKED.physicsRadius` of the player are bodies (a pool,
  *   refreshed every few frames). They start asleep on their spots and wake when hit.
@@ -17,6 +18,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { createParkedBody, isMoved, poolFor, shouldReturn } from '../car/parked';
 import { yawForHeading } from '../car/spawn';
+import type { HitCar } from './hitCar';
 import type { ParkedPoses } from './parkedPoses';
 
 /** Something with a spot in the world: a parked car, a cone. */
@@ -30,6 +32,8 @@ export interface Placed {
 export interface PoolOptions<T extends Placed> {
   /** Makes the body for an item, on its spot and asleep (default: a parked car's). */
   createBody?: (rapier: typeof RAPIER, world: RAPIER.World, item: T, groundY: number) => RAPIER.RigidBody;
+  /** Or the car it is, on the new car physics (parkedBodies.ts): `beforeStep` runs the ones that are awake. */
+  createCar?: (rapier: typeof RAPIER, world: RAPIER.World, item: T, groundY: number) => HitCar;
   /** Items within this distance of the player are bodies, and leave the pool this much farther out (m). */
   radius?: number;
   margin?: number;
@@ -54,6 +58,8 @@ export type OnScreen = (x: number, y: number, z: number) => boolean;
 
 export class ParkedPool<T extends Placed = { p: [number, number]; rot: number; v: number }> {
   readonly bodies = new Map<number, RAPIER.RigidBody>();
+  /** The cars on the new car physics, by index like their bodies. */
+  private readonly hitCars = new Map<number, HitCar>();
   private readonly hidden = new Map<number, number>();
   private readonly cleared = new Set<number>();
   private readonly grid = new Map<string, number[]>();
@@ -64,6 +70,7 @@ export class ParkedPool<T extends Placed = { p: [number, number]; rot: number; v
   private readonly poses: ParkedPoses;
   private readonly groundY: number;
   private readonly createBody: (rapier: typeof RAPIER, world: RAPIER.World, item: T, groundY: number) => RAPIER.RigidBody;
+  private readonly createCar?: PoolOptions<T>['createCar'];
   private readonly radius?: number;
   private readonly margin?: number;
   private readonly max?: number;
@@ -82,6 +89,7 @@ export class ParkedPool<T extends Placed = { p: [number, number]; rot: number; v
     this.poses = poses;
     this.groundY = groundY;
     this.createBody = opts.createBody ?? (createParkedBody as unknown as (rapier: typeof RAPIER, world: RAPIER.World, item: T, groundY: number) => RAPIER.RigidBody);
+    this.createCar = opts.createCar;
     this.radius = opts.radius;
     this.margin = opts.margin;
     this.max = opts.max;
@@ -103,6 +111,11 @@ export class ParkedPool<T extends Placed = { p: [number, number]; rot: number; v
     const n = Math.ceil(r / CELL);
     const [cx, cy] = [Math.floor(x / CELL), Math.floor(y / CELL)];
     for (let gx = cx - n; gx <= cx + n; gx++) for (let gy = cy - n; gy <= cy + n; gy++) yield* this.grid.get(`${gx},${gy}`) ?? [];
+  }
+
+  /** Before each physics step: the cars that have been hit, on their tires and springs (`player`'s car can push them along). */
+  beforeStep(player: RAPIER.RigidBody | null, dt: number) {
+    for (const car of this.hitCars.values()) car.step(this.world, player, dt);
   }
 
   /** One frame: `player` in map space, after the physics step. */
@@ -148,6 +161,7 @@ export class ParkedPool<T extends Placed = { p: [number, number]; rot: number; v
         body.setRotation({ x: 0, y: hy, z: 0, w: hw }, false);
         body.setLinvel({ x: 0, y: 0, z: 0 }, false);
         body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+        this.hitCars.get(i)?.start();
         body.sleep();
         this.hidden.delete(i);
         poses.clear(i);
@@ -166,17 +180,28 @@ export class ParkedPool<T extends Placed = { p: [number, number]; rot: number; v
       if (want.has(i)) continue;
       this.world.removeRigidBody(body);
       this.bodies.delete(i);
+      this.hitCars.delete(i);
       this.hidden.delete(i);
       this.resting.delete(i);
       poses.clear(i); // only moved cars that are off screen get here: back on their spot
     }
-    for (const i of want) if (!this.bodies.has(i)) this.bodies.set(i, this.createBody(this.rapier, this.world, cars[i], this.baseY(cars[i])));
+    for (const i of want) if (!this.bodies.has(i)) this.bodies.set(i, this.make(i));
+  }
+
+  private make(i: number): RAPIER.RigidBody {
+    const { rapier, world, createCar } = this;
+    const [item, y] = [this.cars[i], this.baseY(this.cars[i])];
+    if (!createCar) return this.createBody(rapier, world, item, y);
+    const car = createCar(rapier, world, item, y);
+    this.hitCars.set(i, car);
+    return car.body;
   }
 
   /** Leaving Drive mode: remove the bodies; every car back on its spot. */
   dispose() {
     for (const body of this.bodies.values()) if (this.world.getRigidBody(body.handle)) this.world.removeRigidBody(body);
     this.bodies.clear();
+    this.hitCars.clear();
     this.poses.clearAll();
   }
 }

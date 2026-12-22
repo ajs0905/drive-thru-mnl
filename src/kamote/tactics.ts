@@ -25,6 +25,29 @@ export const TACTICS = {
   gap: [7.5, 6.5, 5.5, 5, 5],
 };
 
+/**
+ * The same strikes on the new car physics (scene/copHits.ts): a push where the cop touches
+ * the player's car (m/s of its own weight, by level), on top of the cars' own hit.
+ *
+ * - `pit`: sideways at the rear corner (at least `behind` m from the middle), so the tail
+ *   swings out; for `loose` s the car's assists let it go round.
+ * - `swipe`, `ram`: sideways, `share` of the way from the middle to where it touches (a door,
+ *   not a corner: it's shoved more than turned); a ram rolls it too.
+ * - `shunt`: ahead and a little aside, at the back bumper (`at` m).
+ * - `corner`: the player into a cop's rear corner (behind `behind` m, from beside it: at least
+ *   `aside` times as far to the side as behind): the hit turns the cop round, its assists
+ *   letting go for `loose` s. No push of its own.
+ */
+export const PUSH = {
+  pit: { push: [1.1, 1.5, 1.8, 2.1, 2.2], loose: [0.2, 0.25, 0.3, 0.35, 0.38], behind: -1.2 },
+  swipe: { push: [1, 1.4, 1.8, 2.2, 2.4], share: 0.35 },
+  ram: { push: [2.4, 2.8, 3.2, 3.8, 4], roll: [1.6, 2, 2.6, 3.2, 3.4], share: 0.35 },
+  shunt: { push: [0.6, 1, 1.4, 1.8, 2], aside: [0.3, 0.5, 0.7, 0.9, 1], at: -1.8 },
+  corner: { loose: 0.1, behind: -0.8, aside: 0.35 },
+};
+/** A strike's number at `level`. */
+export const pushAt = at;
+
 export const shuntSpin = (level: number) => at(TACTICS.shunt.spin, level);
 export const pitSpin = (level: number) => at(TACTICS.pit.spin, level);
 export const swipeShove = (level: number) => at(TACTICS.swipe.shove, level);

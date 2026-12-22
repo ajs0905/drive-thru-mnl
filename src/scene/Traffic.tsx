@@ -243,7 +243,8 @@ function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vect
       carRotation(a.heading, a.pitch, q);
     }
     // Hit, on the new physics: its own car model's wheels and brake lights.
-    const car = body ? bodies.cars.get(a.id) : undefined;
+    const hit = body ? bodies.cars.get(a.id) : undefined;
+    const car = hit?.car;
     const look = lookOf(built.looks, a);
     // Knocked loose, the wheels roll with how fast the body moves along its length.
     const rolling = body ? body.linvel().x * Math.cos(a.heading) - body.linvel().z * Math.sin(a.heading) : null;
@@ -311,7 +312,7 @@ function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vect
     const yaw = yawForHeading(a.heading);
     flat.setFromAxisAngle(up, yaw);
     size.set(a.width, 1, a.len);
-    const ground = (body ? (car && bodies.loose.get(a.id)?.ground) || roadY(sim, a) : pos.y) + SHADOW_LIFT.contact;
+    const ground = (body ? (bodies.loose.has(a.id) && hit?.ground) || roadY(sim, a) : pos.y) + SHADOW_LIFT.contact;
     if (pos.distanceToSquared(camera) < LOOK_ROUND * LOOK_ROUND) look.around.update(city.rapier, city.walls, pos.x, pos.y, pos.z, Math.sin(yaw), Math.cos(yaw), a.len / 2, night, city.shades, dt);
     base.compose(lampAt.set(pos.x, ground, pos.z), flat, size);
     built.blobs.setMatrixAt(blobs++, base);

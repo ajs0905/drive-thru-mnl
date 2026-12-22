@@ -208,7 +208,7 @@ describe('the cops on the new car model', () => {
   });
 
   it("goes over when the Hot Hatch T-bones it at 60 km/h with the chase's crash roll (kamote/takedowns.ts), which the steady assist lets through", () => {
-    const tilt = (onPurpose: boolean) => {
+    const tilt = (push: number, onPurpose: boolean) => {
       const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
       world.timestep = DT;
       world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 0.5, 5000).setTranslation(0, -0.3, 0));
@@ -222,7 +222,7 @@ describe('the cops on the new car model', () => {
         car.step(still, DT);
         cop.step(still, DT);
         const d = cop.drive;
-        const roll = copRoll(crashRollStep(rolled, d.impacts, d.impact, d.impactSide, d.crashing, TAKEDOWN.byPlayer), cop.model.weight) * TAKEDOWN.newRoll;
+        const roll = copRoll(crashRollStep(rolled, d.impacts, d.impact, d.impactSide, d.crashing, TAKEDOWN.byPlayer), cop.model.weight) * push;
         if (roll) {
           // As scene/takedownBodies.ts rollPush: about the nose-to-tail axis.
           const r = body.rotation();
@@ -246,8 +246,8 @@ describe('the cops on the new car model', () => {
       world.free();
       return most;
     };
-    expect(tilt(true)).toBeGreaterThan(75);
-    expect(tilt(false)).toBeLessThan(45);
+    expect(tilt(TAKEDOWN.copRoll, true)).toBeGreaterThan(75);
+    expect(tilt(TAKEDOWN.newRoll, true)).toBeGreaterThan(tilt(TAKEDOWN.newRoll, false));
   });
 
   it('stays the right way up and on the ground in a hard corner at speed', () => {

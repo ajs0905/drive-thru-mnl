@@ -283,11 +283,11 @@ export function Car({
     const roll = crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing);
     if (session?.bigHits) rollPush(b, roll * (s.car ? TAKEDOWN.newRoll : 1));
     // A crash the player drove into a traffic or parked car: Kamote Mode's reckless driving,
-    // and a parked car hit hard into its side rolls (traffic rolls in trafficBodies.ts `knock`).
+    // and on the old physics a parked car hit hard into its side rolls (on the new, hitCar.ts does it).
     if (s.drive.impacts > s.carImpacts) {
       const hit = droveIntoCar(w, b, s.before);
       if (hit && session) countCarHit(session);
-      if (hit?.userData === PARKED_BODY) {
+      if (hit?.userData === PARKED_BODY && !s.car) {
         const v = hit.linvel();
         knockOver(hit, s.before[0] - v.x, s.before[1] - v.z);
       }

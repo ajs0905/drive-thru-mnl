@@ -177,6 +177,9 @@ export const LAUNCH = 0.8;
 /** ABS keeps the grip the corner needs and brakes with what's left, but with at least this share of the tire's grip (braking into a corner still turns the car, as the old one did). */
 const ABS_FLOOR = 0.35;
 
+/** Knocked about (`CarModel.knocked`): the assists come back over `back` s, and for `noDrift` s after them only the handbrake starts a drift. */
+export const LOOSE = { back: 0.25, noDrift: 1.6 };
+
 /** At speed, the front wheels turn at most this many times their tires' peak slip angle away from where the front of the car is going. */
 export const STEER_SLIP = 1.15;
 
@@ -289,6 +292,21 @@ export class CarModel {
   /** In a crash (set by the game each step, playerCar.ts): the tires' sideways force acts at the ground, so a hard hit from the side can trip the car over. */
   crashing = false;
 
+  /** Knocked about (`knocked`): the assists that hold it straight let go for this long (s), and a slide doesn't start a drift for this long. */
+  private loose = -LOOSE.back;
+  private hitFor = 0;
+
+  /**
+   * Hit so it should turn (a PIT, the player into a cop's rear corner): for `time` s the
+   * stability help and yaw control let the car go, then come back; and for `LOOSE.noDrift` s
+   * more the slide isn't taken for a drift, so countersteering catches it on full grip.
+   */
+  knocked(time: number) {
+    this.loose = Math.max(this.loose, time);
+    this.hitFor = Math.max(this.hitFor, time + LOOSE.noDrift);
+    if (this.drifting && this.amount < 0.5) this.drifting = false;
+  }
+
   /** A roll given on purpose since the last step (a takedown, a hard crash): the steady assist leaves it be. */
   letRoll() {
     this.lastSpin = null;
@@ -368,6 +386,8 @@ export class CarModel {
     this.amount = 0;
     this.grip = 1;
     this.held = 0;
+    this.loose = -LOOSE.back;
+    this.hitFor = 0;
     this.onGround = 0;
     this.lastVel = null;
     this.lastSpin = null;
@@ -443,6 +463,11 @@ export class CarModel {
       const limited = clamp(steerAngle, heading - most, heading + most);
       steerAngle = lerp(steerAngle, limited, clamp((along - 6) / 8, 0, 1) * h.assists.steer);
     }
+
+    // Just knocked about: the assists hold it less for a moment.
+    this.loose = Math.max(-LOOSE.back, this.loose - dt);
+    this.hitFor = Math.max(0, this.hitFor - dt);
+    const hold = clamp(-this.loose / LOOSE.back, 0, 1);
 
     // --- Drift: the handbrake starts it.
     this.updateDrift(input, flat, bodySlip, dt);
@@ -577,7 +602,7 @@ export class CarModel {
     const fast = clamp((flat - DRIFT.calm) / (DRIFT.fast - DRIFT.calm), 0, 1);
     const driftGrip = 1 - (1 - table(REAR, (into * 4 + (Math.abs(yawRate) + Math.abs(bodySlip)) * 0.5) * this.amount)) * lerp(DRIFT.loose, DRIFT.looseFast, fast) * clamp(tw.driftHelp * setup.drift, 0, 1.5);
     // Yaw control: out of a drift, the rear grips more the more the car slides (not on the handbrake).
-    const yawGrip = input.handbrake ? 1 : 1 + Math.min(0.35, (flat / 30) * Math.abs(bodySlip) * h.assists.yawControl * assist) * (1 - this.amount);
+    const yawGrip = input.handbrake ? 1 : 1 + Math.min(0.35, (flat / 30) * Math.abs(bodySlip) * h.assists.yawControl * assist * hold) * (1 - this.amount);
     for (let i = 0; i < n; i++) {
       const wh = h.wheels[i];
       const ws = this.wheels[i];
@@ -696,7 +721,7 @@ export class CarModel {
       if (Math.abs(turnIn) > Math.abs(wanted)) wanted = turnIn;
       const extra = yawRate - wanted;
       // Only take out spin the car didn't ask for.
-      if (Math.abs(extra) > 0.12 && Math.sign(extra) === Math.sign(yawRate)) ch.applyTorqueImpulse(scale(up, -(extra - Math.sign(extra) * 0.12) * h.assists.stability * assist * 6 * izz * dt));
+      if (Math.abs(extra) > 0.12 && Math.sign(extra) === Math.sign(yawRate)) ch.applyTorqueImpulse(scale(up, -(extra - Math.sign(extra) * 0.12) * h.assists.stability * assist * hold * 6 * izz * dt));
     }
 
     // --- The low-speed help: a stop finishes at a steady rate, a coasting car rolls to a stop, the handbrake going straight slows it.
@@ -739,7 +764,7 @@ export class CarModel {
     // In: the handbrake at speed, or the car sliding past `slide`. On: the handbrake, or the slide times the gas over `slide`.
     // Ours, as the live game: with the steering let go it ends (the car straightens up).
     if (!this.drifting) {
-      this.drifting = flat > DRIFT.from && (input.handbrake || (Math.abs(slip) > DRIFT.slide && Math.abs(input.steer) >= 0.1));
+      this.drifting = flat > DRIFT.from && (input.handbrake || (this.hitFor <= 0 && Math.abs(slip) > DRIFT.slide && Math.abs(input.steer) >= 0.1));
       if (this.drifting && this.amount === 0) this.entry = flat;
     } else this.drifting = flat > DRIFT.end && (input.handbrake || (Math.abs(slip) * gas > DRIFT.slide && Math.abs(input.steer) >= 0.1));
     this.amount = clamp(this.amount + (this.drifting ? DRIFT.rise : -DRIFT.fall) * dt, 0, 1);

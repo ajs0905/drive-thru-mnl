@@ -25,6 +25,8 @@ import { PATROL, type Unit } from '../kamote/units';
 import { drivePassing, openGaps, PASSING, passRoadblock, roadblockAhead, ROADBLOCKS, sampleAcross, type ChaseRoadblock, type Gap } from '../kamote/roadblocks';
 import { copBody, notACar, separate, spotFree } from './clearSpot';
 import type { CopReport, DriveSession } from './driveSession';
+import { landStrike, playerHitsCop } from './copHits';
+import { DRIVER, rubCar } from './hitCar';
 import { rollPush, shove, spin, touchingBody } from './takedownBodies';
 import { copHandling, copPace, GameCar, NEW_LIFT } from '../physics/playerCar';
 
@@ -130,6 +132,8 @@ const newSim = (unit: Unit, vc: VehicleController | null, car: GameCar | null, c
   /** HP left, and the crash going on's damage so far. */
   hp: COP_HP[unit.kind],
   tally: newCrashTally(),
+  /** On its side or roof: its body scrapes instead of sliding (hitCar.ts `rubCar`). */
+  tipped: false,
   /** The crash going on (its crash counter), and whether the player's car is in it. */
   crashId: -1,
   byPlayer: false,
@@ -174,6 +178,7 @@ export class CopBody {
       this.s = newSim(unit, vc, null, collider);
     } else {
       const car = new GameCar(rapier, world, body, copHandling(unit.kind), WEIGHT.base);
+      rubCar(rapier, car, false);
       for (const c of car.colliders) session.copColliders.add(c.handle);
       resetOnGround(world, rapier, body, spec, groundY, start, NEW_LIFT);
       this.s = newSim(unit, null, car, car.colliders[0]);
@@ -365,6 +370,12 @@ export class CopBody {
     if (would && meet.in < TOTAL.soon) game.wreckComing();
   }
 
+  /** Is it coming the other way than the player (its rotation `r`)? */
+  private headOn(r: { x: number; y: number; z: number; w: number }): boolean {
+    const h = headingOfDirection(2 * (r.x * r.z + r.w * r.y), 1 - 2 * (r.x * r.x + r.y * r.y));
+    return Math.cos(h - this.session.car.heading) < -0.5;
+  }
+
   /** Before each physics step. */
   step() {
     const w = this.world;
@@ -380,7 +391,8 @@ export class CopBody {
     const inChase = chasing || unit.role === 'block';
     const alert = game.chase?.level ?? 1;
     // Its weight for what it's doing, eased in (the body is made light; the rest is added mass).
-    const doing = unit.role === 'disabled' ? 'disabled' : unit.role === 'block' ? 'roadblock' : s.driver.move || s.driver.stopping || unit.role === 'ambush' || unit.charge > 0 ? 'attack' : 'cruise';
+    const doing = unit.role === 'disabled' ? 'disabled' : unit.role === 'block' ? 'roadblock' : s.driver.move || s.driver.stopping || unit.role === 'ambush' || unit.charge > 0 ? (s.car && this.headOn(r) ? 'headOn' : 'attack') : 'cruise';
+    if (s.car && upY < DRIVER.tipped !== s.tipped) rubCar(rapier, s.car, (s.tipped = !s.tipped));
     const target = weightFor(unit.kind, doing);
     s.weight += clamp(target - s.weight, -WEIGHT.ease * dt, WEIGHT.ease * dt);
     if (Math.abs(s.weight - s.massAt) > 0.02) {
@@ -503,7 +515,8 @@ export class CopBody {
         if (move && move !== 'pin' && pb && s.collider && session.bigHits && !session.hold && touchingBody(w, s.collider, pb)) {
           // The side the cop is on (+1 its left): a PIT pushes the tail the other way, so the nose turns toward the cop; a ram or a swipe pushes the car away.
           const side = s.driver.moveSide;
-          if (move === 'pit') spin(pb, pitSpin(alert) * side);
+          if (s.car) landStrike(w, b, pb, move, side, alert);
+          else if (move === 'pit') spin(pb, pitSpin(alert) * side);
           else if (move === 'ram') {
             shove(pb, side, ramShove(alert));
             rollPush(pb, ramRoll(alert) * side);
@@ -532,15 +545,18 @@ export class CopBody {
     this.drive(driven, alert, input, dt);
     // Crashes: HP lost by what it hit; a hard one can roll it (a heavy car less).
     if (s.drive.impacts !== s.crashId) [s.crashId, s.byPlayer] = [s.drive.impacts, false];
+    const pb0 = playerBody?.current;
     if (s.drive.crashing && s.collider) {
       const hit = hitShare(w, s.collider, playerBody?.current ?? null, session, cop, !!s.driver.move);
+      // The player into its rear corner: it's turned round.
+      if (hit.player && !s.byPlayer && s.car && pb0 && !s.driver.move && playerHit(player, cop, b.linvel(), Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]))) playerHitsCop(w, pb0, b);
       s.byPlayer ||= hit.player;
       s.hp -= crashDamageStep(s.tally, s.drive.impacts, s.drive.impact, hit.share, true);
     }
     if (inChase) {
       // Hit by the player, it rolls easily; crashing into anything else, much less.
       const roll = s.byPlayer ? crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing, TAKEDOWN.byPlayer) : crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing) * TAKEDOWN.otherRoll;
-      rollPush(b, copRoll(roll, s.weight) * (s.car ? TAKEDOWN.newRoll : 1));
+      rollPush(b, copRoll(roll, s.weight) * (s.car ? TAKEDOWN.copRoll : 1));
       // Out of HP, or lying on its side or roof (or stuck leaning, still) a moment: disabled.
       s.tiltedFor = tiltStep(s.tiltedFor, upY, cop.speed, dt);
       if (!s.disabled && disabledBy(s.hp, s.tiltedFor)) {

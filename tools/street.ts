@@ -12,6 +12,7 @@ import type { GameSession } from '../src/game/session';
 import { propLists } from '../src/geometry/dressing';
 import type { MapData, Point } from '../src/map/types';
 import type { DriveSession } from '../src/scene/driveSession';
+import { PARKED_CARS } from '../src/scene/parkedBodies';
 import { ParkedPool, type Placed, type PoolOptions } from '../src/scene/parkedPool';
 import { PARKED_Y, ParkedPoses } from '../src/scene/parkedPoses';
 import { PROP_POOL, PROP_Y, propItem } from '../src/scene/propBodies';
@@ -49,7 +50,7 @@ export class Street {
       room: parkingRoom(map.roads, map.parked ?? []),
       signals: game.signals,
     });
-    this.pools.push(this.pool(map.parked ?? [], PARKED_Y));
+    this.pools.push(this.pool(map.parked ?? [], PARKED_Y, oldPhysics ? undefined : (PARKED_CARS as unknown as PoolOptions<Placed>)));
     this.pools.push(this.pool(propLists(map.dressing ?? []).knock.map(propItem), PROP_Y, PROP_POOL as unknown as PoolOptions<Placed>));
   }
 
@@ -59,6 +60,7 @@ export class Street {
 
   /** Before each physics step. */
   step(player: RAPIER.RigidBody, session: DriveSession) {
+    for (const pool of this.pools) pool.beforeStep(player, this.world.timestep);
     stepTraffic(this.traffic, this.bodies, this.world, this.rapier, player, session.cops.values(), session.copColliders);
   }
 

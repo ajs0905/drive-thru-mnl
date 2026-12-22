@@ -23,7 +23,7 @@ import { GameCar, NEW_LIFT, playerHandling } from '../src/physics/playerCar';
 import { GameSession, type CarState } from '../src/game/session';
 import { seeded } from '../src/map/hash';
 import type { MapData } from '../src/map/types';
-import { crashRollStep, newCrashRoll } from '../src/kamote/takedowns';
+import { crashRollStep, newCrashRoll, TAKEDOWN } from '../src/kamote/takedowns';
 import { anchorPose } from '../src/routing/graph';
 import { CopBody } from '../src/scene/copBody';
 import { DriveSession } from '../src/scene/driveSession';
@@ -248,7 +248,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     if (car) car.step(inputFromKeys(steer()), dt);
     else stepVehicle(sim.vc, sim.body, sim.spec, sim.state, inputFromKeys(steer()), dt);
     const push = crashRollStep(roll, sim.state.impacts, sim.state.impact, sim.state.impactSide, sim.state.crashing);
-    if (session.bigHits) rollPush(sim.body, push);
+    if (session.bigHits) rollPush(sim.body, push * (car ? TAKEDOWN.newRoll : 1));
     const t0 = performance.now();
     for (const b of bodies.values()) b.cop.step();
     sum.ms += performance.now() - t0;

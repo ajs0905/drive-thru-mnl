@@ -43,6 +43,20 @@ describe('separate, cars only', () => {
     expect([prop, parked, traffic, cop].map(skip)).toEqual([true, false, false, false]);
   });
 
+  it("shares the speed two cars close in at by their weights, instead of stopping both dead", () => {
+    const w = world();
+    const car = carBox(w, 0);
+    const parked = carBox(w, 4, PARKED_BODY);
+    car.setLinvel({ x: 0, y: 0, z: 25 }, true);
+    // One step to find the contact, 40 cm in; then it's pushed out.
+    w.step();
+    car.setLinvel({ x: 0, y: 0, z: 25 }, true);
+    parked.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    expect(separate(w, car, notACar(noCops))).toBe(true);
+    expect(car.linvel().z).toBeCloseTo(12.5, 0);
+    expect(parked.linvel().z).toBeCloseTo(12.5, 0);
+  });
+
   it('lets a car at 80 km/h knock a prop aside instead of stopping it dead', () => {
     const w = world();
     const car = carBox(w, 0);

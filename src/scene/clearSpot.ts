@@ -6,7 +6,8 @@
  *   (car/resetSpot.ts `free`), so a reset never puts a car inside another.
  * - `separate`: a car sunk into another more than the solver lets through (two cops
  *   squeezing the player, a cop respawned onto a car) is pushed back out along the contact,
- *   each taking half when both can move, and its speed into the other taken off. Only
+ *   each taking half when both can move, and the speed they close in at shared by their
+ *   weights (it was taken off both, so a fast hit stopped the player dead). Only
  *   other cars (`notACar` as its skip): a car at speed sinks that far into a prop in one
  *   step, and the push then stopped it dead, as if the prop were a wall.
  */
@@ -85,18 +86,24 @@ export function separate(world: RAPIER.World, body: RAPIER.RigidBody, skip?: (ot
     const [ux, uz] = [nx / flat, nz / flat];
     const share = other.isDynamic() ? 0.5 : 1;
     const out = (depth - CLEAR.keep) * share;
-    push(body, -ux, -uz, out);
-    if (other.isDynamic()) push(other, ux, uz, out);
+    move(body, -ux * out, -uz * out);
+    if (other.isDynamic()) move(other, ux * out, uz * out);
+    // Closing in on each other still: both at the speed they'd share by weight.
+    const [v, o] = [body.linvel(), other.linvel()];
+    const [mine, theirs] = [v.x * ux + v.z * uz, o.x * ux + o.z * uz];
+    if (mine > theirs) {
+      const [m, k] = [body.mass(), other.isDynamic() ? other.mass() : Infinity];
+      const shared = k === Infinity ? theirs : (mine * m + theirs * k) / (m + k);
+      body.setLinvel({ x: v.x + ux * (shared - mine), y: v.y, z: v.z + uz * (shared - mine) }, true);
+      if (k !== Infinity) other.setLinvel({ x: o.x + ux * (shared - theirs), y: o.y, z: o.z + uz * (shared - theirs) }, true);
+    }
     moved = true;
   }
   return moved;
 }
 
-/** Moves a body `by` m along (nx, nz) on the ground, and takes off its speed back the other way. */
-function push(b: RAPIER.RigidBody, nx: number, nz: number, by: number) {
+/** Moves a body over the ground (m, three.js x and z). */
+function move(b: RAPIER.RigidBody, dx: number, dz: number) {
   const t = b.translation();
-  b.setTranslation({ x: t.x + nx * by, y: t.y, z: t.z + nz * by }, true);
-  const v = b.linvel();
-  const into = v.x * nx + v.z * nz;
-  if (into < 0) b.setLinvel({ x: v.x - nx * into, y: v.y, z: v.z - nz * into }, true);
+  b.setTranslation({ x: t.x + dx, y: t.y, z: t.z + dz }, true);
 }

@@ -8,7 +8,8 @@
  *   sideways: a big side hit can flip a car, the player's or a cop's. A cop rolls more easily
  *   hit by the player's car (`byPlayer`) and less crashing into anything else
  *   (`otherRoll`); a heavier cop rolls less (`copRoll`: divided by the square root of its
- *   weight, so a cop braced for a move still goes over from a good hit). Normal driving is untouched.
+ *   weight, so a cop braced for a move still goes over from a good hit). The new car
+ *   physics needs harder pushes (`newRoll`, `copRoll`). Normal driving is untouched.
  * - **Cop HP** (`COP_HP`, by car): crashes cost a cop HP, `damage.per` for each m/s of speed
  *   change over `damage.from`, by what it hit: the player's car (most, and more again into
  *   its side), another cop, traffic and the like, or a wall. A cop making a move (heavy,
@@ -19,7 +20,8 @@
  *   that too, lightly under `smoke.light` of its HP, heavily under `smoke.heavy`.
  * - **Weight** (`WEIGHT`, a share of the car's own mass, eased in over a moment): a cop just
  *   driving is lighter (the player's hits throw it about); making a move or blocking the
- *   road ahead it's heavier, the SUVs much heavier; parked at a roadblock, the light cars
+ *   road ahead it's heavier, the SUVs much heavier (about its own weight coming at the
+ *   player head on); parked at a roadblock, the light cars
  *   can be shoved aside and the heavy SUVs can't.
  * - **Totaled** (`TOTAL`): level 5's rammer, the pickup, wrecks the player's car if it hits it
  *   with its nose at speed while charging: the chase is over (kamote/chase.ts `total`), shown
@@ -33,8 +35,10 @@ export const TAKEDOWN = {
   /** A cop hit by the player's car rolls more easily (`byPlayer`); one crashing into anything else, only `otherRoll` of the usual. */
   byPlayer: { from: 4, roll: 0.55, most: 6 },
   otherRoll: 0.5,
-  /** On the new car physics a car's suspension and tires hold its body up harder than the old one's did, so a crash's roll push is this many times stronger (a cop T-boned at 60 km/h still goes over). */
+  /** On the new car physics a car's suspension and tires hold its body up harder than the old one's did, so a crash's roll push on the player's is this many times stronger. */
   newRoll: 1.6,
+  /** And on a cop's (a Patrol Sedan T-boned at 60 km/h goes over, a heavy SUV at 90). */
+  copRoll: 2.8,
   /**
    * Tilted past 75 degrees (the car's up vector's height under `tiltUp`, cos 75) for
    * `tiltFor` s, just long enough for a car rolling over onto its wheels again to make it;
@@ -61,12 +65,14 @@ export const SMOKE = { light: 0.5, heavy: 0.25 };
 /**
  * Weights, as shares of each car's own mass. `base`: what its body is made with (the
  * lightest it gets); `cruise`: just driving; `attack`: making a move or blocking ahead, by
- * car; `roadblock`: parked at a roadblock, by car. `ease`: how fast it changes (share per s).
+ * car; `headOn`: the same, coming the other way; `roadblock`: parked at a roadblock, by car. `ease`: how fast it changes (share per s).
  */
 export const WEIGHT = {
   base: 0.7,
   cruise: 0.75,
   attack: { 'patrol-sedan': 1.4, 'highway-sedan': 1.5, 'light-suv': 1.8, 'heavy-suv': 2.5, 'ram-pickup': 3 } as Record<CopId, number>,
+  /** Coming at the player head on (new physics): about its own weight, so a hit at 60 km/h each stops you and throws you back 20 or so, not 50. The pickup wrecks the car anyway. */
+  headOn: { 'patrol-sedan': 1, 'highway-sedan': 1, 'light-suv': 0.95, 'heavy-suv': 0.95, 'ram-pickup': 3 } as Record<CopId, number>,
   roadblock: { 'patrol-sedan': 0.8, 'highway-sedan': 0.85, 'light-suv': 1.4, 'heavy-suv': 3, 'ram-pickup': 3 } as Record<CopId, number>,
   ease: 3,
 };
@@ -202,8 +208,8 @@ export function crashDamageStep(t: CrashTally, impacts: number, impact: number, 
 }
 
 /** A cop's weight (share of its own mass) for what it's doing. */
-export function weightFor(kind: CopId, doing: 'cruise' | 'attack' | 'roadblock' | 'disabled'): number {
-  return doing === 'attack' ? WEIGHT.attack[kind] : doing === 'roadblock' ? WEIGHT.roadblock[kind] : doing === 'disabled' ? 1 : WEIGHT.cruise;
+export function weightFor(kind: CopId, doing: 'cruise' | 'attack' | 'headOn' | 'roadblock' | 'disabled'): number {
+  return doing === 'headOn' ? WEIGHT.headOn[kind] : doing === 'attack' ? WEIGHT.attack[kind] : doing === 'roadblock' ? WEIGHT.roadblock[kind] : doing === 'disabled' ? 1 : WEIGHT.cruise;
 }
 
 /** A car's spec at a weight (a share of its mass): heavier, its engine and brakes stronger to match, so it drives the same. */
@@ -238,6 +244,8 @@ export function crashRollStep(t: CrashRoll, impacts: number, impact: number, sid
   if (!crashing || impact <= 0) return 0;
   const share = Math.max(-1, Math.min(1, side / impact));
   const want = -crashRoll(impact, curve) * share;
+  // Only ever more of it: the tires dragging the car back as the crash goes on don't take its roll away.
+  if (want * t.rolled > 0 && Math.abs(want) <= Math.abs(t.rolled)) return 0;
   const add = want - t.rolled;
   t.rolled = want;
   return add;

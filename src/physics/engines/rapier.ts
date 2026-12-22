@@ -77,6 +77,9 @@ export function rapierWorld(R: Rapier): PhysWorld {
   };
 }
 
+/** A car meets what it's about to run into this far ahead of it at most (m, by how fast the two close in): at 90 km/h it goes 42 cm in a step, so without it it's that deep inside before anything pushes back. */
+const PREDICT = 1;
+
 /**
  * A car's body boxes (handling.ts `bodyBoxes`; the first carries the car's mass, the others
  * none) on a Rapier body, and the car model's view of it (`CarBody`): its wheel rays only
@@ -86,6 +89,7 @@ export function rapierWorld(R: Rapier): PhysWorld {
 export function carOnBody(R: Rapier, world: RAPIER.World, b: RAPIER.RigidBody, def: CarBodyDef): { body: CarBody; colliders: RAPIER.Collider[] } {
   const h = def.handling;
   const round = h.body.round;
+  b.setSoftCcdPrediction(PREDICT);
   const colliders = bodyBoxes(h).map((box, i) => {
     const [x, y, z] = box.half;
     const r = Math.min(round, x * 0.9, y * 0.9, z * 0.9);

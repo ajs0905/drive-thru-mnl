@@ -3,7 +3,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { PARKED } from '../car/parked';
 import type { ParkedCar } from '../map/types';
 import { ParkedPoses } from './parkedPoses';
-import { ParkedPool } from './parkedPool';
+import { PARKED_CARS } from './parkedBodies';
+import { ParkedPool, type PoolOptions } from './parkedPool';
 
 beforeAll(async () => {
   await RAPIER.init();
@@ -11,13 +12,14 @@ beforeAll(async () => {
 
 const GROUND = 0.2;
 const DT = 1 / 60;
-function setup(cars: ParkedCar[], spawn: [number, number] = [-500, -500]) {
+function setup(cars: ParkedCar[], spawn: [number, number] = [-500, -500], options?: PoolOptions<ParkedCar>) {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.createCollider(RAPIER.ColliderDesc.cuboid(2000, 0.5, 2000).setTranslation(0, GROUND - 0.5, 0));
   const poses = new ParkedPoses();
-  const pool = new ParkedPool(RAPIER, world, cars, poses, GROUND, spawn);
+  const pool = new ParkedPool(RAPIER, world, cars, poses, GROUND, spawn, options);
   const run = (player: [number, number], seconds: number, onScreen = () => true) => {
     for (let i = 0; i < Math.round(seconds / DT); i++) {
+      pool.beforeStep(null, DT);
       world.step();
       pool.update(player, DT, onScreen);
     }
@@ -50,6 +52,27 @@ describe('ParkedPool', () => {
     run([0, 0], 3, () => false); // and settles back to sleep there
     expect(pool.bodies.get(0)!.isSleeping()).toBe(true);
     expect(poses.moved.has(0)).toBe(false);
+  });
+
+  it('runs a hit car on the car model, then sends it home, standing and asleep (new physics)', () => {
+    const { pool, poses, run } = setup([car(10, 0)], undefined, PARKED_CARS);
+    run([0, 0], 0.5);
+    const body = pool.bodies.get(0)!;
+    expect(body.isSleeping()).toBe(true);
+    expect(poses.moved.has(0)).toBe(false);
+    // Over onto its side: 8 m/s sideways and a hard roll.
+    body.setLinvel({ x: 0, y: 1, z: 8 }, true);
+    body.setAngvel({ x: 4, y: 0, z: 0 }, true);
+    run([0, 0], 5);
+    expect(poses.moved.has(0)).toBe(true);
+    const drawn = poses.moved.get(0)!;
+    expect(Math.hypot(drawn.x - 10, drawn.z)).toBeGreaterThan(1);
+    run([0, 0], PARKED.hiddenFor + 3, () => false);
+    expect(poses.moved.has(0)).toBe(false);
+    const [t, r] = [pool.bodies.get(0)!.translation(), pool.bodies.get(0)!.rotation()];
+    expect(Math.hypot(t.x - 10, t.z)).toBeLessThan(0.05);
+    expect(1 - 2 * (r.x * r.x + r.z * r.z)).toBeGreaterThan(0.99);
+    expect(pool.bodies.get(0)!.isSleeping()).toBe(true);
   });
 
   it('stops redrawing a shoved car once it has come to rest (no version bump every frame)', () => {

@@ -251,7 +251,7 @@ describe('traffic on the new car physics', () => {
     expect(a.knocked).toBe(true);
     expect(uprightness(body)).toBeGreaterThan(0.995);
     // Standing on the road: the wheels' centers a tire's radius over it.
-    const model = bodies.cars.get(a.id)!;
+    const model = bodies.cars.get(a.id)!.car;
     for (let i = 0; i < 4; i++) expect(body.translation().y + model.wheel(i).y - GROUND).toBeCloseTo(STREET_HANDLING[a.model].wheelRadius, 1);
     player.setTranslation({ x: player.translation().x + 25, y: GROUND, z: player.translation().z + 25 }, true);
     for (let i = 0; i < 60 * 3 && a.knocked; i++) step();

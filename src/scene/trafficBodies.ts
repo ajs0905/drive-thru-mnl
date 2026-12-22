@@ -11,8 +11,7 @@
  *   is worked out by the physics engine between two cars of their own weights, in the step
  *   they meet. (Kinematic, it would be a wall.)
  * - **Hit** (something it was ready for pushed it off its way): out of the flow, on the new
- *   car model (physics/playerCar.ts `GameCar`, with the traffic's own handling,
- *   `STREET_HANDLING`): it slides, turns and leans on its tires and springs, its driver
+ *   car model (hitCar.ts, with the traffic's own handling, `STREET_HANDLING`): it slides, turns and leans on its tires and springs, its driver
  *   brakes after a moment, and it can roll over from a hard hit into its side. On its side or
  *   roof it lies there until the player is far off. Standing still it sleeps, for free. Once
  *   it has settled upright facing along a lane, it steers back onto it and rejoins the flow
@@ -24,12 +23,11 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
-import { knockRoll, PARKED_MODELS, TRAFFIC_BODY, TRAFFIC_ROLL } from '../car/parked';
+import { knockRoll, PARKED_MODELS, TRAFFIC_BODY } from '../car/parked';
+import { HitCar, touchedBy } from './hitCar';
 import { knockOver } from './takedownBodies';
-import type { DriveInput } from '../car/controls';
 import { yawForHeading } from '../car/spawn';
 import { STREET_HANDLING } from '../physics/handling';
-import { GameCar } from '../physics/playerCar';
 import { closestOnBox, IMPACT, impactOf, leverPoint, type Vec2 } from '../traffic/impact';
 import type { Agent, Obstacle, TrafficSim } from '../traffic/sim';
 import { ROAD_Y } from './cityGeometry';
@@ -55,17 +53,6 @@ export const KNOCKED = { grip: 7, rolling: 1.2, friction: 0.08, angularDamping: 
  * (m/s) in a step, from what it was given: something hit it.
  */
 export const READY = { near: 7, ahead: 0.25, calm: 0.5, pushed: 0.05 };
-/**
- * A hit car's driver (new physics): nothing for `react` s, then on the brakes (`brake`, a
- * share of the pedal) down to `hold` m/s, then the handbrake; off all of it while the
- * player's car pushes it, so it can be shoved out of the way. It's put to sleep once it has
- * stood still (under `still` m/s and rad/s) for `sleep` s, until something touches it. `tipped`:
- * its up vector's height under which it's on its side, off its wheels, where its body scrapes
- * with friction `scrape` (on its wheels it's `KNOCKED.friction`: cars that rub hard don't
- * turn each other in an off-center hit). `rise`: going over, it goes up no faster than this
- * (m/s): it rolls over the road, it isn't thrown into the air.
- */
-export const DRIVER = { react: 0.35, brake: 0.55, hold: 1, still: 0.08, sleep: 0.7, tipped: 0.3, scrape: 0.55, rise: 1.5 };
 /** Kept between steps (no garbage each step): the player as an obstacle, and the cars still around. */
 const PLAYER: Obstacle = { p: [0, 0], speed: 0, heading: 0, half: 2.25 };
 const PLAYER_LIST: Obstacle[] = [PLAYER];
@@ -89,14 +76,8 @@ const ALIVE = new Set<number>();
 export interface Loose {
   at: number;
   still: number;
-  /** How long it has stood still, on the way to sleep (s; new physics). */
-  stood: number;
   vx: number;
   vz: number;
-  /** The ground's height under it when it last had a wheel on it (three.js y), for its shadow. */
-  ground: number;
-  /** On its side or roof (new physics). */
-  tipped: boolean;
 }
 
 /** A car ready to be hit: how long ago something was last near it (s), and the velocity it was given this step (three.js). */
@@ -120,7 +101,7 @@ export interface TrafficBodies {
   old: boolean;
   map: Map<number, RAPIER.RigidBody>;
   /** The new car model of every car with a body (new physics); it only drives the ones that have been hit. */
-  cars: Map<number, GameCar>;
+  cars: Map<number, HitCar>;
   ready: Map<number, Ready>;
   loose: Map<number, Loose>;
   time: number;
@@ -185,8 +166,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
   // What could hit a car in the flow, and the ones it hit in the last step.
   if (!bodies.old) {
     listHitters(bodies, world, player, copColliders ?? NO_COPS);
-    for (const [id, ready] of bodies.ready) knockIfHit(sim, bodies, world, id, ready, player);
-    if (pv) [bodies.vx, bodies.vz] = [pv.x, pv.z];
+    for (const [id, ready] of bodies.ready) knockIfHit(sim, bodies, world, id, ready);
   }
   // Old physics: the player's car, or a knocked car, touching a car still in the flow.
   if (bodies.old && player && pv) {
@@ -263,9 +243,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
       body = world.createRigidBody(rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(a.x, roadY(sim, a), -a.y).setRotation(carRotation(a.heading, a.pitch, q)));
       body.userData = TRAFFIC_BODY;
       bodies.map.set(a.id, body);
-      const car = new GameCar(rapier, world, body, STREET_HANDLING[a.model] ?? STREET_HANDLING[0]);
-      rub(car, rapier, false);
-      bodies.cars.set(a.id, car);
+      bodies.cars.set(a.id, new HitCar(rapier, world, body, STREET_HANDLING[a.model] ?? STREET_HANDLING[0], true));
     } else if (!body) {
       body = world.createRigidBody(rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(a.x, roadY(sim, a), -a.y).setRotation(carRotation(a.heading, a.pitch, q)).setLinearDamping(0.1).setAngularDamping(KNOCKED.angularDamping));
       body.userData = TRAFFIC_BODY;
@@ -352,7 +330,7 @@ function readyStep(sim: TrafficSim, bodies: TrafficBodies, rapier: typeof RAPIER
   }
   carRotation(a.heading, a.pitch, goal);
   // The body moves by its center of mass: where that goes.
-  const model = bodies.cars.get(a.id)!.model;
+  const model = bodies.cars.get(a.id)!.car.model;
   com.set(model.comLocal.x, model.comLocal.y, model.comLocal.z).applyQuaternion(goal);
   const c = body.worldCom();
   Object.assign(ready.v, { x: (a.x + com.x - c.x) / dt, y: (y + com.y - c.y) / dt, z: (-a.y + com.z - c.z) / dt });
@@ -366,55 +344,22 @@ function readyStep(sim: TrafficSim, bodies: TrafficBodies, rapier: typeof RAPIER
 }
 
 /** Was a ready car hit in the last step (pushed off the velocity it was given, by something it was ready for)? Then it's out of the flow, moving as the physics left it. */
-function knockIfHit(sim: TrafficSim, bodies: TrafficBodies, world: RAPIER.World, id: number, ready: Ready, player: RAPIER.RigidBody | null) {
+function knockIfHit(sim: TrafficSim, bodies: TrafficBodies, world: RAPIER.World, id: number, ready: Ready) {
   const body = bodies.map.get(id);
   if (!body) return;
   const v = body.linvel();
   if (Math.hypot(v.x - ready.v.x, v.z - ready.v.z) < READY.pushed) return;
-  const by = touchedBy(world, body, (h) => SEEN.has(h));
-  if (!by) return;
+  if (!touchedBy(world, body, (h) => SEEN.has(h))) return;
   sim.knock(id);
   bodies.ready.delete(id);
   body.setGravityScale(1, true);
   // Fast hits are swept, so it isn't knocked through a wall.
   body.enableCcd(true);
-  bodies.cars.get(id)!.reset();
-  // The player's car hard into its side: it can go over.
-  if (by.handle === player?.handle) knockOver(body, bodies.vx - ready.v.x, bodies.vz - ready.v.z, TRAFFIC_ROLL);
-  bodies.loose.set(id, { at: bodies.time, still: 0, stood: 0, vx: v.x, vz: v.z, ground: body.translation().y, tipped: false });
+  bodies.cars.get(id)!.start(ready.v);
+  bodies.loose.set(id, { at: bodies.time, still: 0, vx: v.x, vz: v.z });
 }
 
-/** How a car's body rubs: hardly on its wheels, scraping along on its side or roof. */
-function rub(car: GameCar, rapier: typeof RAPIER, tipped: boolean) {
-  for (const c of car.colliders) {
-    c.setFriction(tipped ? DRIVER.scrape : KNOCKED.friction);
-    c.setFrictionCombineRule(tipped ? rapier.CoefficientCombineRule.Average : rapier.CoefficientCombineRule.Min);
-  }
-}
-
-const REACTING: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
-const BRAKING: DriveInput = { throttle: 0, brake: DRIVER.brake, steer: 0, handbrake: false };
-const STANDING: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
-/** Pushed: rolling freely (a touch of gas, so the car model doesn't bring the brakes on by itself). */
-const PUSHED: DriveInput = { throttle: 0.06, brake: 0, steer: 0, handbrake: false };
-
-/** The body of `among` this car is touching (in the last step's contacts), if any. */
-function touchedBy(world: RAPIER.World, body: RAPIER.RigidBody, among: (handle: number) => boolean): RAPIER.RigidBody | null {
-  let by: RAPIER.RigidBody | null = null;
-  for (let i = 0; i < body.numColliders() && !by; i++) {
-    const own = body.collider(i);
-    world.contactPairsWith(own, (other) => {
-      const parent = other.parent();
-      if (by || !parent || !among(parent.handle)) return;
-      world.contactPair(own, other, (m) => {
-        if (m.numSolverContacts() > 0) by = parent;
-      });
-    });
-  }
-  return by;
-}
-
-/** A hit car's step: its driver's feet, its car on the new model, asleep once it stands, and back into the flow once it can. */
+/** A hit car's step: its car on the new model (hitCar.ts), and back into the flow once it can. */
 function hitStep(sim: TrafficSim, bodies: TrafficBodies, world: RAPIER.World, rapier: typeof RAPIER, a: Agent, body: RAPIER.RigidBody, player: RAPIER.RigidBody, dt: number) {
   const t = body.translation();
   const r = body.rotation();
@@ -442,18 +387,7 @@ function hitStep(sim: TrafficSim, bodies: TrafficBodies, world: RAPIER.World, ra
       return;
     }
   }
-  if (body.isSleeping()) return;
-  if (upY < KNOCKED.upright && v.y > DRIVER.rise) body.setLinvel({ x: v.x, y: DRIVER.rise, z: v.z }, true);
-  // On its side or roof: only the engine's, sliding on its body.
-  const tipped = upY < DRIVER.tipped;
-  if (tipped !== loose.tipped) rub(car, rapier, (loose.tipped = tipped));
-  if (tipped) return;
-  const pushed = away < KNOCKED.clear && touchedBy(world, body, (h) => h === player.handle) !== null;
-  car.step(pushed ? PUSHED : bodies.time - loose.at < DRIVER.react ? REACTING : along > DRIVER.hold ? BRAKING : STANDING, dt);
-  loose.ground = car.groundY() ?? loose.ground;
-  const still = Math.hypot(v.x, v.y, v.z) < DRIVER.still && Math.hypot(w.x, w.y, w.z) < DRIVER.still;
-  loose.stood = still ? loose.stood + dt : 0;
-  if (loose.stood > DRIVER.sleep) body.sleep();
+  car.step(world, player, dt);
 }
 
 /** Are two colliders touching (the last step's contacts, with at least one point the solver used)? Leaves where in `hitPoint`. */
@@ -504,7 +438,7 @@ function knock(sim: TrafficSim, bodies: TrafficBodies, rapier: typeof RAPIER, a:
   const w = body.angvel();
   if (Math.abs(w.y) > IMPACT.maxSpin) body.setAngvel({ x: w.x, y: Math.sign(w.y) * IMPACT.maxSpin, z: w.z }, true);
   if (rolls) knockOver(body, dx, dz);
-  bodies.loose.set(a.id, { at: bodies.time, still: 0, stood: 0, vx: targetVel[0], vz: targetVel[1], ground: t.y, tipped: false });
+  bodies.loose.set(a.id, { at: bodies.time, still: 0, vx: targetVel[0], vz: targetVel[1] });
   // The hitter keeps what it didn't hand over (only if it was moving into the car at all).
   if (hit.closing > 0.2) hitterBody.setLinvel({ x: hitterVel[0] - hit.impulse[0] / hitterMass, y: hitterVy, z: hitterVel[1] - hit.impulse[1] / hitterMass }, true);
 }

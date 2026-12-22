@@ -4,8 +4,8 @@
  * roadblocks' loose pieces run through it too, with their own `options` and `groundY`.
  */
 import { useFrame, useThree } from '@react-three/fiber';
-import { useRapier } from '@react-three/rapier';
-import { useEffect, useMemo } from 'react';
+import { useBeforePhysicsStep, useRapier, type RapierRigidBody } from '@react-three/rapier';
+import { useEffect, useMemo, type RefObject } from 'react';
 import { Frustum, Matrix4, Sphere, Vector3 } from 'three';
 import { screenTest } from './screenTest';
 import { PARKED_Y, type ParkedPoses } from './parkedPoses';
@@ -17,6 +17,7 @@ export function ParkedPhysics<T extends Placed>({
   spawn,
   options,
   groundY = PARKED_Y,
+  player,
 }: {
   cars: T[];
   poses: ParkedPoses;
@@ -24,11 +25,14 @@ export function ParkedPhysics<T extends Placed>({
   /** Keep this object stable (a module constant): the pool is rebuilt when it changes. */
   options?: PoolOptions<T>;
   groundY?: number;
+  /** The player's car, which can push a hit one along (parked cars on the new physics). */
+  player?: RefObject<RapierRigidBody | null>;
 }) {
   const { world, rapier } = useRapier();
   const controls = useThree((st) => st.controls) as unknown as { target?: Vector3 } | null;
   const pool = useMemo(() => new ParkedPool<T>(rapier, world, cars, poses, groundY, spawn, options), [rapier, world, cars, poses, groundY, spawn, options]);
   useEffect(() => () => pool.dispose(), [pool]);
+  useBeforePhysicsStep((w) => pool.beforeStep(player?.current ?? null, w.timestep));
 
   const view = useMemo(() => ({ frustum: new Frustum(), m: new Matrix4(), sphere: new Sphere(new Vector3(), 3) }), []);
   useFrame(({ camera }, dt) => {

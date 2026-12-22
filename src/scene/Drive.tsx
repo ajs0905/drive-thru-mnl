@@ -42,7 +42,9 @@ import { buildCollision } from '../geometry/collision';
 import { decksOf } from '../geometry/parkingDecks';
 import type { Dressing, MapData, ParkedCar } from '../map/types';
 import { DECK_PROP_POOL, type PropItem } from './deckProps';
+import { PARKED_CARS } from './parkedBodies';
 import type { PoolOptions } from './parkedPool';
+import { OLD_PHYSICS } from './physicsChoice';
 import { Car } from './Car';
 import { Cops } from './Cops';
 import { CopLineup } from './CopLineup';
@@ -68,7 +70,8 @@ import type { GameSession } from '../game/session';
  * The cars in the parking decks' stalls are bodies only this close (m): a deck has cars on
  * every floor, and a pool reaching as far as the street's would make hundreds at once.
  */
-const STALL_POOL: PoolOptions<ParkedCar> = { radius: 28, margin: 8 };
+const STREET_POOL: PoolOptions<ParkedCar> | undefined = OLD_PHYSICS ? undefined : PARKED_CARS;
+const STALL_POOL: PoolOptions<ParkedCar> = { ...STREET_POOL, radius: 28, margin: 8 };
 
 /** Top of the physics ground: about where roads are drawn (0.18 to 0.22 m), so tires sit on them. */
 const GROUND_Y = 0.2;
@@ -215,8 +218,8 @@ export default function Drive({
         </Suspense>
       )}
       {props && <PropPhysics knock={props.knock} broke={props.broke} knockPoses={props.knockPoses} breakPoses={props.breakPoses} debris={props.debris} spawn={spawnAt} car={carBody} />}
-      {parked && map.parked && <ParkedPhysics cars={map.parked} poses={parked} spawn={spawnAt} />}
-      {stalls?.map((s, i) => <ParkedPhysics key={i} cars={s.cars} poses={s.poses} spawn={spawnAt} options={STALL_POOL} />)}
+      {parked && map.parked && <ParkedPhysics cars={map.parked} poses={parked} spawn={spawnAt} options={STREET_POOL} player={carBody} />}
+      {stalls?.map((s, i) => <ParkedPhysics key={i} cars={s.cars} poses={s.poses} spawn={spawnAt} options={STALL_POOL} player={carBody} />)}
       {deckProps && deckProps.items.length > 0 && <ParkedPhysics cars={deckProps.items} poses={deckProps.poses} spawn={spawnAt} options={DECK_PROP_POOL} />}
       {roadblocks && roadblocks.loose.length > 0 && (
         <ParkedPhysics cars={roadblocks.loose} poses={roadblocks.poses} spawn={spawnAt} options={ROADBLOCK_POOL} groundY={ROADBLOCK_Y} />

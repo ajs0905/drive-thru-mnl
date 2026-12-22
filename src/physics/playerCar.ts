@@ -30,6 +30,14 @@ export function rolledOnPurpose(body: RAPIER.RigidBody) {
   ROLLED.add(body.handle);
 }
 
+/** Bodies knocked about since their car's last step (scene/copHits.ts), by handle: for how long (s). */
+const KNOCKED = new Map<number, number>();
+
+/** `body` was hit so it should turn: its car lets go for `time` s (car.ts `CarModel.knocked`). */
+export function knockedAbout(body: RAPIER.RigidBody, time: number) {
+  KNOCKED.set(body.handle, time);
+}
+
 /** How far over the ground a car on the new model is put down (m): its wheels stand on the road, so a hair over it. */
 export const NEW_LIFT = 0.02;
 
@@ -77,7 +85,7 @@ export class GameCar {
   private readonly chassis: CarBody;
   /** Its body's colliders; the first carries the mass. */
   readonly colliders: RAPIER.Collider[];
-  private readonly body: RAPIER.RigidBody;
+  readonly body: RAPIER.RigidBody;
 
   /** `bodyShare`: the share of its mass its body is made with (a cop is made light and given the rest as added mass, for its job: `model.weight`). */
   constructor(R: Rapier, world: RAPIER.World, body: RAPIER.RigidBody, h: Handling, bodyShare = 1) {
@@ -115,6 +123,11 @@ export class GameCar {
     }
     s.lastVel = { x: v.x, y: v.y, z: v.z };
     if (ROLLED.delete(this.body.handle)) this.model.letRoll();
+    const knocked = KNOCKED.get(this.body.handle);
+    if (knocked !== undefined) {
+      this.model.knocked(knocked);
+      KNOCKED.delete(this.body.handle);
+    }
     this.model.crashing = s.crashing;
     this.model.step(this.chassis, input, dt, opts);
     const t = this.model.telemetry;
