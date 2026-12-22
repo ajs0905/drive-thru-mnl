@@ -4,7 +4,7 @@
  * by the player's hit, and whether a cop car is touching the player's.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { knockRoll } from '../car/parked';
+import { KNOCK_ROLL, knockRoll } from '../car/parked';
 import { rolledOnPurpose } from '../physics/playerCar';
 
 /** The body's nose direction on the ground (three.js x and z, length 1). */
@@ -16,10 +16,10 @@ function nose(body: RAPIER.RigidBody): [number, number] {
   return [fx / l, fz / l];
 }
 
-/** A parked or traffic car hit by the player's car moving at (dx, dz) (three.js, m/s): rolled by how hard and side-on the hit was (car/parked.ts `knockRoll`). Returns the roll given (rad/s). */
-export function knockOver(body: RAPIER.RigidBody, dx: number, dz: number): number {
+/** A parked or traffic car hit by the player's car moving at (dx, dz) (three.js, m/s): rolled by how hard and side-on the hit was (car/parked.ts `knockRoll`, by `curve`). Returns the roll given (rad/s). */
+export function knockOver(body: RAPIER.RigidBody, dx: number, dz: number, curve = KNOCK_ROLL): number {
   const [fx, fz] = nose(body);
-  const roll = knockRoll(dx, dz, fx, fz);
+  const roll = knockRoll(dx, dz, fx, fz, curve);
   rollPush(body, roll);
   return roll;
 }

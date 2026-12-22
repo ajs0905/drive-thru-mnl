@@ -16,7 +16,7 @@ import { ParkedPool, type Placed, type PoolOptions } from '../src/scene/parkedPo
 import { PARKED_Y, ParkedPoses } from '../src/scene/parkedPoses';
 import { PROP_POOL, PROP_Y, propItem } from '../src/scene/propBodies';
 import { ROADBLOCK_POOL, ROADBLOCK_Y } from '../src/scene/roadblockBodies';
-import { stepTraffic, trafficBodies } from '../src/scene/trafficBodies';
+import { stepTraffic, trafficBodies, type TrafficBodies } from '../src/scene/trafficBodies';
 import { parkingRoom, TrafficSim } from '../src/traffic/sim';
 import { TRAFFIC_TIERS } from '../src/traffic/tiers';
 
@@ -31,7 +31,7 @@ const VIEW = { near: 25, far: 450, cos: 0.7 };
 
 export class Street {
   readonly traffic: TrafficSim;
-  private readonly bodies = trafficBodies();
+  private readonly bodies: TrafficBodies;
   private readonly pools: ParkedPool<Placed>[] = [];
   private readonly blocks = new Map<number, ParkedPool<Placed>>();
   private readonly rapier: typeof RAPIER;
@@ -39,7 +39,8 @@ export class Street {
   private readonly game: GameSession;
   private readonly from: Point;
 
-  constructor(rapier: typeof RAPIER, world: RAPIER.World, map: MapData, game: GameSession, from: Point) {
+  constructor(rapier: typeof RAPIER, world: RAPIER.World, map: MapData, game: GameSession, from: Point, oldPhysics = false) {
+    this.bodies = trafficBodies(oldPhysics);
     [this.rapier, this.world, this.game, this.from] = [rapier, world, game, from];
     this.traffic = new TrafficSim(game.graph, {
       count: TRAFFIC_TIERS.high.count,
@@ -59,6 +60,11 @@ export class Street {
   /** Before each physics step. */
   step(player: RAPIER.RigidBody, session: DriveSession) {
     stepTraffic(this.traffic, this.bodies, this.world, this.rapier, player, session.cops.values(), session.copColliders);
+  }
+
+  /** Traffic cars that have been hit and aren't back in the flow. */
+  get hit(): number {
+    return this.bodies.loose.size;
   }
 
   /** Once a frame: the parked cars, props and roadblock pieces near the player in and out. */

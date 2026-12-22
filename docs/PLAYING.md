@@ -23,7 +23,7 @@ On a phone held upright, the drive turns sideways to fill the screen; the menus 
 
 Drive BGC's real streets as they're mapped in OpenStreetMap, with less traffic than the real thing (hence the name, and the question mark). Take the flyovers, drift the circles, find shortcuts.
 
-- **Traffic:** 24 to 40 cars around you, by quality tier. They follow the cars ahead, change lanes with the signal on, work their way round the circles, stop at red lights (you don't have to), and steer out of your way when you come at them fast. Bump one and it spins (small cars go further than SUVs, pickups and vans); it gets back in line once it settles.
+- **Traffic:** 24 to 40 cars around you, by quality tier. They follow the cars ahead, change lanes with the signal on, work their way round the circles, stop at red lights (you don't have to), and steer out of your way when you come at them fast. Hit one and it goes the way it was hit (small cars further than SUVs, pickups and vans), its driver brakes, and it gets back in line once it settles. Lean on one and you can push it out of the way.
 - **Things you can hit:** cones, drums and barricades at the edge of the map go flying; the concrete barriers don't move. Street lights, traffic lights, signs, planters, bins and hydrants can be knocked over, waiting sheds and kiosks smashed through. Parked cars can be shoved, and go back to their spots once you look away. Parked cars and traffic are light, and a hard hit into one's side can roll it over; a rolled traffic car lies there until you're far off.
 - **Edge of the map:** the playable area ends at construction hoarding and roadblocks; the city past it is scenery.
 
@@ -110,6 +110,6 @@ Added to the address, for development and bug reports:
 | `?render=always` | Draw every frame, even when nothing changes |
 | `?drive=supercar` | Drive another car than the one picked, for testing (owned or not, nothing is bought): `hot-hatch`, `compact-coupe` or `supercar`, or a Kamote Mode cop car: `patrol-sedan`, `highway-sedan`, `light-suv`, `heavy-suv` or `ram-pickup` |
 | `?chase` | Start a Kamote Mode chase a moment after driving starts (as Go live in KamoteCam does): a patrol car comes after you from behind. `?chase=5` starts at that alert level (the manhunt without the 20 minutes) |
-| `?oldphysics` | Your car and the cops on the old physics (the ray-cast vehicle) instead of the new car model, to compare for a round; a cop driven with `?drive=` always uses the old one |
+| `?oldphysics` | Every car on the old physics (the ray-cast vehicle, and plain boxes for traffic) instead of the new car model, to compare for a round; a cop driven with `?drive=` always uses the old one |
 | `?lab` | The test track for the new car physics instead of the game: pick a car, 60 or 120 Hz, the drive layout, a setup and a few sliders, then drive the straight, skidpads, slalom, drift lot, curbs, ramp, wall, parked cars, traffic and props, or call a cop in for a head-on, a PIT or a lean in |
 | `?cops` | Park the five cop cars in a row behind the start, light bars on; drive about 60 m away to see them switch to their lighter far models |

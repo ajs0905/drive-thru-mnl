@@ -6,7 +6,8 @@
  * off to spin and steer, and soft lamp halos. Past `near` from the camera a car is a
  * 32-triangle box car instead (no wheels or halos to draw). In Kamote Mode, cars pull over
  * for cop cars with their lights on (the drive session's cop reports; traffic/sim.ts `siren`),
- * and cop cars knock traffic about like the player's car does.
+ * and cop cars knock traffic about like the player's car does. A car that's been hit is drawn
+ * from the physics: its body, each wheel on its spring, and its brake lights.
  */
 import { useFrame, useLoader } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
@@ -27,7 +28,8 @@ import { geometryFromArrays } from './meshUtils';
 import { beamFan, beamMaterial, CAR_LIGHT_LIFT, lampsOn } from './lightMaterials';
 import { LOOK as SKY_LOOK } from './look';
 import { stopAt } from './roadLights';
-import { carRotation, roadY, stepTraffic, trafficBodies, type TrafficBodies } from './trafficBodies';
+import { OLD_PHYSICS } from './physicsChoice';
+import { carRotation, clearTraffic, roadY, stepTraffic, trafficBodies, type TrafficBodies } from './trafficBodies';
 import type { DriveSession } from './driveSession';
 
 /** Lamp halos (m and brightness): headlights small and steady, tail lights [idle, braking], turn signals (amber, blinking `blink` times a second). Subtle by day, stronger as the street lights come on. */
@@ -54,13 +56,11 @@ export function Traffic({ game, map, count, near, car, session, walls, shades = 
     [game, map, count],
   );
   const built = useMemo(() => buildTraffic(gltf.scene, Math.max(1, count)), [gltf, count]);
-  const bodies = useMemo(() => trafficBodies(), []);
+  const bodies = useMemo(() => trafficBodies(OLD_PHYSICS), []);
   useEffect(() => () => disposeTraffic(built), [built]);
   useEffect(
     () => () => {
-      for (const b of bodies.map.values()) if (world.getRigidBody(b.handle)) world.removeRigidBody(b);
-      bodies.map.clear();
-      bodies.loose.clear();
+      clearTraffic(bodies, world);
       sim.clear();
     },
     [bodies, sim, world],
@@ -242,10 +242,12 @@ function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vect
       pos.set(a.x, roadY(sim, a), -a.y);
       carRotation(a.heading, a.pitch, q);
     }
+    // Hit, on the new physics: its own car model's wheels and brake lights.
+    const car = body ? bodies.cars.get(a.id) : undefined;
     const look = lookOf(built.looks, a);
     // Knocked loose, the wheels roll with how fast the body moves along its length.
     const rolling = body ? body.linvel().x * Math.cos(a.heading) - body.linvel().z * Math.sin(a.heading) : null;
-    updateLook(look, a, dt, rolling, built.models.parts[a.model].wheelRadius || 0.3);
+    updateLook(look, a, dt, rolling, built.models.parts[a.model].wheelRadius || 0.3, car?.drive.braking ?? false);
     base.compose(pos, q, one);
     // The body leans on its springs (pitch dips the nose, roll lowers the right side), the wheels don't.
     lean.copy(q).multiply(leanX.setFromAxisAngle(X, look.pitch)).multiply(leanZ.setFromAxisAngle(Z, look.roll));
@@ -272,10 +274,12 @@ function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vect
       const spin = look.spin;
       for (let w = 0; w < 4; w++) {
         const [x, y, z] = parts.wheels[w];
-        local.makeRotationX(spin);
+        // (The model lists its wheels in the same order: front left, front right, rear left, rear right.)
+        const own = car?.wheel(w);
+        local.makeRotationX(own ? own.spin : spin);
         if (w % 2 === 1) local.multiply(turnM.makeRotationY(Math.PI));
-        if (w < 2) local.premultiply(turnM.makeRotationY(look.steer));
-        local.setPosition(x, y, z);
+        if (w < 2) local.premultiply(turnM.makeRotationY(own ? own.steer : look.steer));
+        local.setPosition(x, own ? own.y : y, z);
         built.wheels.setMatrixAt(wheels++, turnM.multiplyMatrices(base, local));
       }
 
@@ -307,7 +311,7 @@ function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vect
     const yaw = yawForHeading(a.heading);
     flat.setFromAxisAngle(up, yaw);
     size.set(a.width, 1, a.len);
-    const ground = (body ? roadY(sim, a) : pos.y) + SHADOW_LIFT.contact;
+    const ground = (body ? (car && bodies.loose.get(a.id)?.ground) || roadY(sim, a) : pos.y) + SHADOW_LIFT.contact;
     if (pos.distanceToSquared(camera) < LOOK_ROUND * LOOK_ROUND) look.around.update(city.rapier, city.walls, pos.x, pos.y, pos.z, Math.sin(yaw), Math.cos(yaw), a.len / 2, night, city.shades, dt);
     base.compose(lampAt.set(pos.x, ground, pos.z), flat, size);
     built.blobs.setMatrixAt(blobs++, base);
@@ -363,15 +367,15 @@ function lookOf(looks: Map<number, Look>, a: Agent): Look {
 /**
  * Front wheels eased toward the simulation's steering angle, wheel spin from the distance
  * driven (knocked loose: from `rolling`, the body's speed along its length), brake lights
- * on when slowing or stopped (eased), and the body's lean from its braking and how hard
+ * on when slowing or stopped, or after a hit when its driver brakes (`hitBraking`; eased), and the body's lean from its braking and how hard
  * it's turning.
  */
-function updateLook(look: Look, a: Agent, dt: number, rolling: number | null, wheelRadius: number) {
+function updateLook(look: Look, a: Agent, dt: number, rolling: number | null, wheelRadius: number, hitBraking: boolean) {
   look.spin += (rolling === null ? a.odo - look.odo : rolling * dt) / wheelRadius;
   look.odo = a.odo;
   const steer = a.knocked ? 0 : Math.max(-LOOK.maxSteer, Math.min(LOOK.maxSteer, a.steer));
   look.steer += (steer - look.steer) * Math.min(1, dt * LOOK.steerRate);
-  const braking = !a.knocked && (a.acc < LOOK.brakeFrom || a.v < LOOK.stopped) ? 1 : 0;
+  const braking = (a.knocked ? hitBraking : a.acc < LOOK.brakeFrom || a.v < LOOK.stopped) ? 1 : 0;
   look.brake += (braking - look.brake) * Math.min(1, dt * LOOK.brakeRate);
   // Sideways acceleration: speed times how fast the heading turns (left positive).
   const yawRate = dt > 0 ? Math.atan2(Math.sin(a.heading - look.heading), Math.cos(a.heading - look.heading)) / dt : 0;

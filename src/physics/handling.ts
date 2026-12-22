@@ -9,6 +9,7 @@
  * road under the middle of the car, at rest.
  */
 import { COPS, type CopId } from '../car/cops';
+import { PARKED_MODELS } from '../car/parked';
 import { PLAYER_CARS, type PlayerCarId } from '../car/playerCars';
 import { SEDAN, type CarSpec, type WheelName } from '../car/spec';
 import type { TireCurve } from './tire';
@@ -295,6 +296,50 @@ export const TRAFFIC_HANDLING: Handling = car(SEDAN, {
   aero: { drag: 0.45, downforce: 0.1 },
   assists: { stability: 0.9, traction: 1, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.8, turnIn: 0 },
   drift: { rearGrip: 0.3, recover: 1.6, keep: 0.6 },
+});
+
+/**
+ * The traffic on the streets (car/parked.ts `PARKED_MODELS`, in that order; the models share
+ * their wheels): each body's height at the hood, its cabin, how high its weight sits and its
+ * axles, measured from the models (tests/trafficModels.test.ts).
+ */
+const TRAFFIC_WHEEL = { radius: 0.35, x: 0.83 };
+const TRAFFIC_SHAPES: { hood: number; cabin: { top: number; halfLength: number; z: number }; cg: number; front: number; rear: number }[] = [
+  { hood: 1.05, cabin: { top: 1.7, halfLength: 1.05, z: -0.2 }, cg: 0.55, front: 1.37, rear: -1.37 },
+  { hood: 1.05, cabin: { top: 1.7, halfLength: 1.3, z: -0.5 }, cg: 0.55, front: 1.37, rear: -1.37 },
+  { hood: 1.2, cabin: { top: 1.93, halfLength: 1.35, z: -0.65 }, cg: 0.64, front: 1.37, rear: -1.37 },
+  { hood: 1.3, cabin: { top: 1.87, halfLength: 0.65, z: 0.35 }, cg: 0.66, front: 1.37, rear: -1.37 },
+  { hood: 1.3, cabin: { top: 2.28, halfLength: 2.1, z: -0.4 }, cg: 0.74, front: 1.53, rear: -1.87 },
+  { hood: 1.05, cabin: { top: 1.7, halfLength: 1.05, z: -0.2 }, cg: 0.55, front: 1.37, rear: -1.37 },
+];
+
+/**
+ * Each traffic model's handling, for once it's been hit (scene/trafficBodies.ts): plain tires
+ * and soft springs, everything that goes with weight scaled to the model's own (they're light),
+ * and only some of a hit's roll held (`steady`), so a hard hit into the side can put one over.
+ */
+export const STREET_HANDLING: Handling[] = PARKED_MODELS.map((m, i) => {
+  const shape = TRAFFIC_SHAPES[i];
+  const k = m.mass / TRAFFIC_HANDLING.mass;
+  const x = TRAFFIC_WHEEL.x;
+  const wheel = (name: WheelName, side: number, z: number, front: boolean) => ({ name, x: x * side, z, front });
+  return {
+    ...TRAFFIC_HANDLING,
+    id: `traffic-${m.name}`,
+    model: 'models/parked-cars.glb',
+    mass: m.mass,
+    wheels: [wheel('wheelFL', 1, shape.front, true), wheel('wheelFR', -1, shape.front, true), wheel('wheelRL', 1, shape.rear, false), wheel('wheelRR', -1, shape.rear, false)],
+    wheelRadius: TRAFFIC_WHEEL.radius,
+    wheelY: TRAFFIC_WHEEL.radius,
+    body: { halfWidth: m.size[1] / 2, halfLength: m.size[0] / 2, bottom: 0.17, top: shape.hood, round: 0.06, cabin: { halfWidth: m.size[1] / 2 - 0.13, ...shape.cabin } },
+    cgHeight: shape.cg,
+    cgZ: (shape.front + shape.rear) / 2 + 0.1,
+    // One ray a tire: a hit car only slides along the road for a moment, it needn't climb curbs neatly.
+    suspension: { ...TRAFFIC_HANDLING.suspension, rays: 1, antiRoll: [TRAFFIC_HANDLING.suspension.antiRoll[0] * k, TRAFFIC_HANDLING.suspension.antiRoll[1] * k] },
+    engine: { ...TRAFFIC_HANDLING.engine, torque: TRAFFIC_HANDLING.engine.torque * k },
+    brakes: { ...TRAFFIC_HANDLING.brakes, force: TRAFFIC_HANDLING.brakes.force * k, handbrake: TRAFFIC_HANDLING.brakes.handbrake * k },
+    assists: { ...TRAFFIC_HANDLING.assists, stability: 0.4, steady: 0.4 },
+  };
 });
 
 export const handlingFor = (id: string): Handling => (PLAYER_HANDLING as Record<string, Handling>)[id] ?? (COP_HANDLING as Record<string, Handling>)[id] ?? PLAYER_HANDLING['hot-hatch'];

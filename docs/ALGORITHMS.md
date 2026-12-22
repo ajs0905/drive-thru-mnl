@@ -66,7 +66,7 @@ Kamote Mode, in `src/kamote/`: plain TypeScript with no rendering, stepped by th
 - **Ray-cast vehicle** on Rapier at a fixed 60 Hz, with arcade assists designed from a measured limit of the tire model: slip-angle drift control, anti-spin, a hysteresis gearbox, spring body motion.
 - **Static collision meshes from the map data**: about 99k triangles (64k walls, 35k drivable decks and posts), built from the same shapes the renderer draws.
 - **Pooled bodies near the player**: parked cars within 70 m, at most 28 knockable props within 35 m, roadblock pieces within 45 m, at most 30 debris pieces.
-- **Bumps as two-car collisions**: a traffic car hit by the player turns dynamic and gets the impulse at the contact point, so it's shoved and spun, then rejoins its lane once it settles.
+- **Bumps as two-car collisions**: traffic follows its lane on rails until something is about to hit it, then becomes a real body with its own weight, so the solver shares the hit between the two; after it the car runs on the car model (tires, springs, a driver on the brakes) and rejoins its lane once it settles.
 - **Roll pushes from crashes**: a crash's speed change, by how much of it was sideways, adds a roll that can flip a car; a cop rolls less the heavier it is (by the square root of its weight).
 - **Cop HP from speed change**: crashes cost a cop HP by how hard they were and what it hit (the player's car the most, into the side more), and a cop with no HP or left tilted over is disabled.
 - **Camera ray clipping** with a collider filter, so the chase camera stays out of walls but passes trees and decks.

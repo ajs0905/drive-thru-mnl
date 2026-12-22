@@ -24,7 +24,8 @@ it('finds four wheels and both pairs of lamps on every traffic model in public/m
   for (const m of PARKED_MODELS) {
     const file = 'public/models/parked-cars.glb';
     const parts = carParts(attribute(file, m.name, 'POSITION'), attribute(file, m.name, 'COLOR_0'), attribute(file, m.name, '_SHINE'));
-    expect(parts.wheelRadius, m.name).toBeCloseTo(0.275, 2);
+    // The whole wheel, tire included.
+    expect(parts.wheelRadius, m.name).toBeCloseTo(0.35, 2);
     for (const [i, w] of parts.wheels.entries()) {
       expect(Math.sign(w[0]), `${m.name} wheel ${i} side`).toBe(i % 2 ? -1 : 1);
       expect(Math.sign(w[2]), `${m.name} wheel ${i} end`).toBe(i < 2 ? 1 : -1);

@@ -43,7 +43,7 @@ export interface ChaseRun {
   stopAt?: number;
   /** With traffic, parked cars, street furniture and roadblock pieces (slower to run). */
   street?: boolean;
-  /** The player and the cops on the old ray-cast vehicle instead of the new car model (to compare). */
+  /** The player, the cops and the traffic on the old ray-cast vehicle instead of the new car model (to compare). */
   oldPhysics?: boolean;
   /** Never busted: the player is put on another road nearby instead, and the chase goes on to the end of its time (to see more of what the cops do). */
   unbustable?: boolean;
@@ -121,8 +121,12 @@ export interface ChaseStats {
   /** Cars (traffic and parked) and street furniture each cop drives into a minute. */
   carHits: number;
   propHits: number;
-  /** Time a physics step takes for the cops' own driving (ms), all of them together. */
+  /** Time a physics step takes for the cops' own driving (ms), all of them together; for the traffic; and for the engine itself. */
   ms: number;
+  trafficMs: number;
+  engineMs: number;
+  /** Traffic cars lying or standing about after a hit, on average. */
+  hitCars: number;
 }
 
 /** A hit this soon (s) after the last one came too soon. */
@@ -182,7 +186,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
   const blockers = [{ current: sim.walls }, { current: sim.structures }, { current: null }];
   const bodies = new Map<number, { cop: CopBody; body: RAPIER.RigidBody; track: { p: [number, number]; t: number; trying: boolean; heading: number; side: number; gap: number; toward: number; free: boolean }[]; nowhere: number; onWall: boolean; hit: Map<number, number> }>();
 
-  const street = run.street ? new Street(rapier, world, map, game, [from.p[0], from.p[1]]) : null;
+  const street = run.street ? new Street(rapier, world, map, game, [from.p[0], from.p[1]], run.oldPhysics) : null;
   let aside = 0;
   const keys = { ...NO_KEYS };
   const roll = newCrashRoll();
@@ -224,7 +228,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
   let endedAt: number | null = null;
   let busted = false;
   const gaps: number[] = [];
-  const sum = { cops: 0, copTime: 0, near1: 0, near3: 0, copOnCop: 0, onWall: 0, wallCrashes: 0, stuck: 0, longestStuck: 0, wrecked: 0, dropped: 0, hits: 0, again: 0, knocks: 0, several: 0, totaled: 0, standing: 0, leaving: 0, spinning: 0, swerving: 0, carHits: 0, propHits: 0, speed: 0, time: 0, ms: 0, steps: 0 };
+  const sum = { cops: 0, copTime: 0, near1: 0, near3: 0, copOnCop: 0, onWall: 0, wallCrashes: 0, stuck: 0, longestStuck: 0, wrecked: 0, dropped: 0, hits: 0, again: 0, knocks: 0, several: 0, totaled: 0, standing: 0, leaving: 0, spinning: 0, swerving: 0, carHits: 0, propHits: 0, speed: 0, time: 0, ms: 0, trafficMs: 0, engineMs: 0, hitCars: 0, steps: 0 };
   const chasingWas = new Set<number>();
   let lastHit = -99;
   let knockOf = -1;
@@ -249,8 +253,13 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     for (const b of bodies.values()) b.cop.step();
     sum.ms += performance.now() - t0;
     sum.steps++;
+    const t1 = performance.now();
     street?.step(sim.body, session);
+    const t2 = performance.now();
     world.step();
+    sum.trafficMs += t2 - t1;
+    sum.engineMs += performance.now() - t2;
+    sum.hitCars += street?.hit ?? 0;
     stepSimRead(sim, dt);
     if (sim.stuck > 2) {
       putDown();
@@ -354,9 +363,10 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
         if (session.copColliders.has(o.handle)) cop = true;
         else if (o.handle === sim.walls?.handle || o.handle === sim.structures?.handle) wall = true;
         else if (street && o.parent() && o.parent()?.handle !== sim.body.handle && !o.parent()?.isFixed()) {
-          // Once for each thing, unless it's a while later.
-          if (sim.time - (b.hit.get(o.handle) ?? -9) > 2) sum[isCarBody(o.parent()?.userData) ? 'carHits' : 'propHits']++;
-          b.hit.set(o.handle, sim.time);
+          // Once for each thing (its body: a car has several colliders), unless it's a while later.
+          const thing = o.parent()!.handle;
+          if (sim.time - (b.hit.get(thing) ?? -9) > 2) sum[isCarBody(o.parent()?.userData) ? 'carHits' : 'propHits']++;
+          b.hit.set(thing, sim.time);
         }
       });
       if (cop) sum.copOnCop += frame;
@@ -422,6 +432,9 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     propHits: sum.propHits / (sum.copTime / 60),
     speed: sum.speed / sum.time,
     ms: sum.ms / sum.steps,
+    trafficMs: sum.trafficMs / sum.steps,
+    engineMs: sum.engineMs / sum.steps,
+    hitCars: sum.hitCars / sum.steps,
   };
 }
 

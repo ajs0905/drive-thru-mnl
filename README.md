@@ -86,7 +86,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | :--- | :--- |
 | Ray-cast vehicle with slip-angle drift control | The car's arcade handling: drifts, anti-spin, automatic gears |
 | Static triangle meshes from the map | Solid buildings, walls and drivable flyover decks (98,615 triangles) |
-| Impulse at the contact point | Bumping traffic cars into a spin |
+| Bodies that turn real just before a hit | Traffic that's cheap on its lane and crashes like a car |
 | Filtered ray casting | Keeping the chase camera out of walls |
 
 **Rendering** (`src/scene/`)
@@ -113,7 +113,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
 | Main chunk | 456 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
-| Drive chunks | 882 KB gzipped | The drive (52 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
+| Drive chunks | 884 KB gzipped | The drive (54 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
 | Map file (`bgc.json`) | 3.35 MB, 806 KB gzipped | Rebuilt byte for byte in CI |
 | First visit | About 2.4 MB compressed | Scripts, map, models and the menu picture; return visits re-download only what changed |
 | Pipeline | 18 steps, under 15 s | Node + TypeScript, run by the developer, never by players |
@@ -146,7 +146,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1271 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1282 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 

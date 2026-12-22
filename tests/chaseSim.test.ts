@@ -52,7 +52,7 @@ describe('a whole chase', () => {
   }, 60_000);
 
   it('plays out the same every time', () => {
-    const run = () => ({ ...runChase(RAPIER, map, { level: 3, car: PLAYER_CARS['compact-coupe'], seconds: 25, seed: 'same', pace: 28, street: true }), ms: 0 });
+    const run = () => ({ ...runChase(RAPIER, map, { level: 3, car: PLAYER_CARS['compact-coupe'], seconds: 25, seed: 'same', pace: 28, street: true }), ms: 0, trafficMs: 0, engineMs: 0 });
     expect(run()).toEqual(run());
   }, 60_000);
 });

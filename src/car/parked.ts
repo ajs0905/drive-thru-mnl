@@ -131,21 +131,23 @@ export const isCarBody = (userData: unknown) => userData === PARKED_BODY || user
  * isn't a roll at all (a hit from behind a touch off square): none, the car stays upright.
  */
 export const KNOCK_ROLL = { from: 5, roll: 0.5, most: 6, least: 1 };
+/** The same for a traffic car on the new physics (scene/trafficBodies.ts), which stands on its springs: it rocks at 60 km/h and goes over from about 75. */
+export const TRAFFIC_ROLL: typeof KNOCK_ROLL = { from: 10, roll: 0.87, most: 13, least: 1 };
 
 /**
  * The roll from a hit of velocity (dx, dz) (three.js x and z, m/s) on a car whose length
  * points along (fx, fz): rad/s about that axis (an angular velocity of this times the unit
- * (fx, 0, fz) tips the car's top the way the hit pushes), from `KNOCK_ROLL` times the hit's
+ * (fx, 0, fz) tips the car's top the way the hit pushes), from `curve` (`KNOCK_ROLL`) times the hit's
  * side-on share.
  */
-export function knockRoll(dx: number, dz: number, fx: number, fz: number): number {
+export function knockRoll(dx: number, dz: number, fx: number, fz: number, curve = KNOCK_ROLL): number {
   const speed = Math.hypot(dx, dz);
   const len = Math.hypot(fx, fz);
-  if (speed <= KNOCK_ROLL.from || len === 0) return 0;
+  if (speed <= curve.from || len === 0) return 0;
   // The car's side direction on the ground (its top tips this way for a positive roll about its length).
   const side = (dx * (-fz / len) + dz * (fx / len)) / speed;
-  const roll = Math.min(KNOCK_ROLL.most, (speed - KNOCK_ROLL.from) * KNOCK_ROLL.roll) * side;
-  return Math.abs(roll) < KNOCK_ROLL.least ? 0 : roll;
+  const roll = Math.min(curve.most, (speed - curve.from) * curve.roll) * side;
+  return Math.abs(roll) < curve.least ? 0 : roll;
 }
 
 export function createParkedBody(

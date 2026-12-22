@@ -1,8 +1,9 @@
 /**
  * The parts of a merged car model (the vehicle pack's cars as tools/parked-cars-to-glb.ts
  * writes them: one mesh, non-indexed triangles, vertex colors, a `shine` per vertex) that
- * traffic needs to animate: the four wheels (shine 3), to spin and steer them, and the
- * lamp lenses (by their colors), to light them. Pure, on plain arrays.
+ * traffic needs to animate: the four wheels (the rims, shine 3, and the black tires round
+ * them), to spin, steer and move them on their springs, and the lamp lenses (by their
+ * colors), to light them. Pure, on plain arrays.
  */
 
 /** Model frame: +x left, +y up, +z forward (meters). */
@@ -14,6 +15,9 @@ export const LENS = {
   tail: [0.09, 0.01, 0.01] as Vec3,
   tolerance: 0.02,
 };
+
+/** The tires' color (linear RGB, no shine), and how far from a rim's middle they reach (m: along or up, and across). */
+export const TIRE = { color: [0.01, 0.01, 0.01] as Vec3, radius: 0.36, across: 0.16 };
 
 export const LAMP = { none: 0, head: 1, tail: 2 } as const;
 
@@ -51,7 +55,18 @@ export function carParts(position: ArrayLike<number>, color: ArrayLike<number>, 
       }
   }
   const wheels = box.map((b) => (b[0] === Infinity ? [0, 0, 0] : [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2])) as CarParts['wheels'];
-  const wheelRadius = box[0][0] === Infinity ? 0 : (box[0][4] - box[0][1]) / 2;
+  let wheelRadius = box[0][0] === Infinity ? 0 : (box[0][4] - box[0][1]) / 2;
+  // Their tires: the black triangles right round each rim.
+  for (let t = 0; t < vertices / 3; t++) {
+    if (triangle[t] >= 0 || shine[t * 3] > 0.5 || !near(color, t * 3, TIRE.color)) continue;
+    const w = wheels.findIndex((c, i) => box[i][0] !== Infinity && [0, 1, 2].every((k) => {
+      const v = (t * 3 + k) * 3;
+      return Math.abs(position[v] - c[0]) < TIRE.across && Math.hypot(position[v + 1] - c[1], position[v + 2] - c[2]) < TIRE.radius;
+    }));
+    if (w < 0) continue;
+    triangle[t] = w;
+    if (w === 0) for (let k = 0; k < 3; k++) wheelRadius = Math.max(wheelRadius, Math.abs(position[(t * 3 + k) * 3 + 1] - wheels[0][1]));
+  }
   // Lamps: the lens colors (tail lenses only in the back half: the same dark red trims some fronts).
   const lamp = new Float32Array(vertices);
   const sums = { head: [new Float64Array(4), new Float64Array(4)], tail: [new Float64Array(4), new Float64Array(4)] };
