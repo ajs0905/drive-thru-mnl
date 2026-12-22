@@ -1,6 +1,6 @@
 # 0008: Car physics: Rapier
 
-**Status:** Accepted, 2026-11-14 (proposed earlier as "Rapier vs custom 2.5D")
+**Status:** Accepted, 2026-11-14 (proposed earlier as "Rapier vs custom 2.5D"). Rapier is still the engine; the vehicle and the drift assist are replaced by [ADR 0036](0036-own-car-model.md).
 
 ## Context
 

@@ -105,7 +105,12 @@ const strike: Action = {
     const ahead = Math.max(0, player.speed);
     const mode = d.move!;
     if (mode === 'pin') return { mode, aim: player.p, want: M.pin.push, set: true };
-    // The rear corner on its side.
+    if (mode === 'pit' && s.along < M.pit.beside) {
+      // Up beside the rear wheel first: from behind it would only bump the bumper. Out to the side before it closes in.
+      const out = s.left * d.moveSide;
+      return { mode, aim: spotBy(s, s.along + M.pit.reach, d.moveSide * M.pit.clear), want: ahead + (out < M.pit.clear - 0.4 ? 0 : M.pit.push), set: true };
+    }
+    // Then its nose into the rear corner on its side.
     if (mode === 'pit') return { mode, aim: spotBy(s, -1.7, d.moveSide * M.pit.corner), want: ahead + M.pit.push, set: true };
     if (mode === 'ram') return { mode, aim: spotBy(s, ahead * 0.15), want: ahead + M.ram.push, set: true };
     // Just into the side facing it: a swerve, not a T-bone.

@@ -131,8 +131,8 @@ export const isCarBody = (userData: unknown) => userData === PARKED_BODY || user
  * isn't a roll at all (a hit from behind a touch off square): none, the car stays upright.
  */
 export const KNOCK_ROLL = { from: 5, roll: 0.5, most: 6, least: 1 };
-/** The same for a traffic or parked car on the new physics (scene/hitCar.ts), which stands on its springs: it rocks at 60 km/h and goes over from about 75 (the Supercar, heavier, from about 60). */
-export const TRAFFIC_ROLL: typeof KNOCK_ROLL = { from: 12.5, roll: 1, most: 13, least: 1 };
+/** The same for a traffic or parked car on the new physics (scene/hitCar.ts), which stands on its springs: only a really fast hit square into its doors, about 100 km/h, puts it over. */
+export const TRAFFIC_ROLL: typeof KNOCK_ROLL = { from: 22, roll: 1, most: 8, least: 1 };
 
 /**
  * The roll from a hit of velocity (dx, dz) (three.js x and z, m/s) on a car whose length

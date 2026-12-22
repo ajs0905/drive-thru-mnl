@@ -17,7 +17,7 @@ import { knockOver } from './takedownBodies';
 /**
  * A jolt: its speed over the ground changed by more than `from` m/s in a step. What it adds up
  * to over `steps` steps (a hit takes more than one) says how fast the other car came at it, and
- * so how hard it rolls (car/parked.ts `TRAFFIC_ROLL`), for a hitting car of `mass` kg.
+ * so how hard it rolls (car/parked.ts `TRAFFIC_ROLL`), by both cars' weights (`mass` kg, when what hit it isn't touching it any more).
  */
 const JOLT = { from: 2, steps: 3, mass: 1300 };
 /**
@@ -63,6 +63,22 @@ export function rubCar(rapier: typeof RAPIER, car: GameCar, tipped: boolean) {
   }
 }
 
+/** The weight (kg) of the heaviest moving body touching `body`, 0 for none. */
+function heaviestOn(world: RAPIER.World, body: RAPIER.RigidBody): number {
+  let most = 0;
+  for (let i = 0; i < body.numColliders(); i++) {
+    const own = body.collider(i);
+    world.contactPairsWith(own, (other) => {
+      const b = other.parent();
+      if (!b?.isDynamic() || b.mass() <= most) return;
+      world.contactPair(own, other, (m) => {
+        if (m.numSolverContacts() > 0) most = Math.max(most, b.mass());
+      });
+    });
+  }
+  return most;
+}
+
 export class HitCar {
   readonly body: RAPIER.RigidBody;
   readonly car: GameCar;
@@ -78,6 +94,8 @@ export class HitCar {
   private last: [number, number] = [0, 0];
   private before: [number, number] = [0, 0];
   private jolt = 0;
+  /** What the car that hit it weighs (kg). */
+  private hitter = JOLT.mass;
 
   /** `driver`: someone is at the wheel (traffic), or it's parked. */
   constructor(rapier: typeof RAPIER, world: RAPIER.World, body: RAPIER.RigidBody, handling: Handling, driver: boolean) {
@@ -111,7 +129,7 @@ export class HitCar {
     const v = body.linvel();
     const w = body.angvel();
     const upY = 1 - 2 * (r.x * r.x + r.z * r.z);
-    this.rollFromJolt(v);
+    this.rollFromJolt(world, v);
     if (upY < DRIVER.upright && v.y > DRIVER.rise) body.setLinvel({ x: v.x, y: DRIVER.rise, z: v.z }, true);
     // On its side or roof: only the engine's, sliding on its body.
     const tipped = upY < DRIVER.tipped;
@@ -128,15 +146,16 @@ export class HitCar {
   }
 
   /** Hit hard into its side by another car: it rolls the way it was pushed. */
-  private rollFromJolt(v: { x: number; z: number }) {
+  private rollFromJolt(world: RAPIER.World, v: { x: number; z: number }) {
     const { last, before } = this;
     if (this.jolt === 0 && Math.hypot(v.x - last[0], v.z - last[1]) > JOLT.from) {
       this.jolt = JOLT.steps;
       [before[0], before[1]] = last;
+      this.hitter = heaviestOn(world, this.body) || JOLT.mass;
     }
     if (this.jolt > 0 && --this.jolt === 0) {
       // Both going on at the speed they share by weight, the other came this much faster than this one's jolt.
-      const k = 1 + this.body.mass() / JOLT.mass;
+      const k = 1 + this.body.mass() / this.hitter;
       knockOver(this.body, (v.x - before[0]) * k, (v.z - before[1]) * k, TRAFFIC_ROLL);
     }
     [last[0], last[1]] = [v.x, v.z];

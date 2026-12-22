@@ -124,21 +124,6 @@ export function AppIcon({ app, size = 28 }: { app: AppId; size?: number }) {
   return <Tile parts={APPS[app]} tile={color} mark="#ffffff" size={size} />;
 }
 
-/** The home screen's Reset Car button, as an icon like the apps'. */
-export function ResetIcon() {
-  return (
-    <Tile
-      parts={[
-        ['mainstroke', 'M5 12a7.2 7.2 0 1 0 2.1-5.1', 2.6],
-        ['main', 'M3.6 3.6v5.8h5.8z'],
-      ]}
-      tile="#0e8f8a"
-      mark="#ffffff"
-      size={28}
-    />
-  );
-}
-
 export function TypeIcon({ type, size = 30 }: { type: CargoType; size?: number }) {
   return <Tile parts={TYPES[type]} tile={TYPE_COLORS[type]} mark="#ffffff" size={size} />;
 }

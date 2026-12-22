@@ -21,23 +21,51 @@ function axes(b: RAPIER.RigidBody): { fx: number; fz: number; lx: number; lz: nu
   return { fx, fz, lx: fz, lz: -fx };
 }
 
-/** Where along `b` (m ahead of its middle) `other` is touching it (the middle of the last step's contacts), or null. */
-export function touchAlong(world: RAPIER.World, b: RAPIER.RigidBody, other: RAPIER.RigidBody): number | null {
+/** How `other` is touching `b` (the middle of the last step's contacts): `along`, m ahead of b's middle; (nx, nz), the way it pushes b (three.js, length 1 at most); `side`, how much of that is sideways (+ to b's left). */
+export interface Touch {
+  along: number;
+  nx: number;
+  nz: number;
+  side: number;
+}
+
+export function touchOf(world: RAPIER.World, b: RAPIER.RigidBody, other: RAPIER.RigidBody): Touch | null {
   const [t, a] = [b.translation(), axes(b)];
-  let [sum, n] = [0, 0];
+  let [sum, n, nx, nz] = [0, 0, 0, 0];
   for (let i = 0; i < b.numColliders(); i++) {
     for (let j = 0; j < other.numColliders(); j++) {
-      world.contactPair(b.collider(i), other.collider(j), (m) => {
-        for (let k = 0; k < m.numSolverContacts(); k++) {
+      world.contactPair(b.collider(i), other.collider(j), (m, flipped) => {
+        const w = m.normal();
+        const flat = Math.hypot(w.x, w.z);
+        // The manifold's normal points from its first collider to its second: from this car to the other unless flipped.
+        const out = flipped ? 1 : -1;        for (let k = 0; k < m.numSolverContacts(); k++) {
           const p = m.solverContactPoint(k);
           if (!p) continue;
           sum += (p.x - t.x) * a.fx + (p.z - t.z) * a.fz;
           n++;
+          if (flat > 0.2) [nx, nz] = [nx + (out * w.x) / flat, nz + (out * w.z) / flat];
         }
       });
     }
   }
-  return n > 0 ? sum / n : null;
+  if (n === 0) return null;
+  return { along: sum / n, nx: nx / n, nz: nz / n, side: (nx * a.lx + nz * a.lz) / n };
+}
+
+/** Where along `b` (m ahead of its middle) `other` is touching it, or null. */
+export const touchAlong = (world: RAPIER.World, b: RAPIER.RigidBody, other: RAPIER.RigidBody): number | null => touchOf(world, b, other)?.along ?? null;
+
+type Flat = { x: number; z: number };
+
+/** Within this far of its middle (m) a hit goes all into rolling a car over; out to its corners, less and less: it turns it round instead. */
+const MIDDLE = { all: 1.1, none: 2.6 };
+
+/** How fast `other` drove into `b`'s side (m/s, + pushing it to its left; 0 from ahead or behind, less near its corners), from how both were going just before. */
+export function intoSide(world: RAPIER.World, b: RAPIER.RigidBody, other: RAPIER.RigidBody, was: Flat, otherWas: Flat): number {
+  const touch = touchOf(world, b, other);
+  if (!touch) return 0;
+  const middle = Math.min(1, Math.max(0, (MIDDLE.none - Math.abs(touch.along)) / (MIDDLE.none - MIDDLE.all)));
+  return Math.max(0, (otherWas.x - was.x) * touch.nx + (otherWas.z - was.z) * touch.nz) * touch.side * middle;
 }
 
 /** Pushes `b` at its center of mass's height, `along` m ahead of its middle: `ahead` and `left` m/s of its own weight. */
@@ -46,9 +74,15 @@ function pushCar(b: RAPIER.RigidBody, along: number, ahead: number, left: number
   b.applyImpulseAtPoint({ x: (a.fx * ahead + a.lx * left) * m, y: 0, z: (a.fz * ahead + a.lz * left) * m }, { x: t.x + a.fx * along, y: c.y, z: t.z + a.fz * along }, true);
 }
 
-/** A cop's strike landing: `side`, the side of the player's car the cop is on (+1 its left), at alert `level`. */
-export function landStrike(world: RAPIER.World, cop: RAPIER.RigidBody, player: RAPIER.RigidBody, move: MoveName, side: number, level: number) {
-  const at = touchAlong(world, player, cop) ?? 0;
+/**
+ * A cop's strike, touching: `side`, the side of the player's car the cop is on (+1 its left),
+ * at alert `level`. Did it land? A PIT, a swipe and a ram only against the car's side: from
+ * right behind it's a bump like any other, and the cop has to get beside the car first.
+ */
+export function landStrike(world: RAPIER.World, cop: RAPIER.RigidBody, player: RAPIER.RigidBody, move: MoveName, side: number, level: number): boolean {
+  const touch = touchOf(world, player, cop);
+  if (move !== 'shunt' && move !== 'intercept' && Math.abs(touch?.side ?? 0) < PUSH.beside) return false;
+  const at = touch?.along ?? 0;
   if (move === 'pit') {
     // Where it touches, but at least a little behind the middle: a PIT always turns the car.
     pushCar(player, Math.min(at, PUSH.pit.behind), 0, -side * pushAt(PUSH.pit.push, level));
@@ -57,7 +91,8 @@ export function landStrike(world: RAPIER.World, cop: RAPIER.RigidBody, player: R
     pushCar(player, at * PUSH.ram.share, 0, -side * pushAt(PUSH.ram.push, level));
     rollPush(player, side * pushAt(PUSH.ram.roll, level));
   } else if (move === 'swipe') pushCar(player, at * PUSH.swipe.share, 0, -side * pushAt(PUSH.swipe.push, level));
-  else if (move === 'shunt') pushCar(player, PUSH.shunt.at, pushAt(PUSH.shunt.push, level), -side * pushAt(PUSH.shunt.aside, level));
+  else if (move === 'shunt') pushCar(player, PUSH.shunt.at, pushAt(PUSH.shunt.push, level), 0);
+  return true;
 }
 
 /** The player's car just hit a cop: into its rear corner, the hit turns the cop round, its assists letting go for a moment. */

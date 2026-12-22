@@ -29,6 +29,16 @@ export function LookBack({ size = 26, color = WHITE }: { size?: number; color?: 
   );
 }
 
+/** Put the car back on the road: an arrow going round. */
+export function Reset({ size = 22, color = WHITE }: { size?: number; color?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4.5 13a7.7 7.7 0 1 0 2.4-6.2L4 9.5" />
+      <path d="M4 4v5.5h5.5" />
+    </svg>
+  );
+}
+
 export function Close({ size = 20, color = WHITE }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" aria-hidden="true">

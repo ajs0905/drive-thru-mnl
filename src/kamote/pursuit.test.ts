@@ -458,14 +458,21 @@ describe('a cop making its move', () => {
   const quarter: Moving = { p: [-4, 2.2], heading: 0, speed: 15 };
   const go = (d: ReturnType<typeof newDriver>, cop: Moving, slot: SlotName, tactic: Tactic = tacticFor(1, false), who: Moving = player, feel?: Feelers, fit: Fit = 'usual') => pursue(d, cop, who, true, 40, 1 / 60, input(), feel, slot, fit, tactic);
 
-  it('goes for the PIT it was given from the rear corner, steering into it; without one it only keeps its place', () => {
+  it('goes for the PIT it was given from the rear corner: up beside the rear wheel, then steering into it; without one it only keeps its place', () => {
     const d = newDriver();
-    const out = go(d, quarter, 'rear-left', tacticFor(2, false, 'pit'));
+    // Its nose still behind the player's bumper: straight on, past it.
+    const up = { ...go(d, { ...quarter, p: [-6, 2.2] }, 'rear-left', tacticFor(2, false, 'pit')) };
     expect(d.move).toBe('pit');
     expect(d.mode).toBe('pit');
     expect(d.moveSide).toBe(1);
+    expect(Math.abs(up.steer)).toBeLessThan(0.05);
+    expect(up.throttle).toBeGreaterThan(0);
+    // Beside the rear wheel: into it.
+    const out = go(d, { ...quarter, p: [-3.5, 2.2] }, 'rear-left', tacticFor(2, false, 'pit'));
     expect(out.steer).toBeLessThan(0);
-    expect(out.throttle).toBeGreaterThan(0);
+    // Right behind the bumper: out to the side first.
+    const behind = newDriver();
+    expect(go(behind, { ...quarter, p: [-6, 0.6] }, 'rear-left', tacticFor(2, false, 'pit')).steer).toBeGreaterThan(0);
     const told = newDriver();
     go(told, quarter, 'rear-left', tacticFor(4, false));
     expect(told.move).toBeNull();

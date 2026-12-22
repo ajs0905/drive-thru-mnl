@@ -1,7 +1,7 @@
 /**
  * The drive without a screen: the same physics world Drive.tsx builds (the ground, the
- * map's walls and structures as static meshes, the Sedan on Rapier's ray-cast vehicle)
- * stepped at 60 Hz by the same step function the game runs. Rapier is passed in, so this
+ * map's walls and structures as static meshes, a player's car on the car model,
+ * physics/playerCar.ts) stepped at 60 Hz by the same step the game runs. Rapier is passed in, so this
  * runs in Node (tests, benchmarks, recording replays) as well as anywhere else.
  *
  * Left out: the pooled bodies near the player (parked cars, roadblock pieces, street
@@ -9,9 +9,11 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { inputFromKeys, NO_KEYS, type DriveKeys } from '../car/controls';
-import { restLift, SEDAN, type CarSpec } from '../car/spec';
+import { PLAYER_CARS } from '../car/playerCars';
+import { restLift, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, resetOnGround, setupWheels, stepVehicle, type DriveState, type VehicleController } from '../car/vehicle';
 import { buildCollision } from '../geometry/collision';
+import { GameCar, NEW_LIFT, playerHandling } from '../physics/playerCar';
 import { decodeKeys, keysOf, type Replay } from './replay';
 
 type Rapier = typeof RAPIER;
@@ -25,9 +27,9 @@ const STUCK_RESET = 2;
 export interface SimCar {
   world: RAPIER.World;
   body: RAPIER.RigidBody;
-  vc: VehicleController;
-  /** Its forward speed (m/s), if it's driven by something other than `vc` (tools/chaseSim.ts on the new car model). */
-  speedOf?: () => number;
+  /** The car on the car model, or the old ray-cast vehicle (`oldPhysics`). */
+  car: GameCar | null;
+  vc: VehicleController | null;
   /** The map's walls and structures (null: none). */
   walls: RAPIER.Collider | null;
   structures: RAPIER.Collider | null;
@@ -43,8 +45,11 @@ export interface SimCar {
   speed: number;
 }
 
-/** A world with the map's static collision and the car at `start` (three.js space). */
-export function createSim(rapier: Rapier, map: Parameters<typeof buildCollision>[0], start: Replay['start'], spec: CarSpec = SEDAN): SimCar {
+/** The car driven headless when none is given: the starter. */
+const STARTER = PLAYER_CARS['hot-hatch'];
+
+/** A world with the map's static collision and the car at `start` (three.js space); `oldPhysics`: on the ray-cast vehicle, to compare. */
+export function createSim(rapier: Rapier, map: Parameters<typeof buildCollision>[0], start: Replay['start'], spec: CarSpec = STARTER, oldPhysics = false): SimCar {
   const world = new rapier.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / 60;
   world.createCollider(rapier.ColliderDesc.cuboid(6000, 0.5, 6000).setTranslation(start.x, GROUND_Y - 0.5, start.z).setFriction(1));
@@ -61,17 +66,25 @@ export function createSim(rapier: Rapier, map: Parameters<typeof buildCollision>
       .setCcdEnabled(true)
       .setCanSleep(false),
   );
-  world.createCollider(chassisCollider(rapier, spec), body);
-  const vc = world.createVehicleController(body);
-  setupWheels(vc, spec);
-  const car: SimCar = { world, body, vc, walls, structures, state: newDriveState(), spec, time: 0, stuck: 0, x: 0, y: 0, height: 0, heading: 0, speed: 0 };
+  const handling = oldPhysics ? null : playerHandling(spec);
+  const model = handling ? new GameCar(rapier, world, body, handling) : null;
+  let vc: VehicleController | null = null;
+  if (!model) {
+    world.createCollider(chassisCollider(rapier, spec), body);
+    vc = world.createVehicleController(body);
+    setupWheels(vc, spec);
+  }
+  const car: SimCar = { world, body, car: model, vc, walls, structures, state: model?.drive ?? newDriveState(), spec, time: 0, stuck: 0, x: 0, y: 0, height: 0, heading: 0, speed: 0 };
   read(car);
   return car;
 }
 
+/** How far over the ground the car is put down (m): the new car stands on it, the old one hung from its wheels. */
+const lift = (spec: CarSpec, oldPhysics: boolean) => (!oldPhysics && playerHandling(spec) ? NEW_LIFT : restLift(spec));
+
 /** The start pose for a map position and heading, at the car's resting height on the ground. */
-export function startAt(p: [number, number], heading: number, spec: CarSpec = SEDAN): Replay['start'] {
-  return { x: p[0], y: GROUND_Y + restLift(spec), z: -p[1], yaw: Math.atan2(Math.cos(heading), -Math.sin(heading)) };
+export function startAt(p: [number, number], heading: number, spec: CarSpec = STARTER, oldPhysics = false): Replay['start'] {
+  return { x: p[0], y: GROUND_Y + lift(spec, oldPhysics), z: -p[1], yaw: Math.atan2(Math.cos(heading), -Math.sin(heading)) };
 }
 
 function read(car: SimCar) {
@@ -84,20 +97,27 @@ function read(car: SimCar) {
   const fx = 2 * (r.x * r.z + r.w * r.y);
   const fz = 1 - 2 * (r.x * r.x + r.y * r.y);
   car.heading = Math.atan2(-fz, fx);
-  car.speed = car.speedOf ? car.speedOf() : car.vc.currentVehicleSpeed();
+  car.speed = car.car?.speed() ?? car.vc?.currentVehicleSpeed() ?? 0;
 }
 
 /** One 60 Hz step with these keys: the game's step, then the world's. */
 export function stepSim(rapier: Rapier, car: SimCar, keys: DriveKeys) {
   const dt = car.world.timestep;
   if (car.stuck > STUCK_RESET) {
-    resetOnGround(car.world, rapier, car.body, car.spec, GROUND_Y);
-    car.state = { ...newDriveState(), impacts: car.state.impacts };
+    putDown(rapier, car);
     car.stuck = 0;
   }
-  stepVehicle(car.vc, car.body, car.spec, car.state, inputFromKeys(keys), dt);
+  if (car.car) car.car.step(inputFromKeys(keys), dt);
+  else if (car.vc) stepVehicle(car.vc, car.body, car.spec, car.state, inputFromKeys(keys), dt);
   car.world.step();
   stepSimRead(car, dt);
+}
+
+/** Puts the car somewhere (where it is by default), on the ground, standing still; its crash count kept. */
+export function putDown(rapier: Rapier, car: SimCar, at?: Parameters<typeof resetOnGround>[5]) {
+  resetOnGround(car.world, rapier, car.body, car.spec, GROUND_Y, at, car.car ? NEW_LIFT : undefined);
+  if (car.car) car.car.reset();
+  else car.state = { ...newDriveState(), impacts: car.state.impacts };
 }
 
 /** After a step of `dt` s: the car's time, pose and speed, and how long it's been upside down. */

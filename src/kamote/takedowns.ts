@@ -8,8 +8,10 @@
  *   sideways: a big side hit can flip a car, the player's or a cop's. A cop rolls more easily
  *   hit by the player's car (`byPlayer`) and less crashing into anything else
  *   (`otherRoll`); a heavier cop rolls less (`copRoll`: divided by the square root of its
- *   weight, so a cop braced for a move still goes over from a good hit). The new car
- *   physics needs harder pushes (`newRoll`, `copRoll`). Normal driving is untouched.
+ *   weight, so a cop braced for a move still goes over from a good hit). On the new car
+ *   physics the pushes are harder (`newRoll`, `copRoll`), and the player's hit goes by how
+ *   fast they drove into the cop's side (`bySide`, `sideRoll`), at any angle. Normal
+ *   driving is untouched.
  * - **Cop HP** (`COP_HP`, by car): crashes cost a cop HP, `damage.per` for each m/s of speed
  *   change over `damage.from`, by what it hit: the player's car (most, and more again into
  *   its side), another cop, traffic and the like, or a wall. A cop making a move (heavy,
@@ -37,8 +39,15 @@ export const TAKEDOWN = {
   otherRoll: 0.5,
   /** On the new car physics a car's suspension and tires hold its body up harder than the old one's did, so a crash's roll push on the player's is this many times stronger. */
   newRoll: 1.6,
-  /** And on a cop's (a Patrol Sedan T-boned at 60 km/h goes over, a heavy SUV at 90). */
+  /** And on a cop's, crashing into anything but the player. */
   copRoll: 2.8,
+  /**
+   * The player into a cop's side on the new car physics: `roll` rad/s for each m/s they drove
+   * into it over `from` (the speed straight into its side, just before the hit), at most
+   * `most`, and held for `hold` physics steps: the player's nose, still pressed against its
+   * door, would stop it. A heavier one rolls less, by this power of its weight (`heavier`).
+   */
+  bySide: { from: 6, roll: 0.3, most: 5, hold: 10, heavier: 0.35 },
   /**
    * Tilted past 75 degrees (the car's up vector's height under `tiltUp`, cos 75) for
    * `tiltFor` s, just long enough for a car rolling over onto its wheels again to make it;
@@ -142,6 +151,12 @@ export function crashRoll(dv: number, curve: RollCurve = TAKEDOWN.crash): number
 /** The roll push (rad/s) a cop at `weight` (a share of its mass, takedowns `WEIGHT`) gets from a crash's `roll`: less when heavier, by the square root. */
 export function copRoll(roll: number, weight: number): number {
   return roll / Math.sqrt(Math.max(1, weight));
+}
+
+/** The roll (rad/s, + tips its top to the right) a cop at `weight` gets from the player driving `into` its side (m/s, + pushing it left: scene/copHits.ts `intoSide`). */
+export function sideRoll(into: number, weight: number): number {
+  const S = TAKEDOWN.bySide;
+  return (-Math.sign(into) * crashRoll(Math.abs(into), S)) / Math.max(1, weight) ** S.heavier;
 }
 
 /** Is a car tilted over (from its up vector's height)? */

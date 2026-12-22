@@ -3,7 +3,7 @@ import { playerCarById } from '../../car/playerCars';
 import { CARS } from '../../game/cars';
 import type { GameSession } from '../../game/session';
 import { clock, price } from '../format';
-import { AppIcon, ResetIcon, type AppId } from './icons';
+import { AppIcon, type AppId } from './icons';
 
 const GRID: { app: AppId; name: string }[] = [
   { app: 'settings', name: 'Settings' },
@@ -16,7 +16,7 @@ const DOCK: { app: AppId; name: string }[] = [
   { app: 'showroom', name: 'Showroom' },
 ];
 
-export function Home({ game, touch, onReset, onOpen, onCheckpoint, onAbandon }: { game: GameSession; touch: boolean; /** Puts the car back on the road. */ onReset: () => void; onOpen: (app: AppId) => void; onCheckpoint: () => void; onAbandon: () => void }) {
+export function Home({ game, onOpen, onCheckpoint, onAbandon }: { game: GameSession; onOpen: (app: AppId) => void; onCheckpoint: () => void; onAbandon: () => void }) {
   const { save, run } = game;
   const car = CARS.find((c) => c.id === save.car) ?? CARS[0];
   const times = Object.values(save.best).map((b) => b.time);
@@ -69,16 +69,7 @@ export function Home({ game, touch, onReset, onOpen, onCheckpoint, onAbandon }: 
           <small>{save.bestGetaway ? `Best escape: ${save.bestGetaway}` : 'No escapes yet'}</small>
         </div>
       </div>
-      <div className="hm-grid">
-        {icons(GRID)}
-        {/* A keyboard has R for it. */}
-        {touch && (
-          <button type="button" onClick={onReset}>
-            <ResetIcon />
-            Reset Car
-          </button>
-        )}
-      </div>
+      <div className="hm-grid">{icons(GRID)}</div>
       <div className="hm-dock">{icons(DOCK)}</div>
     </div>
   );

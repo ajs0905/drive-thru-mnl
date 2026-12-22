@@ -113,7 +113,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
 | Main chunk | 456 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
-| Drive chunks | 884 KB gzipped | The drive (54 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
+| Drive chunks | 886 KB gzipped | The drive (56 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
 | Map file (`bgc.json`) | 3.35 MB, 806 KB gzipped | Rebuilt byte for byte in CI |
 | First visit | About 2.4 MB compressed | Scripts, map, models and the menu picture; return visits re-download only what changed |
 | Pipeline | 18 steps, under 15 s | Node + TypeScript, run by the developer, never by players |
@@ -138,7 +138,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Phones | 60+ FPS on Low and Medium | A low-mid range Android phone (30 to 50 on High); a newer mid-range one holds 62 on High |
 | Draw calls / triangles | Low 73 to 77 / 250k, Medium 78 to 122 / 300k to 506k, High 84 to 124 / 328k to 537k | Driving from the start spot with traffic, 1280 x 720 |
 | City build in the browser | About 0.4 to 0.7 s | 428 to 695 ms on the two phones |
-| Physics | Fixed 60 Hz | 36k to 60k steps a second headless with the map's collision |
+| Physics | Fixed 60 Hz | 3k to 4k steps a second headless with the map's collision, on one CPU core |
 | Traffic | 24 / 32 / 40 cars by tier | About 0.1 to 0.15 ms per simulation step, no overlaps in five simulated minutes |
 | Physics pools | Parked cars within 70 m, 28 knockable props within 35 m, 30 debris pieces | Only what's near the player is a body |
 
@@ -146,7 +146,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1300 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1309 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 

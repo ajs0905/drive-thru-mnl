@@ -842,7 +842,7 @@ export default function App() {
 
       {driving && viewData && streetAt && drive.step === STEP.done && !drive.waiting && (
         <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onTablet={setTablet} onEndRun={() => setAskEnd(true)} game={game} touch={TOUCH} active={!holdPhysics} reduceFlashing={reduceFlashing} debug={DEBUG}>
-          {TOUCH && !tablet && !trip && !bigMap && !askEnd && !runCard && !chaseEnded && <TouchControls session={session} />}
+          {TOUCH && !tablet && !trip && !bigMap && !askEnd && !runCard && !chaseEnded && <TouchControls session={session} onReset={() => session.requestReset()} />}
         </Hud>
       )}
 
@@ -879,7 +879,7 @@ export default function App() {
 
       {driving && tablet && viewData && (
         <Suspense fallback={null}>
-          <Tablet game={game} view={viewData} touch={TOUCH} start={tablet} settings={settingsState} onClose={closeTablet} onTrip={startTrip} onReset={() => session.requestReset()} onQuit={goToMenu} />
+          <Tablet game={game} view={viewData} touch={TOUCH} start={tablet} settings={settingsState} onClose={closeTablet} onTrip={startTrip} onQuit={goToMenu} />
         </Suspense>
       )}
       {driving && trip && <TripLoading key={trip.n} trip={trip} look={trip.n % 2 === 0 ? 'lines' : 'wipe'} ref={tripScreen} />}
@@ -922,7 +922,7 @@ export default function App() {
 
       {screen !== 'menu' && !drive.loaderShown && (
         <a className="attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
-          © OpenStreetMap contributors
+          ©&nbsp;OpenStreetMap contributors
         </a>
       )}
     </div>

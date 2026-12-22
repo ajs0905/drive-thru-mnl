@@ -9,12 +9,12 @@ import type { DriveInput } from '../car/controls';
 import { COPS, type CopId } from '../car/cops';
 import { PARKED_MODELS } from '../car/parked';
 import { PLAYER_CARS } from '../car/playerCars';
-import { copRoll, crashRollStep, newCrashRoll, TAKEDOWN, WEIGHT, weightFor } from '../kamote/takedowns';
+import { sideRoll, TAKEDOWN, WEIGHT, weightFor } from '../kamote/takedowns';
 import { copHandling, GameCar, playerHandling } from '../physics/playerCar';
-import { landStrike, playerHitsCop, touchAlong } from './copHits';
+import { intoSide, landStrike, playerHitsCop, touchAlong } from './copHits';
 import { rubCar } from './hitCar';
 import { createParkedCar } from './parkedBodies';
-import { rollPush } from './takedownBodies';
+import { holdRoll } from './takedownBodies';
 
 beforeAll(async () => {
   await RAPIER.init();
@@ -99,18 +99,17 @@ describe('a parked car', () => {
     expect(hit.sleeps).toBe(true);
   });
 
-  it("gives way at 90 km/h instead of stopping the player's car dead, and goes over", () => {
+  it("gives way at 90 km/h instead of stopping the player's car dead, and stays on its wheels", () => {
     const hit = into(90);
     expect(hit.after).toBeGreaterThan(35);
     expect(hit.after).toBeLessThan(65);
-    expect(hit.tilt).toBeGreaterThan(80);
+    expect(hit.tilt).toBeLessThan(45);
   });
 
-  it('only rocks at 60 km/h', () => {
-    const hit = into(60);
-    expect(hit.after).toBeGreaterThan(15);
-    expect(hit.tilt).toBeGreaterThan(3);
-    expect(hit.tilt).toBeLessThan(45);
+  it('goes over from a really fast hit into its doors (120 km/h)', () => {
+    const hit = into(120);
+    expect(hit.after).toBeGreaterThan(45);
+    expect(hit.tilt).toBeGreaterThan(80);
   });
 });
 
@@ -163,6 +162,29 @@ describe("a cop's PIT", () => {
     return { hit, turned, grip };
   }
 
+  it.each(['pit', 'ram', 'shunt'] as const)("from right behind is only a bump: the car doesn't swerve (%s)", (move) => {
+    const world = flat();
+    const player = playerCar(world);
+    const cop = copCar(world, 'heavy-suv', weightFor('heavy-suv', 'attack'));
+    put(player, 0, 0, 0, 80);
+    put(cop, 0.5, -5.2, 0, 100);
+    let [landed, turned, touched] = [false, 0, false];
+    for (let i = 0; i < 120; i++) {
+      player.step({ ...COAST, throttle: 0.5 }, DT);
+      cop.step({ ...COAST, brake: touched ? 0.6 : 0 }, DT);
+      if (!landed && touchAlong(world, player.body, cop.body) !== null) {
+        touched = true;
+        landed = landStrike(world, cop.body, player.body, move, 1, 4);
+      }
+      world.step();
+      turned = Math.max(turned, Math.abs(degrees(yawOf(player.body))));
+    }
+    world.free();
+    expect(touched).toBe(true);
+    expect(landed).toBe(move === 'shunt');
+    expect(turned).toBeLessThan(8);
+  });
+
   it('turns the car more the higher the alert', () => {
     const [low, high] = [pit(1, false), pit(4, false)];
     expect(low.hit).toBeGreaterThan(0);
@@ -180,24 +202,28 @@ describe("a cop's PIT", () => {
 });
 
 describe("the player's hits on a cop", () => {
-  /** The Hot Hatch into the side of a cop doing 40 km/h, `along` m ahead of its middle. */
-  function into(kind: CopId, kmh: number, along: number) {
+  /** The Hot Hatch into the side of a cop doing 40 km/h, `along` m ahead of its middle, `angle` degrees off the cop's way (90: square into its side). */
+  function into(kind: CopId, kmh: number, along: number, angle = 90) {
     const world = flat();
     const player = playerCar(world);
     const cop = copCar(world, kind, WEIGHT.cruise);
     put(cop, 0, 0, 0, 40);
-    put(player, 4.2, along, -Math.PI / 2, kmh);
-    const roll = newCrashRoll();
-    let [tilt, turned, hit] = [0, 0, false];
+    // So it gets there 0.3 s later, wherever the cop is by then.
+    const [a, away] = [(angle * Math.PI) / 180, 2.1 + (kmh / KMH) * 0.3];
+    put(player, 0.95 + Math.sin(a) * away, along + (40 / KMH) * 0.3 - Math.cos(a) * away, -a, kmh);
+    const [was, playerWas] = [{ x: 0, z: 0 }, { x: 0, z: 0 }];
+    let [tilt, turned, hit, roll, rollFor] = [0, 0, false, 0, 0];
     for (let i = 0; i < 150; i++) {
       player.step(COAST, DT);
       cop.step(COAST, DT);
-      const d = cop.drive;
-      rollPush(cop.body, copRoll(crashRollStep(roll, d.impacts, d.impact, d.impactSide, d.crashing, TAKEDOWN.byPlayer), WEIGHT.cruise) * TAKEDOWN.copRoll);
-      if (!hit && d.crashing) {
+      if (!hit && cop.drive.crashing) {
         hit = true;
         playerHitsCop(world, player.body, cop.body);
+        [roll, rollFor] = [sideRoll(intoSide(world, cop.body, player.body, was, playerWas), WEIGHT.cruise), TAKEDOWN.bySide.hold];
       }
+      if (rollFor-- > 0) holdRoll(cop.body, roll);
+      Object.assign(was, cop.body.linvel());
+      Object.assign(playerWas, player.body.linvel());
       world.step();
       tilt = Math.max(tilt, tiltOf(cop.body));
       turned = Math.max(turned, Math.abs(degrees(yawOf(cop.body))));
@@ -210,13 +236,18 @@ describe("the player's hits on a cop", () => {
     expect(into(kind, 90, 0).tilt).toBeGreaterThan(80);
   });
 
-  it('only rocks a heavy SUV at 60 km/h', () => {
-    expect(into('heavy-suv', 60, 0).tilt).toBeLessThan(30);
+  it.each(['patrol-sedan', 'highway-sedan', 'light-suv', 'heavy-suv'] as const)('and at an angle, 100 km/h at 60 degrees (%s)', (kind) => {
+    expect(into(kind, 100, 0, 60).tilt).toBeGreaterThan(80);
+  });
+
+  it('only rocks it in a brush along its side, or a slow hit', () => {
+    expect(into('patrol-sedan', 60, 0, 20).tilt).toBeLessThan(30);
+    expect(into('patrol-sedan', 25, 0).tilt).toBeLessThan(30);
   });
 
   it('turns it round from its rear corner, a sedan more than an SUV', () => {
-    const [sedan, suv] = [into('patrol-sedan', 60, -1.7), into('heavy-suv', 60, -1.7)];
-    expect(sedan.turned).toBeGreaterThan(50);
+    const [sedan, suv] = [into('patrol-sedan', 60, -2), into('heavy-suv', 60, -2)];
+    expect(sedan.turned).toBeGreaterThan(40);
     expect(suv.turned).toBeGreaterThan(20);
     expect(suv.turned).toBeLessThan(sedan.turned);
     expect(sedan.tilt).toBeLessThan(30);

@@ -63,13 +63,13 @@ Kamote Mode, in `src/kamote/`: plain TypeScript with no rendering, stepped by th
 
 `src/car/` (pure, testable) and `src/scene/` (bodies in the world).
 
-- **Ray-cast vehicle** on Rapier at a fixed 60 Hz, with arcade assists designed from a measured limit of the tire model: slip-angle drift control, anti-spin, a hysteresis gearbox, spring body motion.
+- **Our own car model** on Rapier's bodies at a fixed 60 Hz (`src/physics/`): ray-cast suspension with anti-roll bars, slip-curve tires sharing one grip budget by load, an engine with gears, and arcade assists on top (stability, traction, countersteering, a handbrake drift that settles at an angle).
 - **Static collision meshes from the map data**: about 99k triangles (64k walls, 35k drivable decks and posts), built from the same shapes the renderer draws.
 - **Pooled bodies near the player**: parked cars within 70 m, at most 28 knockable props within 35 m, roadblock pieces within 45 m, at most 30 debris pieces.
 - **Bumps as two-car collisions**: traffic follows its lane on rails until something is about to hit it, then becomes a real body with its own weight, so the solver shares the hit between the two; after it the car runs on the car model (tires, springs, a driver on the brakes) and rejoins its lane once it settles. A parked car does the same with only its handbrake on.
 - **Predictive contacts**: a car meets what it's about to run into up to a meter ahead, by how fast the two close in, instead of once it's already 40 cm inside it at 90 km/h, so a hard hit is shared over the right masses in one go and nothing sinks in or stops dead.
-- **Strikes as pushes at the contact point**: a cop's PIT, ram, swipe or shunt adds an impulse where it touches the car, so the car turns round its own tires; its assists let go for a moment and come back, and the slide it leaves isn't taken for a drift, so countersteering catches it.
-- **Roll pushes from crashes**: a crash's speed change, by how much of it was sideways, adds a roll that can flip a car; a cop rolls less the heavier it is (by the square root of its weight). A crash spread over several steps only ever adds to its roll.
+- **Strikes as pushes at the contact point**: a cop's PIT, ram, swipe or shunt adds an impulse where it touches the car, so the car turns round its own tires; its assists let go for a moment and come back, and the slide it leaves isn't taken for a drift, so countersteering catches it. A PIT, ram or swipe lands only against the car's side; from right behind it's a bump.
+- **Roll pushes from crashes**: a crash's speed change, by how much of it was sideways, adds a roll that can flip a car; a cop rolls less the heavier it is (by the square root of its weight). A crash spread over several steps only ever adds to its roll. The player into a cop's side goes by how fast they drove into it along the contact's normal, less near its ends (that turns it round), and the roll is held for a few steps while the cars are still pressed together.
 - **Cop HP from speed change**: crashes cost a cop HP by how hard they were and what it hit (the player's car the most, into the side more), and a cop with no HP or left tilted over is disabled.
 - **Camera ray clipping** with a collider filter, so the chase camera stays out of walls but passes trees and decks.
 

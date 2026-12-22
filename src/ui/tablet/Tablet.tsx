@@ -50,13 +50,11 @@ export interface TabletProps {
   /** It's down again: back to driving. */
   onClose: () => void;
   onTrip: (trip: Trip) => void;
-  /** Puts the car back on the road (phones have no reset key). */
-  onReset: () => void;
   /** Back to the main menu. */
   onQuit: () => void;
 }
 
-export default function Tablet({ game, view, touch, start: asked, settings, onClose, onTrip, onReset, onQuit }: TabletProps) {
+export default function Tablet({ game, view, touch, start: asked, settings, onClose, onTrip, onQuit }: TabletProps) {
   useSyncExternalStore(game.subscribe, game.getVersion);
   // In a chase it only pauses the game: it stays on its lock screen, whatever it was opened on.
   const locked = game.chase !== null;
@@ -215,7 +213,7 @@ export default function Tablet({ game, view, touch, start: asked, settings, onCl
               <div className="tb-desk">
                 <img className="tb-wall" src={WALLPAPER} alt="" draggable={false} />
                 <div inert={(app !== null && !closing) || boot === 'lock'} className={`tb-front ${boot}`}>
-                  <Home game={game} touch={touch} onReset={() => putDown(onReset)} onOpen={open} onCheckpoint={checkpoint} onAbandon={abandon} />
+                  <Home game={game} onOpen={open} onCheckpoint={checkpoint} onAbandon={abandon} />
                 </div>
               </div>
               {app && (

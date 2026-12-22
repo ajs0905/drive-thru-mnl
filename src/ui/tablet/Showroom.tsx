@@ -4,10 +4,10 @@
  * garage are locked until a later version.
  */
 import { lazy, Suspense, useRef, useState } from 'react';
-import { playerSpec } from '../../car/playerCars';
 import { ratings } from '../../car/ratings';
 import { CARS, type CarDef } from '../../game/cars';
 import type { GameSession } from '../../game/session';
+import { handlingFor } from '../../physics/handling';
 import { price } from '../format';
 import type { Trip } from '../trip';
 import { Padlock } from './icons';
@@ -101,7 +101,7 @@ export function Showroom({ game, onTrip }: { game: GameSession; onTrip: (t: Trip
           </div>
         </div>
         <div className="sr-stats">
-          {ratings(playerSpec(car.id)).map((r) => (
+          {ratings(handlingFor(car.id)).map((r) => (
             <div key={r.name}>
               <span>
                 {r.name}

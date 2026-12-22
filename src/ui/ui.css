@@ -270,7 +270,7 @@ kbd.wide {
   height: 76px;
   border-radius: 50%;
 }
-.touch-controls .round.hand {
+.touch-controls .round.small {
   width: 58px;
   height: 58px;
   margin-bottom: 4px;
@@ -280,6 +280,19 @@ kbd.wide {
   position: absolute;
   right: 3px;
   bottom: 114px;
+}
+/* The handbrake: over the speedometer and look back, between the two. */
+.touch-controls .hand {
+  position: absolute;
+  right: 48px;
+  bottom: 176px;
+}
+/* A very low screen (the browser's bars showing) has no room up there: beside the speedometer, over the reset button. */
+@container app (max-height: 315px) {
+  .touch-controls .hand {
+    right: 176px;
+    bottom: 74px;
+  }
 }
 .touch-controls .brake {
   width: 70px;
@@ -310,11 +323,13 @@ kbd.wide {
 .touch canvas {
   touch-action: none;
 }
-/* The map credit goes under the tablet's buttons, clear of a run's strip and the pedals. */
+/* The map credit goes beside the minimap's top right corner, in two lines (clear of the street's sign). */
 .touch .attribution {
-  top: 92px;
-  right: 16px;
+  top: 14px;
+  left: calc(max(16px, env(safe-area-inset-left)) + 110px);
+  right: auto;
   bottom: auto;
+  width: min-content;
   font-size: 9px;
 }
 

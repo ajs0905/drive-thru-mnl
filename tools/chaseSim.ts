@@ -17,9 +17,8 @@ import { caught } from '../src/kamote/chase';
 import { spawnBehind } from '../src/kamote/pursuit';
 import { isCarBody } from '../src/car/parked';
 import type { CarSpec } from '../src/car/spec';
-import { restLift } from '../src/car/spec';
-import { resetOnGround, stepVehicle } from '../src/car/vehicle';
-import { GameCar, NEW_LIFT, playerHandling } from '../src/physics/playerCar';
+import { stepVehicle } from '../src/car/vehicle';
+import type { GameCar } from '../src/physics/playerCar';
 import { GameSession, type CarState } from '../src/game/session';
 import { seeded } from '../src/map/hash';
 import type { MapData } from '../src/map/types';
@@ -29,7 +28,7 @@ import { CopBody } from '../src/scene/copBody';
 import { DriveSession } from '../src/scene/driveSession';
 import { rollPush, touchingBody } from '../src/scene/takedownBodies';
 import { AUTOPILOT, drive, newPilot, type Pilot } from '../src/sim/autopilot';
-import { createSim, GROUND_Y, startAt, stepSimRead } from '../src/sim/headless';
+import { createSim, GROUND_Y, putDown, startAt, stepSimRead } from '../src/sim/headless';
 import { Street } from './street';
 
 export interface ChaseRun {
@@ -64,6 +63,8 @@ export interface CopNow {
   cop: { p: [number, number]; heading: number; speed: number };
   player: { p: [number, number]; heading: number; speed: number };
   body: CopBody;
+  /** The player's car, on the new car model. */
+  hero: GameCar | null;
 }
 
 /** Driving that looks wrong: standing still while the chase drives on, going away from a player it sees, turning round and round, swerving from side to side. */
@@ -159,27 +160,8 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
   const main = graph.edges.map((e, i) => (e.main && e.length > 60 && Math.max(...e.z) < 0.3 ? i : -1)).filter((i) => i >= 0);
   const place = () => anchorPose(graph, { edge: main[Math.floor(rand() * main.length)], s: 30 });
   const from = place();
-  const sim = createSim(rapier, map, startAt([from.p[0], from.p[1]], from.heading, run.car), run.car);
-  const { world } = sim;
-  // The player on the new car model, as Car.tsx has it: its own colliders and wheels.
-  const handling = run.oldPhysics ? null : playerHandling(run.car);
-  const car = handling ? new GameCar(rapier, world, sim.body, handling) : null;
-  if (car) {
-    for (let i = sim.body.numColliders() - 1; i >= 0; i--) {
-      const c = sim.body.collider(i);
-      if (!car.colliders.includes(c)) world.removeCollider(c, false);
-    }
-    world.removeVehicleController(sim.vc);
-    sim.state = car.drive;
-    sim.speedOf = () => car.speed();
-    const t = sim.body.translation();
-    sim.body.setTranslation({ x: t.x, y: t.y - restLift(run.car) + NEW_LIFT, z: t.z }, true);
-  }
-  /** Puts the player somewhere (where it is by default), on the ground. */
-  const putDown = (at?: Parameters<typeof resetOnGround>[5]) => {
-    resetOnGround(world, rapier, sim.body, sim.spec, GROUND_Y, at, car ? NEW_LIFT : undefined);
-    car?.reset();
-  };
+  const sim = createSim(rapier, map, startAt([from.p[0], from.p[1]], from.heading, run.car, run.oldPhysics), run.car, run.oldPhysics);
+  const { world, car } = sim;
   const session = new DriveSession();
   session.spec = run.car;
   const player = { current: sim.body };
@@ -246,7 +228,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
   for (let i = 0; i < run.seconds / dt; i++) {
     // The player, as Car.tsx reports it.
     if (car) car.step(inputFromKeys(steer()), dt);
-    else stepVehicle(sim.vc, sim.body, sim.spec, sim.state, inputFromKeys(steer()), dt);
+    else if (sim.vc) stepVehicle(sim.vc, sim.body, sim.spec, sim.state, inputFromKeys(steer()), dt);
     const push = crashRollStep(roll, sim.state.impacts, sim.state.impact, sim.state.impactSide, sim.state.crashing);
     if (session.bigHits) rollPush(sim.body, push * (car ? TAKEDOWN.newRoll : 1));
     const t0 = performance.now();
@@ -262,7 +244,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     sum.hitCars += street?.hit ?? 0;
     stepSimRead(sim, dt);
     if (sim.stuck > 2) {
-      putDown();
+      putDown(rapier, sim);
       sim.stuck = 0;
     }
     Object.assign(session.car, { x: sim.x, y: sim.y, height: sim.height, heading: sim.heading, speed: sim.speed, placed: true, impacts: sim.state.impacts, impact: sim.state.impact, crashing: sim.state.crashing });
@@ -297,7 +279,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     if (run.unbustable && game.chase && game.chase.bust > 0.9) {
       game.chase = { ...game.chase, bust: 0 };
       const at = spawnBehind(graph, { p: [sim.x, sim.y], heading: sim.heading, z: 0 }, 90) ?? { ...place(), z: 0 };
-      putDown({ x: at.p[0], y: GROUND_Y, z: -at.p[1], yaw: yawForHeading(at.heading) });
+      putDown(rapier, sim, { x: at.p[0], y: GROUND_Y, z: -at.p[1], yaw: yawForHeading(at.heading) });
       pilot = null;
     }
     run.tick?.(sim.time, game, session, sim.speed);
@@ -392,7 +374,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
       } else b.nowhere = 0;
       const odd = oddity(b.track, sim.time, Math.abs(sim.speed), report?.seen ?? false);
       if (odd) sum[odd] += frame;
-      run.watch?.({ time: sim.time, id: u.id, slot: u.part.slot, mode: report?.mode ?? '', odd, gap, cop: { p: [t.x, -t.z], heading, speed }, player: { p: [sim.x, sim.y], heading: sim.heading, speed: sim.speed }, body: b.cop });
+      run.watch?.({ time: sim.time, id: u.id, slot: u.part.slot, mode: report?.mode ?? '', odd, gap, cop: { p: [t.x, -t.z], heading, speed }, player: { p: [sim.x, sim.y], heading: sim.heading, speed: sim.speed }, body: b.cop, hero: car });
     }
     if (close >= 1) sum.near1 += frame;
     if (close >= 3) sum.near3 += frame;

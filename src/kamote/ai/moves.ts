@@ -20,11 +20,13 @@ export type MoveName = 'shunt' | 'pit' | 'swipe' | 'ram' | 'pin' | 'intercept';
  * m/s). Going the player's way (`same`: the cosine of the angle between their headings) for
  * all but an intercept: across their way or head on, up to `reach` m ahead. A pin: the
  * player under `speed` m/s, within `near` m, and `rest` s between two.
+ * A PIT: until the cop's middle is `beside` m (its nose past the player's rear bumper) it
+ * pulls up `clear` m to the side, aiming `reach` m ahead; then it steers into the `corner`.
  */
 export const PURSUIT_MOVES = {
   same: 0.8,
   shunt: { along: [-14, -3] as [number, number], side: [0, 2] as [number, number], speed: 8, for: 1.6, push: 4 },
-  pit: { along: [-9.5, -1] as [number, number], side: [0.3, 5] as [number, number], speed: 8, for: 1.6, push: 3, corner: 0.75 },
+  pit: { along: [-9.5, -1] as [number, number], side: [0.3, 5] as [number, number], speed: 8, for: 2.8, push: 3, corner: 0.75, beside: -3.8, clear: 2.2, reach: 6 },
   swipe: { along: [-4.5, 4] as [number, number], side: [1.2, 6.5] as [number, number], speed: 6, for: 1.3, push: 1.5 },
   ram: { along: [-4.5, 4] as [number, number], side: [1.2, 6.5] as [number, number], speed: 6, for: 1.4, push: 3 },
   pin: { speed: 3, near: 12, for: 1.2, push: 3, rest: 1.5 },

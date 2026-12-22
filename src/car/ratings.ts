@@ -1,9 +1,9 @@
 /**
- * A car's four bars in the Showroom, out of 10, worked out from its tuning (spec.ts) so
- * they can't drift from how it drives: power for its weight, top speed, how quickly and
- * firmly it turns, and how hard its tires can brake.
+ * A car's four bars in the Showroom, out of 10, worked out from how it drives
+ * (physics/handling.ts) so they can't drift from it: its pull in second gear for its
+ * weight, top speed, how hard its tires hold in a corner, and how hard it brakes.
  */
-import type { CarSpec } from './spec';
+import type { Handling } from '../physics/handling';
 
 export interface Rating {
   name: string;
@@ -12,14 +12,16 @@ export interface Rating {
 
 const score = (n: number) => Math.max(1, Math.min(10, Math.round(n)));
 
-export function ratings({ mass, tuning: t }: CarSpec): Rating[] {
-  const grip = t.frictionSlip * t.sideFriction;
-  // How easily the tail stays out: the test car's 0.35 counts as none.
-  const loose = Math.max(0, 0.35 - t.sustainGrip) * 12;
+/** The corner the tires are rated in (m/s, about 80 km/h: some of the grip is downforce). */
+const CORNER = 22;
+
+export function ratings({ mass, wheelRadius, engine, tires, aero, brakes }: Handling): Rating[] {
+  const pull = (engine.torque * engine.final * engine.gears[1]) / wheelRadius / mass;
+  const grip = (tires.front.grip + tires.rear.grip) / 2 + (aero.downforce * CORNER ** 2) / (mass * 9.81);
   return [
-    { name: 'Acceleration', value: score((t.engineForce / mass - 3) * 1.43) },
-    { name: 'Top speed', value: score((t.topSpeed * 3.6) / 22) },
-    { name: 'Handling', value: score(grip * t.steerRate * 1.77 - loose) },
-    { name: 'Brakes', value: score((t.frictionSlip - 0.7) * 7.7) },
+    { name: 'Acceleration', value: score(pull * 0.8 + 0.4) },
+    { name: 'Top speed', value: score((engine.top * 3.6) / 22) },
+    { name: 'Handling', value: score((grip - 0.55) * 10) },
+    { name: 'Brakes', value: score(brakes.force / mass - 4.6) },
   ];
 }

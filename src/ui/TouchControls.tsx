@@ -1,18 +1,19 @@
 /**
  * On-screen controls for touch screens, laid out for a phone held sideways: steering on the
- * left, handbrake, brake and gas on the right (look back above the gas). The
+ * left, reset, brake and gas on the right, look back above the gas and the handbrake over
+ * that and the speedometer. The
  * tablet and its apps are the HUD's, at the top right. Each button holds its control while a finger is on it (several at once), writing to the drive
  * session the car reads every physics step.
  */
 import { useEffect, type ReactNode } from 'react';
 import type { DriveKeys } from '../car/controls';
 import type { DriveSession } from '../scene/driveSession';
-import { Chevron, Handbrake, LookBack } from './icons';
+import { Chevron, Handbrake, LookBack, Reset } from './icons';
 
 /** What the controls write to: the drive's session, or the test track's (lab/session.ts). */
 export type TouchTarget = Pick<DriveSession, 'setTouch' | 'releaseTouch'>;
 
-export function TouchControls({ session }: { session: TouchTarget }) {
+export function TouchControls({ session, onReset }: { session: TouchTarget; /** Puts the car back on the road. */ onReset: () => void }) {
   // Let go of everything when the controls go away (pause, big map, leaving).
   useEffect(() => {
     const release = () => session.releaseTouch();
@@ -34,9 +35,10 @@ export function TouchControls({ session }: { session: TouchTarget }) {
         </Hold>
       </div>
       <div className="pedals">
-        <Hold session={session} control="handbrake" label="Handbrake" className="round hand">
-          <Handbrake size={26} />
-        </Hold>
+        <button type="button" className="pad round small" aria-label="Reset the car" onClick={onReset}>
+          <Reset />
+          RESET
+        </button>
         <Hold session={session} control="down" label="Brake" className="brake">
           <Lines n={3} />
           BRAKE
@@ -45,9 +47,12 @@ export function TouchControls({ session }: { session: TouchTarget }) {
           <Lines n={5} />
           GAS
         </Hold>
-        <Hold session={session} control="lookBack" label="Look back" className="round hand look">
+        <Hold session={session} control="lookBack" label="Look back" className="round small look">
           <LookBack />
           BACK
+        </Hold>
+        <Hold session={session} control="handbrake" label="Handbrake" className="round small hand">
+          <Handbrake size={26} />
         </Hold>
       </div>
     </div>

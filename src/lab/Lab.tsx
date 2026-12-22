@@ -232,7 +232,7 @@ export default function Lab() {
         </div>
       )}
 
-      {TOUCH && session && !panel && <TouchControls session={session} />}
+      {TOUCH && session && !panel && <TouchControls session={session} onReset={() => session.resetCar()} />}
       {loading && <div className="lab-cover">{loading}</div>}
       {upright && <div className="lab-cover">Turn your phone sideways</div>}
     </div>

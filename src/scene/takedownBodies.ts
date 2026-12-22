@@ -33,6 +33,14 @@ export function rollPush(body: RAPIER.RigidBody, amount: number) {
   rolledOnPurpose(body);
 }
 
+/** Keeps a car rolling at `amount` rad/s at least (as `rollPush`'s way round), whatever it's pressed against. */
+export function holdRoll(body: RAPIER.RigidBody, amount: number) {
+  const [fx, fz] = nose(body);
+  const w = body.angvel();
+  const now = w.x * fx + w.z * fz;
+  rollPush(body, amount > 0 ? Math.max(0, amount - now) : Math.min(0, amount - now));
+}
+
 /** A shove sideways (m/s; `side` +1 to the car's right, -1 to its left). */
 export function shove(body: RAPIER.RigidBody, side: number, speed: number) {
   const [fx, fz] = nose(body);

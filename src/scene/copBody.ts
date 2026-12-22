@@ -20,14 +20,14 @@ import { endMove, PURSUIT_MOVES, type Tactic } from '../kamote/ai/moves';
 import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec } from '../kamote/ai/pace';
 import { aheadSlot, huntTarget, PURSUIT, roadGuess, roadSlot, SEARCH, searchRing, spawnBehind, travelling, type Moving, type RoadSpot, type Spot } from '../kamote/pursuit';
 import { pitSpin, ramRoll, ramShove, shuntSpin, swipeShove } from '../kamote/tactics';
-import { COP_HP, copRoll, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, noseMeets, tiltStep, TOTAL, weighted, weightFor, WEIGHT, wrecks, type HitBy } from '../kamote/takedowns';
+import { COP_HP, copRoll, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, noseMeets, sideRoll, tiltStep, TOTAL, weighted, weightFor, WEIGHT, wrecks, type HitBy } from '../kamote/takedowns';
 import { PATROL, type Unit } from '../kamote/units';
 import { drivePassing, openGaps, PASSING, passRoadblock, roadblockAhead, ROADBLOCKS, sampleAcross, type ChaseRoadblock, type Gap } from '../kamote/roadblocks';
 import { copBody, notACar, separate, spotFree } from './clearSpot';
 import type { CopReport, DriveSession } from './driveSession';
-import { landStrike, playerHitsCop } from './copHits';
+import { intoSide, landStrike, playerHitsCop } from './copHits';
 import { DRIVER, rubCar } from './hitCar';
-import { rollPush, shove, spin, touchingBody } from './takedownBodies';
+import { holdRoll, rollPush, shove, spin, touchingBody } from './takedownBodies';
 import { copHandling, copPace, GameCar, NEW_LIFT } from '../physics/playerCar';
 
 
@@ -127,6 +127,12 @@ const newSim = (unit: Unit, vc: VehicleController | null, car: GameCar | null, c
   gapsOf: -1,
   gapsIn: 0,
   roll: newCrashRoll(),
+  /** The player drove into its side: the roll it's kept at (rad/s), and for how many more physics steps. */
+  sideRoll: 0,
+  rollFor: 0,
+  /** How it and the player's car were going at the end of the last step (three.js x, z): just before a hit. */
+  was: { x: 0, z: 0 },
+  playerWas: { x: 0, z: 0 },
   tiltedFor: 0,
   disabled: false,
   /** HP left, and the crash going on's damage so far. */
@@ -515,15 +521,19 @@ export class CopBody {
         if (move && move !== 'pin' && pb && s.collider && session.bigHits && !session.hold && touchingBody(w, s.collider, pb)) {
           // The side the cop is on (+1 its left): a PIT pushes the tail the other way, so the nose turns toward the cop; a ram or a swipe pushes the car away.
           const side = s.driver.moveSide;
-          if (s.car) landStrike(w, b, pb, move, side, alert);
-          else if (move === 'pit') spin(pb, pitSpin(alert) * side);
+          const landed = s.car ? landStrike(w, b, pb, move, side, alert) : true;
+          if (s.car) {
+            // Its own physics' push (copHits.ts).
+          } else if (move === 'pit') spin(pb, pitSpin(alert) * side);
           else if (move === 'ram') {
             shove(pb, side, ramShove(alert));
             rollPush(pb, ramRoll(alert) * side);
           } else if (move === 'swipe') shove(pb, side, swipeShove(alert));
           else if (move === 'shunt') spin(pb, shuntSpin(alert) * side);
-          endMove(s.driver);
-          endMoveOf(s, game, unit.id, true);
+          if (landed) {
+            endMove(s.driver);
+            endMoveOf(s, game, unit.id, true);
+          }
         }
       }
       // A roadblock between it and where it's going: through a gap its car fits, or it stops short (kamote/roadblocks.ts PASSING).
@@ -550,13 +560,27 @@ export class CopBody {
       const hit = hitShare(w, s.collider, playerBody?.current ?? null, session, cop, !!s.driver.move);
       // The player into its rear corner: it's turned round.
       if (hit.player && !s.byPlayer && s.car && pb0 && !s.driver.move && playerHit(player, cop, b.linvel(), Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]))) playerHitsCop(w, pb0, b);
+      // And into its side, at any angle: it rolls by how fast they drove into it.
+      if (hit.player && !s.byPlayer && s.car && pb0) {
+        const roll = sideRoll(intoSide(w, b, pb0, s.was, s.playerWas), s.weight);
+        if (roll) [s.sideRoll, s.rollFor] = [roll, TAKEDOWN.bySide.hold];
+      }
       s.byPlayer ||= hit.player;
       s.hp -= crashDamageStep(s.tally, s.drive.impacts, s.drive.impact, hit.share, true);
+    }
+    if (s.rollFor > 0) {
+      s.rollFor--;
+      holdRoll(b, s.sideRoll);
+    }
+    if (s.car) {
+      const [v, p] = [b.linvel(), pb0?.linvel()];
+      [s.was.x, s.was.z] = [v.x, v.z];
+      [s.playerWas.x, s.playerWas.z] = [p?.x ?? 0, p?.z ?? 0];
     }
     if (inChase) {
       // Hit by the player, it rolls easily; crashing into anything else, much less.
       const roll = s.byPlayer ? crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing, TAKEDOWN.byPlayer) : crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing) * TAKEDOWN.otherRoll;
-      rollPush(b, copRoll(roll, s.weight) * (s.car ? TAKEDOWN.copRoll : 1));
+      if (!s.car || !s.byPlayer) rollPush(b, copRoll(roll, s.weight) * (s.car ? TAKEDOWN.copRoll : 1));
       // Out of HP, or lying on its side or roof (or stuck leaning, still) a moment: disabled.
       s.tiltedFor = tiltStep(s.tiltedFor, upY, cop.speed, dt);
       if (!s.disabled && disabledBy(s.hp, s.tiltedFor)) {

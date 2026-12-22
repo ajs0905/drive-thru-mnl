@@ -92,11 +92,12 @@ const KeyCard = ([key, what]: [string, string]) => (
 /** The touch screen's buttons, numbered: where each number goes on the little phone, and what its button does. */
 const TOUCH: [x: number, y: number, what: string][] = [
   [38, 78, 'Steer left and right'],
-  [186, 88, 'Handbrake and drift'],
+  [186, 88, 'RESET: back on the road'],
   [209, 81, 'Brake and reverse'],
-  [235, 72, 'Gas'],
-  [250, 50, 'BACK: look back'],
-  [209, 30, 'LalaDrop, KamoteCam, Showroom'],
+  [250, 90, 'Gas'],
+  [250, 62, 'BACK: look back'],
+  [205, 43, 'Handbrake and drift'],
+  [183, 15, 'LalaDrop, KamoteCam, Showroom'],
   [246, 30, 'Tablet, pauses the game'],
   [38, 13, 'Minimap: tap for the big map'],
 ];
@@ -122,7 +123,8 @@ export function GuideApp({ touch }: { touch: boolean }) {
                 <circle cx="186" cy="103" r="8" />
                 <rect x="199" y="92" width="20" height="20" rx="4" />
                 <rect x="226" y="80" width="18" height="32" rx="4" />
-                <circle cx="235" cy="56" r="8" />
+                <circle cx="235" cy="64" r="8" />
+                <circle cx="220" cy="43" r="8" />
               </g>
               {TOUCH.map(([x, y], i) => (
                 <g key={i}>

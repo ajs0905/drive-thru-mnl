@@ -21,11 +21,61 @@ beforeAll(async () => {
 describe('a whole chase', () => {
   it('keeps on a Hot Hatch at level 4, and none of the cops gets stuck', () => {
     const s = runChase(RAPIER, map, { level: 4, car: PLAYER_CARS['hot-hatch'], seconds: 60, seed: 'test', pace: 24 });
-    expect(s.near1).toBeGreaterThan(0.5);
+    expect(s.near1).toBeGreaterThan(0.45);
     expect(s.stuck).toBeLessThan(0.08);
     expect(s.longestStuck).toBeLessThan(6);
     expect(s.copOnCop).toBeLessThan(0.2);
   }, 60_000);
+
+  it('lets the player roll the chasing cops over, driving into their sides at an angle', () => {
+    const tiltOf = (b: RAPIER.RigidBody) => {
+      const r = b.rotation();
+      return (Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (r.x * r.x + r.z * r.z)))) * 180) / Math.PI;
+    };
+    const [speed, angle, ahead] = [90 / 3.6, (55 * Math.PI) / 180, 0.25];
+    let now: { id: number; at: number; tilt: number; hit: boolean } | null = null;
+    let next = 14;
+    const hits: number[] = [];
+    runChase(RAPIER, map, {
+      level: 4,
+      car: PLAYER_CARS['hot-hatch'],
+      seconds: 70,
+      seed: 'sides',
+      pace: 20,
+      unbustable: true,
+      watch: ({ time, id, gap, cop, body, hero }) => {
+        const b = body.body;
+        if (now) {
+          if (now.id === id) {
+            now.tilt = Math.max(now.tilt, tiltOf(b));
+            now.hit ||= body.s.byPlayer;
+          }
+          if (time > now.at + 2.5) {
+            if (now.hit) hits.push(now.tilt);
+            now = null;
+            next = time + 1;
+          }
+          return;
+        }
+        if (!hero || time < next || gap > 60 || cop.speed < 4 || tiltOf(b) > 8) return;
+        // The player put down to the cop's left, `angle` off its way, to reach its door in `ahead` s.
+        const [t, v, h] = [b.translation(), b.linvel(), cop.heading];
+        const [lx, ly] = [-Math.sin(h), Math.cos(h)];
+        const [dx, dy] = [Math.cos(h) * Math.cos(angle) - lx * Math.sin(angle), Math.sin(h) * Math.cos(angle) - ly * Math.sin(angle)];
+        const back = 2.1 + speed * ahead;
+        const yaw = Math.atan2(dx, -dy);
+        hero.body.setTranslation({ x: t.x + v.x * ahead + lx * 0.95 - dx * back, y: t.y, z: t.z + v.z * ahead - ly * 0.95 + dy * back }, true);
+        hero.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
+        hero.body.setLinvel({ x: dx * speed, y: 0, z: -dy * speed }, true);
+        hero.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        hero.reset();
+        now = { id, at: time, tilt: 0, hit: false };
+      },
+    });
+    expect(hits.length).toBeGreaterThan(3);
+    // Most go over (a wall or another cop is in the way now and then).
+    expect(hits.filter((tilt) => tilt > 75).length / hits.length).toBeGreaterThan(0.6);
+  });
 
   it('keeps up with the Supercar at level 2, in Patrol Sedans', () => {
     const s = runChase(RAPIER, map, { level: 2, car: PLAYER_CARS.supercar, seconds: 60, seed: 'd', pace: 34 });

@@ -3,7 +3,7 @@
  * disabled, and the cops' weights.
  */
 import { describe, expect, it } from 'vitest';
-import { COP_HP, copRoll, crashDamage, crashDamageStep, crashRoll, crashRollStep, DAMAGE, damageShare, disabledBy, newCrashRoll, newCrashTally, noseMeets, slowMotion, SLOW, smokeStage, TAKEDOWN, tilted, tiltStep, weighted, weightFor, WEIGHT, wrecks, type Solid } from './takedowns';
+import { COP_HP, copRoll, crashDamage, crashDamageStep, crashRoll, crashRollStep, DAMAGE, damageShare, disabledBy, newCrashRoll, newCrashTally, noseMeets, sideRoll, slowMotion, SLOW, smokeStage, TAKEDOWN, tilted, tiltStep, weighted, weightFor, WEIGHT, wrecks, type Solid } from './takedowns';
 
 describe('hard crashes', () => {
   it('add no roll under the threshold, more for harder ones, up to a most', () => {
@@ -29,6 +29,17 @@ describe('hard crashes', () => {
     expect(copRoll(crashRoll(15, TAKEDOWN.byPlayer), WEIGHT.attack['heavy-suv'])).toBeGreaterThan(2.7);
     expect(copRoll(4, 2)).toBeLessThan(copRoll(4, 1));
     expect(copRoll(4, 0.75)).toBe(4);
+  });
+
+  it('roll a cop by how fast the player drives into its side, less when it is heavy, not for a brush', () => {
+    const S = TAKEDOWN.bySide;
+    expect(sideRoll(S.from, 1)).toBeCloseTo(0, 9);
+    // Pushed left (+): its top tips left (-).
+    expect(sideRoll(15, 1)).toBeCloseTo(-(15 - S.from) * S.roll, 9);
+    expect(sideRoll(-15, 1)).toBeCloseTo((15 - S.from) * S.roll, 9);
+    expect(sideRoll(-15, 2.5)).toBeLessThan(sideRoll(-15, 1));
+    expect(sideRoll(-15, WEIGHT.cruise)).toBe(sideRoll(-15, 1));
+    expect(sideRoll(-90, 1)).toBe(S.most);
   });
 
   it('roll the car the way it was pushed, once per crash as it builds up, and not for a straight-on one', () => {

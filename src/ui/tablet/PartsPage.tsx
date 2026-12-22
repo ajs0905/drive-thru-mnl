@@ -4,7 +4,7 @@
  * the prices and steps are samples, and nothing is bought or fitted.
  */
 import { useState } from 'react';
-import { playerSpec } from '../../car/playerCars';
+import { handlingFor } from '../../physics/handling';
 import { ratings } from '../../car/ratings';
 import type { CarDef } from '../../game/cars';
 import { price } from '../format';
@@ -38,7 +38,7 @@ export default function PartsPage({ car, owned, onClose }: { car: CarDef; owned:
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [picked, setPicked] = useState(0);
   const part = category.items[picked];
-  const bars = [...ratings(playerSpec(car.id)), { name: 'Nitro', value: 0 }];
+  const bars = [...ratings(handlingFor(car.id)), { name: 'Nitro', value: 0 }];
   return (
     <div className="sr parts">
       <header className="tb-bar">
