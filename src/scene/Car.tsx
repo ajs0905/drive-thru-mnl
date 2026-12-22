@@ -27,14 +27,15 @@ import { Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { kick, STILL, stepBody } from '../car/bodyMotion';
 import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, rumbleOffset, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, type Spring, type Vec3 } from '../car/chaseCamera';
-import { GameCar, playerHandling } from '../physics/playerCar';
+import { GameCar, NEW_LIFT, playerHandling } from '../physics/playerCar';
+import { OLD_PHYSICS } from './physicsChoice';
 import { DECK } from '../geometry/parkingDecks';
 import { inputFromKeys, KEY_BINDINGS, NO_KEYS, type DriveInput } from '../car/controls';
 import { headingOfDirection, yawForHeading } from '../car/spawn';
 import { sirenGlow } from '../car/sirens';
 import { restLift, wheelHardPoint, type CarSpec } from '../car/spec';
 import { cabinCollider, chassisCollider, newDriveState, poseLost, resetOnGround, RESET, setupWheels, stepVehicle, type DriveState, type FindReset, type VehicleController } from '../car/vehicle';
-import { crashRollStep, newCrashRoll, WRECK_VIEW, wreckView } from '../kamote/takedowns';
+import { crashRollStep, newCrashRoll, TAKEDOWN, WRECK_VIEW, wreckView } from '../kamote/takedowns';
 import { KAMOTE } from '../kamote/violations';
 import { isCarBody, PARKED_BODY } from '../car/parked';
 import { setCarIndoor } from './carShine';
@@ -47,11 +48,8 @@ import { useRoadLightSlot } from './useRoadLightSlot';
 import { knockOver, rollPush } from './takedownBodies';
 import { copBody, notACar, separate, spotFree } from './clearSpot';
 
-/** `?oldphysics`: the old ray-cast vehicle for the player's car too, to compare for a round. */
-const OLD_PHYSICS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('oldphysics');
-
-/** The new car model's body stands on the ground at rest (m over it). */
-const NEW_LIFT = 0.02;
+/** On the new physics the drawn lean is this share of the old car's (the body also pitches and rolls for real, about a degree). */
+const NEW_LEAN = 0.8;
 
 /** No cops (a drive without a session). */
 const NO_COPS: ReadonlySet<number> = new Set();
@@ -283,7 +281,7 @@ export function Car({
     else if (s.vc) stepVehicle(s.vc, b, spec, s.drive, input, dt);
     // In a Kamote Mode chase, a hard crash can roll the car (kamote/takedowns.ts).
     const roll = crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing);
-    if (session?.bigHits) rollPush(b, roll);
+    if (session?.bigHits) rollPush(b, roll * (s.car ? TAKEDOWN.newRoll : 1));
     // A crash the player drove into a traffic or parked car: Kamote Mode's reckless driving,
     // and a parked car hit hard into its side rolls (traffic rolls in trafficBodies.ts `knock`).
     if (s.drive.impacts > s.carImpacts) {
@@ -331,8 +329,9 @@ export function Car({
     v.fwd.set(0, 0, 1).applyQuaternion(v.quat);
     const speed = car ? car.speed() : vc!.currentVehicleSpeed();
 
-    // The body's drawn lean from acceleration (old physics only: the new one leans for real), and the jolt at each upshift (both).
-    v.body = car ? stepBody(v.body, 0, 0, dt) : stepBody(v.body, drive.accel.forward, drive.accel.left, dt);
+    // The body's drawn lean from acceleration, and the jolt at each upshift. The new physics leans the body for real a little too, so it draws a bit less (`NEW_LEAN`).
+    const lean = car ? NEW_LEAN : 1;
+    v.body = stepBody(v.body, drive.accel.forward * lean, drive.accel.left * lean, dt);
     if (drive.gearbox.upshifts > v.upshifts) {
       v.body = kick(v.body);
       if (car && v.placed && Math.abs(speed) > 3) v.shiftAt = v.time;

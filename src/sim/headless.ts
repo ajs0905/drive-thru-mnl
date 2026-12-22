@@ -26,6 +26,8 @@ export interface SimCar {
   world: RAPIER.World;
   body: RAPIER.RigidBody;
   vc: VehicleController;
+  /** Its forward speed (m/s), if it's driven by something other than `vc` (tools/chaseSim.ts on the new car model). */
+  speedOf?: () => number;
   /** The map's walls and structures (null: none). */
   walls: RAPIER.Collider | null;
   structures: RAPIER.Collider | null;
@@ -82,7 +84,7 @@ function read(car: SimCar) {
   const fx = 2 * (r.x * r.z + r.w * r.y);
   const fz = 1 - 2 * (r.x * r.x + r.y * r.y);
   car.heading = Math.atan2(-fz, fx);
-  car.speed = car.vc.currentVehicleSpeed();
+  car.speed = car.speedOf ? car.speedOf() : car.vc.currentVehicleSpeed();
 }
 
 /** One 60 Hz step with these keys: the game's step, then the world's. */

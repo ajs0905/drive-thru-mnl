@@ -113,7 +113,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
 | Main chunk | 456 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
-| Drive chunks | 881 KB gzipped | The drive (51 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
+| Drive chunks | 882 KB gzipped | The drive (52 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
 | Map file (`bgc.json`) | 3.35 MB, 806 KB gzipped | Rebuilt byte for byte in CI |
 | First visit | About 2.4 MB compressed | Scripts, map, models and the menu picture; return visits re-download only what changed |
 | Pipeline | 18 steps, under 15 s | Node + TypeScript, run by the developer, never by players |
@@ -146,7 +146,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1264 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1271 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 
@@ -235,7 +235,7 @@ The BGC map data is already in the repo, so that's all you need to play and work
 | `npm run pipeline` | Rebuild `public/data/bgc.json` from the raw export (same as `npx tsx pipeline/build.ts`) |
 | `npm run qa` | Scan the map for known problems, with camera links |
 | `npm run bench` | Routing, physics and traffic benchmarks |
-| `npm run bench:chase` | Whole police chases without a screen: how close the cops stay, crashes, hits, cost |
+| `npm run bench:chase` | Whole police chases without a screen: how close the cops stay, crashes, hits, cost (add `old` after its five settings for the old physics) |
 | `npm run replay` | Record the golden replays again (only when a physics or map change is meant to change them) |
 | `npm run size` | Production build, with each chunk's gzipped size checked against its budget |
 | `npm run check` | Everything CI runs: typecheck, lint, tests, data in sync, QA gate, build size |

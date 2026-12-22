@@ -71,7 +71,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { COPS } from '../car/cops';
 import { lampFlash, sirenGlow, SIRENS } from '../car/sirens';
 import { headingOfDirection } from '../car/spawn';
-import { wheelHardPoint } from '../car/spec';
+
 import { type FindReset, type ResetPose } from '../car/vehicle';
 import type { GameSession } from '../game/session';
 import { COP_HP, smokeStage } from '../kamote/takedowns';
@@ -81,6 +81,7 @@ import { CarSurroundings } from './carSurroundings';
 import { lampsOn } from './lightMaterials';
 import { setCarIndoor } from './carShine';
 import { CopBody } from './copBody';
+import { OLD_PHYSICS } from './physicsChoice';
 import type { RoadLights } from './roadLights';
 import { useRoadLightSlot } from './useRoadLightSlot';
 import { underDeck } from '../geometry/parkingDecks';
@@ -163,7 +164,7 @@ export function CopCar({
   useEffect(() => {
     const b = body.current;
     if (!b) return;
-    const made = new CopBody(unit, b, start, { world, rapier, game, session, groundY, findReset, blockers, player: playerBody });
+    const made = new CopBody(unit, b, start, { world, rapier, game, session, groundY, findReset, blockers, player: playerBody, oldPhysics: OLD_PHYSICS });
     cop.current = made;
     return () => {
       cop.current = null;
@@ -181,14 +182,14 @@ export function CopCar({
     const made = cop.current;
     if (!made) return;
     const s = made.s;
-    const vc = s.vc;
     lod.getWorldPosition(at.cop);
     lod.getWorldQuaternion(at.quat);
+    const wheels = spec.wheels.map((_, i) => made.drawnWheel(i));
     for (const m of models) {
       spec.wheels.forEach((w, i) => {
         const node = m.wheels[w.name];
-        node.position.y = wheelHardPoint(spec, w)[1] - (vc.wheelSuspensionLength(i) ?? spec.tuning.suspensionRest);
-        node.rotation.set(vc.wheelRotation(i) ?? 0, vc.wheelSteering(i) ?? 0, 0);
+        node.position.y = wheels[i].y;
+        node.rotation.set(wheels[i].spin, wheels[i].steer, 0);
       });
     }
     at.fwd.set(0, 0, 1).applyQuaternion(at.quat);
@@ -211,7 +212,7 @@ export function CopCar({
     // Disabled: every light off (light bar, head and tail lamps, their halos).
     const dark = unit.role === 'disabled';
     // Backing up, the brake key is the reverse: white lights, no brake lights.
-    const reversing = vc.currentVehicleSpeed() < -0.3 && !dark;
+    const reversing = made.speed() < -0.3 && !dark;
     const braking = s.drive.braking && !reversing && !dark;
     // The head and tail lamps flash with the light bar, a side at a time.
     lampFlash(flashTime, lights && !reduceFlashing, braking, flash);
@@ -225,13 +226,8 @@ export function CopCar({
       setCarIndoor(m.shell, indoor);
     }
     // Shadow under the wheels that touch the ground.
-    let y = 0;
-    let n = 0;
-    for (let i = 0; i < spec.wheels.length; i++) {
-      if (!vc.wheelIsInContact(i)) continue;
-      y += vc.wheelContactPoint(i)?.y ?? 0;
-      n++;
-    }
+    const ground = made.wheelsGroundY();
+    const [y, n] = ground === null ? [0, 0] : [ground, 1];
     around.update(rapier, blockers[0], at.cop.x, n > 0 ? y / n : at.cop.y, at.cop.z, at.fwd.x, at.fwd.z, spec.halfExtents[2], lampsOn() && !dark, shades, Math.min(frameDt, 0.1));
     roadLights?.set(slot.current, { x: at.cop.x, z: at.cop.z, fx: at.fwd.x, fz: at.fwd.z, half: spec.halfExtents[2], ground: n > 0 ? y / n : null, braking, walls: around.walls, dark, siren: glow, blueSirens: spec.blueSirens }, Math.min(frameDt, 0.1));
     placeShadow(shadow, at.cop.x, n > 0 ? y / n : null, at.cop.z, Math.atan2(at.fwd.x, at.fwd.z));
@@ -245,7 +241,7 @@ export function CopCar({
 
   return (
     <>
-      <RigidBody ref={body} colliders={false} position={[start.x, start.y + 0.3, start.z]} rotation={[0, start.yaw, 0]} canSleep={false} ccd angularDamping={spec.tuning.angularDamping} linearDamping={spec.tuning.linearDamping}>
+      <RigidBody ref={body} colliders={false} position={[start.x, start.y + 0.3, start.z]} rotation={[0, start.yaw, 0]} canSleep={false} ccd angularDamping={OLD_PHYSICS ? spec.tuning.angularDamping : 0.05} linearDamping={OLD_PHYSICS ? spec.tuning.linearDamping : 0}>
         <primitive object={lod} />
       </RigidBody>
       <primitive object={shadow} />

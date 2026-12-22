@@ -17,7 +17,9 @@ import { caught } from '../src/kamote/chase';
 import { spawnBehind } from '../src/kamote/pursuit';
 import { isCarBody } from '../src/car/parked';
 import type { CarSpec } from '../src/car/spec';
+import { restLift } from '../src/car/spec';
 import { resetOnGround, stepVehicle } from '../src/car/vehicle';
+import { GameCar, NEW_LIFT, playerHandling } from '../src/physics/playerCar';
 import { GameSession, type CarState } from '../src/game/session';
 import { seeded } from '../src/map/hash';
 import type { MapData } from '../src/map/types';
@@ -41,6 +43,8 @@ export interface ChaseRun {
   stopAt?: number;
   /** With traffic, parked cars, street furniture and roadblock pieces (slower to run). */
   street?: boolean;
+  /** The player and the cops on the old ray-cast vehicle instead of the new car model (to compare). */
+  oldPhysics?: boolean;
   /** Never busted: the player is put on another road nearby instead, and the chase goes on to the end of its time (to see more of what the cops do). */
   unbustable?: boolean;
   /** Told once a frame, before the cops' turn. */
@@ -153,6 +157,25 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
   const from = place();
   const sim = createSim(rapier, map, startAt([from.p[0], from.p[1]], from.heading, run.car), run.car);
   const { world } = sim;
+  // The player on the new car model, as Car.tsx has it: its own colliders and wheels.
+  const handling = run.oldPhysics ? null : playerHandling(run.car);
+  const car = handling ? new GameCar(rapier, world, sim.body, handling) : null;
+  if (car) {
+    for (let i = sim.body.numColliders() - 1; i >= 0; i--) {
+      const c = sim.body.collider(i);
+      if (!car.colliders.includes(c)) world.removeCollider(c, false);
+    }
+    world.removeVehicleController(sim.vc);
+    sim.state = car.drive;
+    sim.speedOf = () => car.speed();
+    const t = sim.body.translation();
+    sim.body.setTranslation({ x: t.x, y: t.y - restLift(run.car) + NEW_LIFT, z: t.z }, true);
+  }
+  /** Puts the player somewhere (where it is by default), on the ground. */
+  const putDown = (at?: Parameters<typeof resetOnGround>[5]) => {
+    resetOnGround(world, rapier, sim.body, sim.spec, GROUND_Y, at, car ? NEW_LIFT : undefined);
+    car?.reset();
+  };
   const session = new DriveSession();
   session.spec = run.car;
   const player = { current: sim.body };
@@ -218,7 +241,8 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
 
   for (let i = 0; i < run.seconds / dt; i++) {
     // The player, as Car.tsx reports it.
-    stepVehicle(sim.vc, sim.body, sim.spec, sim.state, inputFromKeys(steer()), dt);
+    if (car) car.step(inputFromKeys(steer()), dt);
+    else stepVehicle(sim.vc, sim.body, sim.spec, sim.state, inputFromKeys(steer()), dt);
     const push = crashRollStep(roll, sim.state.impacts, sim.state.impact, sim.state.impactSide, sim.state.crashing);
     if (session.bigHits) rollPush(sim.body, push);
     const t0 = performance.now();
@@ -229,7 +253,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     world.step();
     stepSimRead(sim, dt);
     if (sim.stuck > 2) {
-      resetOnGround(world, rapier, sim.body, sim.spec, GROUND_Y);
+      putDown();
       sim.stuck = 0;
     }
     Object.assign(session.car, { x: sim.x, y: sim.y, height: sim.height, heading: sim.heading, speed: sim.speed, placed: true, impacts: sim.state.impacts, impact: sim.state.impact, crashing: sim.state.crashing });
@@ -264,7 +288,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     if (run.unbustable && game.chase && game.chase.bust > 0.9) {
       game.chase = { ...game.chase, bust: 0 };
       const at = spawnBehind(graph, { p: [sim.x, sim.y], heading: sim.heading, z: 0 }, 90) ?? { ...place(), z: 0 };
-      resetOnGround(world, rapier, sim.body, sim.spec, GROUND_Y, { x: at.p[0], y: GROUND_Y, z: -at.p[1], yaw: yawForHeading(at.heading) });
+      putDown({ x: at.p[0], y: GROUND_Y, z: -at.p[1], yaw: yawForHeading(at.heading) });
       pilot = null;
     }
     run.tick?.(sim.time, game, session, sim.speed);
@@ -286,7 +310,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
       const start = CopBody.start(u, undefined, GROUND_Y);
       const { tuning } = COPS[u.kind];
       const body = world.createRigidBody(rapier.RigidBodyDesc.dynamic().setTranslation(start.x, start.y + 0.3, start.z).setAngularDamping(tuning.angularDamping).setLinearDamping(tuning.linearDamping).setCcdEnabled(true).setCanSleep(false));
-      bodies.set(u.id, { cop: new CopBody(u, body, start, { world, rapier, game, session, groundY: GROUND_Y, blockers, player }), body, track: [], nowhere: 0, onWall: false, hit: new Map() });
+      bodies.set(u.id, { cop: new CopBody(u, body, start, { world, rapier, game, session, groundY: GROUND_Y, blockers, player, oldPhysics: run.oldPhysics }), body, track: [], nowhere: 0, onWall: false, hit: new Map() });
     }
 
     // What they did.
@@ -326,7 +350,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
         });
         // Parked against something isn't a crash: one of them has to be moving.
         const v = o.parent()?.linvel();
-        if (!touching || Math.max(Math.abs(b.cop.s.vc.currentVehicleSpeed()), Math.hypot(v?.x ?? 0, v?.z ?? 0)) < 1.5) return;
+        if (!touching || Math.max(Math.abs(b.cop.speed()), Math.hypot(v?.x ?? 0, v?.z ?? 0)) < 1.5) return;
         if (session.copColliders.has(o.handle)) cop = true;
         else if (o.handle === sim.walls?.handle || o.handle === sim.structures?.handle) wall = true;
         else if (street && o.parent() && o.parent()?.handle !== sim.body.handle && !o.parent()?.isFixed()) {
@@ -344,7 +368,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
       const { input, driver } = b.cop.s;
       const report = session.cops.get(u.id);
       const heading = report?.heading ?? 0;
-      const speed = b.cop.s.vc.currentVehicleSpeed();
+      const speed = b.cop.speed();
       const toward = speed * Math.cos(Math.atan2(sim.y + t.z, sim.x - t.x) - heading);
       // Left to itself: not striking, and not just hit.
       const free = !driver.move && !b.cop.s.drive.crashing;

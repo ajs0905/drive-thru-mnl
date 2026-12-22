@@ -10,7 +10,10 @@ import type { DriveInput } from '../car/controls';
 import { PLAYER_CARS } from '../car/playerCars';
 import { buildCollision } from '../geometry/collision';
 import type { MapData } from '../map/types';
-import { GameCar, playerHandling } from './playerCar';
+import { COPS } from '../car/cops';
+import { pacedSpec } from '../kamote/ai/pace';
+import { copRoll, crashRollStep, newCrashRoll, TAKEDOWN, weighted, WEIGHT } from '../kamote/takedowns';
+import { copHandling, copPace, GameCar, playerHandling, rolledOnPurpose } from './playerCar';
 
 const DT = 1 / 60;
 const SURFACE = { path: 0.12, service: 0.16, minor: 0.2, major: 0.24 };
@@ -140,6 +143,20 @@ describe('the new car in the game', () => {
     expect(run.car.groundSpeed()).toBeGreaterThan(run.car.speed() + 1);
   });
 
+  it('turns into a corner on the brakes, as the old car did, instead of ploughing straight on', () => {
+    const run = makeCar(60 / 3.6);
+    drive(run, { steer: 1, brake: 1 }, 0.6);
+    const yaw = Math.abs(run.body.angvel().y);
+    expect(yaw).toBeGreaterThan(0.6); // rad/s, about 35 degrees a second (the old car: 53)
+  });
+
+  it('pulls away hard in first gear (the Hot Hatch to 20 km/h in about a second)', () => {
+    const run = makeCar();
+    let t = 0;
+    while (run.car.speed() < 20 / 3.6 && t < 3) t += (drive(run, { throttle: 1 }, 1 / 60), 1 / 60);
+    expect(t).toBeLessThan(1.15);
+  });
+
   it('after a reset: standing in first, its crash count kept', () => {
     const run = makeCar(20, building(30));
     drive(run, { throttle: 1 }, 3);
@@ -148,5 +165,96 @@ describe('the new car in the game', () => {
     expect(run.car.drive.impacts).toBe(impacts);
     expect(run.car.drive.drifting).toBe(false);
     expect(run.car.drive.gearbox.gear).toBe(1);
+  });
+});
+
+/** A Patrol Sedan as copBody.ts makes it: light, at `weight` of its mass, at a chase's pace on a player in `player`. */
+function makeCop(player: keyof typeof PLAYER_CARS, level: number, weight: number) {
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = DT;
+  world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 0.5, 5000).setTranslation(0, -0.3, 0));
+  const spec = COPS['patrol-sedan'];
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, 0).setCcdEnabled(true).setCanSleep(false));
+  const car = new GameCar(RAPIER, world, body, copHandling('patrol-sedan'), WEIGHT.base);
+  body.setAdditionalMass(spec.mass * Math.max(0, weight - WEIGHT.base), true);
+  car.model.weight = weight;
+  car.model.pace = copPace(weighted(pacedSpec(spec, PLAYER_CARS[player], level), weight), spec, PLAYER_CARS[player], car.handling);
+  return { world, body, car, maxTilt: 0, maxImpact: 0 };
+}
+
+describe('the cops on the new car model', () => {
+  it('a cop at a chase\'s pace pulls away from the car it chases, Hot Hatch or Supercar, more at a higher level', () => {
+    for (const player of ['hot-hatch', 'supercar'] as const) {
+      const theirs = drive(makeCar(0, undefined, player), { throttle: 1 }, 5);
+      const low = drive(makeCop(player, 1, WEIGHT.base), { throttle: 1 }, 5);
+      const high = drive(makeCop(player, 4, WEIGHT.base), { throttle: 1 }, 5);
+      expect(low).toBeGreaterThan(theirs);
+      expect(high).toBeGreaterThan(low);
+    }
+  });
+
+  it('pulls as hard made heavy for a ram as at its cruising weight', () => {
+    const light = drive(makeCop('supercar', 3, WEIGHT.base), { throttle: 1 }, 4);
+    const heavy = drive(makeCop('supercar', 3, WEIGHT.attack['patrol-sedan']), { throttle: 1 }, 4);
+    expect(Math.abs(heavy - light) / light).toBeLessThan(0.06);
+  });
+
+  it('has the Heavy SUVs corner like the sedans once they are the chasers (level 5), and not before', () => {
+    expect(copHandling('heavy-suv', true).tires).toBe(copHandling('highway-sedan').tires);
+    expect(copHandling('heavy-suv', true).steering).toBe(copHandling('highway-sedan').steering);
+    expect(copHandling('heavy-suv', true).mass).toBe(copHandling('heavy-suv').mass);
+    expect(copHandling('heavy-suv').tires).not.toBe(copHandling('highway-sedan').tires);
+    expect(copHandling('light-suv', true)).toBe(copHandling('light-suv'));
+  });
+
+  it("goes over when the Hot Hatch T-bones it at 60 km/h with the chase's crash roll (kamote/takedowns.ts), which the steady assist lets through", () => {
+    const tilt = (onPurpose: boolean) => {
+      const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+      world.timestep = DT;
+      world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 0.5, 5000).setTranslation(0, -0.3, 0));
+      const player = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, -12).setCcdEnabled(true).setCanSleep(false));
+      const car = new GameCar(RAPIER, world, player, playerHandling(PLAYER_CARS['hot-hatch'])!);
+      const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, 0).setRotation({ x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }).setCcdEnabled(true).setCanSleep(false));
+      const cop = new GameCar(RAPIER, world, body, copHandling('patrol-sedan'), WEIGHT.base);
+      cop.model.weight = WEIGHT.base;
+      const still: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+      const step = () => {
+        car.step(still, DT);
+        cop.step(still, DT);
+        const d = cop.drive;
+        const roll = copRoll(crashRollStep(rolled, d.impacts, d.impact, d.impactSide, d.crashing, TAKEDOWN.byPlayer), cop.model.weight) * TAKEDOWN.newRoll;
+        if (roll) {
+          // As scene/takedownBodies.ts rollPush: about the nose-to-tail axis.
+          const r = body.rotation();
+          const [fx, fz] = [2 * (r.x * r.z + r.w * r.y), 1 - 2 * (r.x * r.x + r.y * r.y)];
+          const w = body.angvel();
+          body.setAngvel({ x: w.x + fx * roll, y: w.y, z: w.z + fz * roll }, true);
+          if (onPurpose) rolledOnPurpose(body);
+        }
+        world.step();
+      };
+      const rolled = newCrashRoll();
+      for (let i = 0; i < 60; i++) step();
+      player.setLinvel({ x: 0, y: 0, z: 60 / 3.6 }, true);
+      car.drive.lastVel = null;
+      let most = 0;
+      for (let i = 0; i < 90; i++) {
+        step();
+        const r = body.rotation();
+        most = Math.max(most, (Math.acos(Math.min(1, 1 - 2 * (r.x * r.x + r.z * r.z))) * 180) / Math.PI);
+      }
+      world.free();
+      return most;
+    };
+    expect(tilt(true)).toBeGreaterThan(75);
+    expect(tilt(false)).toBeLessThan(45);
+  });
+
+  it('stays the right way up and on the ground in a hard corner at speed', () => {
+    const run = makeCop('supercar', 3, WEIGHT.base);
+    drive(run, { throttle: 1 }, 4);
+    drive(run, { throttle: 0.6, steer: 1 }, 3);
+    expect(run.maxTilt).toBeLessThan(20);
+    expect(run.car.groundY()).not.toBeNull();
   });
 });

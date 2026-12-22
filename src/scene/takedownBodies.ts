@@ -5,6 +5,7 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { knockRoll } from '../car/parked';
+import { rolledOnPurpose } from '../physics/playerCar';
 
 /** The body's nose direction on the ground (three.js x and z, length 1). */
 function nose(body: RAPIER.RigidBody): [number, number] {
@@ -29,6 +30,7 @@ export function rollPush(body: RAPIER.RigidBody, amount: number) {
   const [fx, fz] = nose(body);
   const w = body.angvel();
   body.setAngvel({ x: w.x + fx * amount, y: w.y, z: w.z + fz * amount }, true);
+  rolledOnPurpose(body);
 }
 
 /** A shove sideways (m/s; `side` +1 to the car's right, -1 to its left). */

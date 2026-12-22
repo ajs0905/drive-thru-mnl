@@ -91,7 +91,7 @@ export function carOnBody(R: Rapier, world: RAPIER.World, b: RAPIER.RigidBody, d
     const r = Math.min(round, x * 0.9, y * 0.9, z * 0.9);
     const desc = R.ColliderDesc.roundCuboid(x - r, y - r, z - r, r)
       .setTranslation(box.center[0], box.center[1], box.center[2])
-      .setFriction(0.5)
+      .setFriction(0.3)
       .setRestitution(0.05);
     // The center of mass is given in the collider's own frame: the car's, less where the box sits.
     const com = { x: def.com.x - box.center[0], y: def.com.y - box.center[1], z: def.com.z - box.center[2] };

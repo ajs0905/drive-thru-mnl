@@ -33,6 +33,8 @@ export const TAKEDOWN = {
   /** A cop hit by the player's car rolls more easily (`byPlayer`); one crashing into anything else, only `otherRoll` of the usual. */
   byPlayer: { from: 4, roll: 0.55, most: 6 },
   otherRoll: 0.5,
+  /** On the new car physics a car's suspension and tires hold its body up harder than the old one's did, so a crash's roll push is this many times stronger (a cop T-boned at 60 km/h still goes over). */
+  newRoll: 1.6,
   /**
    * Tilted past 75 degrees (the car's up vector's height under `tiltUp`, cos 75) for
    * `tiltFor` s, just long enough for a car rolling over onto its wheels again to make it;

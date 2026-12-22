@@ -1,6 +1,7 @@
 /**
  * A cop car's body in the physics and what drives it, without the picture (CopCar.tsx draws
- * it): made where its unit comes in, stepped before every physics step by its unit's role
+ * it): on the new car model (physics/playerCar.ts `GameCar`, at the chase's pace and its
+ * job's weight), or on the old ray-cast vehicle with `oldPhysics` (`?oldphysics`); made where its unit comes in, stepped before every physics step by its unit's role
  * (kamote/units.ts), looking for the player a few times a second. No three.js or React, so
  * a whole chase also runs headless (tools/chaseSim.ts).
  */
@@ -8,7 +9,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { DriveInput } from '../car/controls';
 import { COPS, isSuv } from '../car/cops';
 import { headingOfDirection, yawForHeading } from '../car/spawn';
-import type { CarSpec } from '../car/spec';
+import { wheelHardPoint, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, poseLost, resetOnGround, setupWheels, stepVehicle, type FindReset, type ResetPose, type VehicleController } from '../car/vehicle';
 import type { GameSession } from '../game/session';
 import { CHASE, COOLDOWN } from '../kamote/chase';
@@ -25,6 +26,8 @@ import { drivePassing, openGaps, PASSING, passRoadblock, roadblockAhead, ROADBLO
 import { copBody, notACar, separate, spotFree } from './clearSpot';
 import type { CopReport, DriveSession } from './driveSession';
 import { rollPush, shove, spin, touchingBody } from './takedownBodies';
+import { copHandling, copPace, GameCar, NEW_LIFT } from '../physics/playerCar';
+
 
 /** A body or collider that may not be there (yet). */
 interface Ref<T> {
@@ -80,10 +83,14 @@ export interface CopSurroundings {
   blockers: Ref<RAPIER.Collider>[];
   /** The player's car's body: what a PIT or a ram pushes. */
   player?: Ref<RAPIER.RigidBody>;
+  /** The old ray-cast vehicle instead of the new car model (`?oldphysics`, or a headless comparison). */
+  oldPhysics?: boolean;
 }
 
-const newSim = (unit: Unit, vc: VehicleController, collider: RAPIER.Collider) => ({
+const newSim = (unit: Unit, vc: VehicleController | null, car: GameCar | null, collider: RAPIER.Collider) => ({
   vc,
+  /** On the new car model (else `vc`, the old ray-cast vehicle). */
+  car,
   drive: newDriveState(),
   driver: newDriver(),
   input: { throttle: 0, brake: 0, steer: 0, handbrake: false } as DriveInput,
@@ -158,14 +165,22 @@ export class CopBody {
     [this.spec, this.world, this.rapier, this.game, this.session, this.groundY] = [spec, world, rapier, around.game, session, groundY];
     [this.findReset, this.blockers, this.player] = [around.findReset, around.blockers, around.player];
     // Made at its lightest; the rest of its weight is added mass (each step, for what it's doing).
-    const collider = world.createCollider(chassisCollider(rapier, { ...spec, mass: spec.mass * WEIGHT.base }), body);
-    session.copColliders.add(collider.handle);
-    const vc = world.createVehicleController(body);
-    setupWheels(vc, spec);
-    resetOnGround(world, rapier, body, spec, groundY, start);
+    if (around.oldPhysics) {
+      const collider = world.createCollider(chassisCollider(rapier, { ...spec, mass: spec.mass * WEIGHT.base }), body);
+      session.copColliders.add(collider.handle);
+      const vc = world.createVehicleController(body);
+      setupWheels(vc, spec);
+      resetOnGround(world, rapier, body, spec, groundY, start);
+      this.s = newSim(unit, vc, null, collider);
+    } else {
+      const car = new GameCar(rapier, world, body, copHandling(unit.kind), WEIGHT.base);
+      for (const c of car.colliders) session.copColliders.add(c.handle);
+      resetOnGround(world, rapier, body, spec, groundY, start, NEW_LIFT);
+      this.s = newSim(unit, null, car, car.colliders[0]);
+      this.s.drive = car.drive;
+    }
     // Coming in already rolling (an ambusher): at its speed, the way it faces.
     if (unit.startSpeed > 0) body.setLinvel({ x: Math.sin(start.yaw) * unit.startSpeed, y: 0, z: Math.cos(start.yaw) * unit.startSpeed }, true);
-    this.s = newSim(unit, vc, collider);
   }
 
   /** Where its unit comes in (three.js space). */
@@ -176,9 +191,14 @@ export class CopBody {
   dispose() {
     const { s, session, unit, world, game } = this;
     endMoveOf(s, game, unit.id, false);
-    session.copColliders.delete(s.collider.handle);
-    world.removeVehicleController(s.vc);
-    world.removeCollider(s.collider, false);
+    if (s.car) {
+      for (const c of s.car.colliders) session.copColliders.delete(c.handle);
+      s.car.dispose(world);
+    } else {
+      session.copColliders.delete(s.collider.handle);
+      if (s.vc) world.removeVehicleController(s.vc);
+      world.removeCollider(s.collider, false);
+    }
     session.cops.delete(unit.id);
   }
 
@@ -206,7 +226,7 @@ export class CopBody {
       x: at.x,
       y: -at.z,
       heading,
-      speed: s.vc.currentVehicleSpeed(),
+      speed: this.speed(),
       seen: s.seen,
       distance,
       lights: this.lights,
@@ -218,6 +238,45 @@ export class CopBody {
     const r = session.cops.get(unit.id);
     if (r) Object.assign(r, now);
     else session.cops.set(unit.id, now);
+  }
+
+  /** Its forward speed (m/s, negative backing up). */
+  speed(): number {
+    return this.s.car ? this.s.car.speed() : (this.s.vc?.currentVehicleSpeed() ?? 0);
+  }
+
+  /** Its wheel `i` to draw, car frame: its center's height, spin and steer (rad). */
+  drawnWheel(i: number): { y: number; spin: number; steer: number } {
+    const { s, spec } = this;
+    if (s.car) return s.car.wheel(i);
+    const vc = s.vc;
+    return { y: wheelHardPoint(spec, spec.wheels[i]!)[1] - (vc?.wheelSuspensionLength(i) ?? spec.tuning.suspensionRest), spin: vc?.wheelRotation(i) ?? 0, steer: vc?.wheelSteering(i) ?? 0 };
+  }
+
+  /** The ground's height under the wheels that touch it (for its shadow), or null in the air. */
+  wheelsGroundY(): number | null {
+    const { s, spec } = this;
+    if (s.car) return s.car.groundY();
+    let y = 0;
+    let n = 0;
+    for (let i = 0; i < spec.wheels.length; i++) {
+      if (!s.vc?.wheelIsInContact(i)) continue;
+      y += s.vc.wheelContactPoint(i)?.y ?? 0;
+      n++;
+    }
+    return n > 0 ? y / n : null;
+  }
+
+  /** One physics step of its car: on the new model at `driven`'s pace (a paced, weighted spec, kamote/ai/pace.ts), its weight now and, a Heavy SUV at `alert` 5, the chasers' tires; or the old vehicle on it. */
+  private drive(driven: CarSpec, alert: number, input: DriveInput, dt: number) {
+    const { s, spec, body } = this;
+    if (s.car) {
+      const m = s.car.model;
+      m.h = copHandling(this.unit.kind, alert >= PACE.suvsFrom);
+      m.weight = s.weight;
+      m.pace = copPace(driven, spec, this.session.spec, s.car.handling);
+      s.car.step(input, dt);
+    } else if (s.vc) stepVehicle(s.vc, body, driven, s.drive, input, dt, false);
   }
 
   /** Its light bar is on: in the chase (a cop waiting on a side street keeps it off until just before it charges out). */
@@ -330,18 +389,19 @@ export class CopBody {
     }
     // Disabled: it lies where it is, handbrake on.
     if (unit.role === 'disabled') {
-      if (!poseLost(t, r)) stepVehicle(s.vc, b, specFor(s.specs, spec, s.weight), s.drive, PARKED, dt, false);
+      if (!poseLost(t, r)) this.drive(specFor(s.specs, spec, s.weight), alert, PARKED, dt);
       return;
     }
     if (poseLost(t, r) || s.flipped > (inChase ? FLIPPED_CHASING : FLIPPED_FOR)) {
       const free = spotFree(w, rapier, b);
-      resetOnGround(w, rapier, b, spec, groundY, chasing ? behindPlayer(game, session, RESPAWN_BACK, findReset, groundY, free) : placeAt(unit.spot, unit.rough, findReset, groundY, free));
+      resetOnGround(w, rapier, b, spec, groundY, chasing ? behindPlayer(game, session, RESPAWN_BACK, findReset, groundY, free) : placeAt(unit.spot, unit.rough, findReset, groundY, free), s.car ? NEW_LIFT : undefined);
       endMoveOf(s, game, unit.id, false);
-      Object.assign(s, { drive: newDriveState(), driver: newDriver(), flipped: 0, tiltedFor: 0, disabled: false, roll: newCrashRoll(), tally: newCrashTally() });
+      s.car?.reset();
+      Object.assign(s, { drive: s.car ? s.car.drive : newDriveState(), driver: newDriver(), flipped: 0, tiltedFor: 0, disabled: false, roll: newCrashRoll(), tally: newCrashTally() });
       return;
     }
     const heading = headingOfDirection(2 * (r.x * r.z + r.w * r.y), 1 - 2 * (r.x * r.x + r.y * r.y));
-    const cop = { p: [t.x, -t.z] as [number, number], heading, speed: s.vc.currentVehicleSpeed() };
+    const cop = { p: [t.x, -t.z] as [number, number], heading, speed: this.speed() };
     const car = session.car;
     // The way the player is going (backing up: turned round), kamote/pursuit.ts `travelling`.
     const player = travelling({ p: [car.x, car.y] as [number, number], heading: car.heading, speed: car.speed });
@@ -469,7 +529,7 @@ export class CopBody {
     const mine = playerBody?.current;
     const isCop = copBody(session.copColliders);
     separate(w, b, (o) => o.handle === mine?.handle || (o.handle < b.handle && isCop(o)) || notACar(isCop)(o));
-    stepVehicle(s.vc, b, driven, s.drive, input, dt, false);
+    this.drive(driven, alert, input, dt);
     // Crashes: HP lost by what it hit; a hard one can roll it (a heavy car less).
     if (s.drive.impacts !== s.crashId) [s.crashId, s.byPlayer] = [s.drive.impacts, false];
     if (s.drive.crashing && s.collider) {
@@ -480,7 +540,7 @@ export class CopBody {
     if (inChase) {
       // Hit by the player, it rolls easily; crashing into anything else, much less.
       const roll = s.byPlayer ? crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing, TAKEDOWN.byPlayer) : crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing) * TAKEDOWN.otherRoll;
-      rollPush(b, copRoll(roll, s.weight));
+      rollPush(b, copRoll(roll, s.weight) * (s.car ? TAKEDOWN.newRoll : 1));
       // Out of HP, or lying on its side or roof (or stuck leaning, still) a moment: disabled.
       s.tiltedFor = tiltStep(s.tiltedFor, upY, cop.speed, dt);
       if (!s.disabled && disabledBy(s.hp, s.tiltedFor)) {

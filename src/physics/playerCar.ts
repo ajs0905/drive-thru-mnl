@@ -1,5 +1,5 @@
 /**
- * The player's car in the game on the new car model (physics/car.ts): the model's colliders
+ * A car in the game on the new car model (physics/car.ts), the player's or a cop's: the model's colliders
  * and wheel rays on the game's own Rapier body (engines/rapier.ts `carOnBody`), stepped before
  * each physics step, and the state the rest of the game reads from a car (car/vehicle.ts
  * `DriveState`: acceleration, crashes, drifting, brake lights, upshifts), so the HUD, the
@@ -9,9 +9,11 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { DriveInput } from '../car/controls';
 import type { CarSpec } from '../car/spec';
 import { newDriveState, type DriveState } from '../car/vehicle';
-import { CAR_OPTIONS, CarModel, type CarOptions } from './car';
+import { PACE } from '../kamote/ai/pace';
+import { CAR_OPTIONS, CarModel, pullPerKg, type CarOptions } from './car';
 import { carOnBody } from './engines/rapier';
-import { PLAYER_HANDLING, type Handling } from './handling';
+import type { CopId } from '../car/cops';
+import { COP_CHASER, COP_HANDLING, PLAYER_HANDLING, type Handling } from './handling';
 import { unrotate, v3 } from './vec';
 import type { CarBody } from './world';
 
@@ -20,9 +22,44 @@ type Rapier = typeof RAPIER;
 /** Above this deceleration (m/s^2, about 3 g) a change in speed is a crash, not braking (as car/vehicle.ts). */
 const IMPACT_ACCEL = 30;
 
+/** Bodies given a roll on purpose since their car's last step (scene/takedownBodies.ts `rollPush`), by handle. */
+const ROLLED = new Set<number>();
+
+/** `body` was given a roll on purpose: its car's steady assist (which takes a hit's sudden roll out) lets this one through. */
+export function rolledOnPurpose(body: RAPIER.RigidBody) {
+  ROLLED.add(body.handle);
+}
+
+/** How far over the ground a car on the new model is put down (m): its wheels stand on the road, so a hair over it. */
+export const NEW_LIFT = 0.02;
+
 /** The new car model's handling for a car the player drives, or null (a cop driven for testing stays on the old physics). */
 export function playerHandling(spec: CarSpec): Handling | null {
   return (PLAYER_HANDLING as Record<string, Handling>)[spec.id] ?? null;
+}
+
+/** A cop's handling (its chase pace and weight are on its own car model); a Heavy SUV as `chaser` at level 5 corners like the sedans. */
+export function copHandling(kind: CopId, chaser = false): Handling {
+  return chaser && kind === 'heavy-suv' ? COP_CHASER : COP_HANDLING[kind];
+}
+
+/**
+ * A cop's pace on the new car model (car.ts `pace`), from its paced spec (kamote/ai/pace.ts,
+ * made from the player's old spec): the same shares of the player's top speed and pull, but
+ * of the player's car on the new model, so a cop is as much faster than the car really driven.
+ * The pull's share of its own engine (`pullPerKg`), and grip for it.
+ */
+export function copPace(driven: CarSpec, own: CarSpec, player: CarSpec | null, cop: Handling): CarModel['pace'] {
+  const pull = driven.tuning.engineForce / driven.mass;
+  const theirs = player ? playerHandling(player) : null;
+  if (!player || !theirs) {
+    const power = pull / (own.tuning.engineForce / own.mass);
+    return { top: driven.tuning.topSpeed, power, grip: Math.max(1, power / 1.1) };
+  }
+  const share = pull / (player.tuning.engineForce / player.mass);
+  const power = Math.max(PACE.least, (share * pullPerKg(theirs)) / pullPerKg(cop));
+  const top = Math.max(PACE.least * cop.engine.top, (driven.tuning.topSpeed / player.tuning.topSpeed) * theirs.engine.top);
+  return { top, power, grip: Math.max(1, power / 1.1) };
 }
 
 /** A wheel to draw, car frame: its center's height, spin and steer (rad). */
@@ -38,14 +75,17 @@ export class GameCar {
   /** What the rest of the game reads (car/vehicle.ts `DriveState`). */
   readonly drive: DriveState = newDriveState();
   private readonly chassis: CarBody;
-  private readonly colliders: RAPIER.Collider[];
+  /** Its body's colliders; the first carries the mass. */
+  readonly colliders: RAPIER.Collider[];
   private readonly body: RAPIER.RigidBody;
 
-  constructor(R: Rapier, world: RAPIER.World, body: RAPIER.RigidBody, h: Handling) {
+  /** `bodyShare`: the share of its mass its body is made with (a cop is made light and given the rest as added mass, for its job: `model.weight`). */
+  constructor(R: Rapier, world: RAPIER.World, body: RAPIER.RigidBody, h: Handling, bodyShare = 1) {
     this.handling = h;
     this.body = body;
     this.model = new CarModel(h);
-    const on = carOnBody(R, world, body, { handling: h, mass: this.model.mass, inertia: this.model.inertia, com: this.model.comLocal });
+    const [ix, iy, iz] = this.model.inertia;
+    const on = carOnBody(R, world, body, { handling: h, mass: this.model.mass * bodyShare, inertia: [ix * bodyShare, iy * bodyShare, iz * bodyShare], com: this.model.comLocal });
     this.chassis = on.body;
     this.colliders = on.colliders;
     // The model has its own drag and damping: none from the body.
@@ -74,6 +114,8 @@ export class GameCar {
       s.crashing = hit;
     }
     s.lastVel = { x: v.x, y: v.y, z: v.z };
+    if (ROLLED.delete(this.body.handle)) this.model.letRoll();
+    this.model.crashing = s.crashing;
     this.model.step(this.chassis, input, dt, opts);
     const t = this.model.telemetry;
     s.accel = { forward: t.accel.forward, left: t.accel.left };

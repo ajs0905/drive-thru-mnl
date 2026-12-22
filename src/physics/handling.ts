@@ -99,6 +99,8 @@ export interface Handling {
     steer: number;
     /** Out of a drift, the rear grips more the more it slides (up to 35% more), so a slide settles instead of spinning: 0 off, 1 the most. */
     yawControl: number;
+    /** Off the gas or on the brakes, swings the car into a corner like the old car (physics/car.ts `TURN_IN`): 0 off, 1 fully. */
+    turnIn: number;
   };
   /**
    * The drift (physics/car.ts `DRIFT`): the handbrake takes the rear's sideways grip down to
@@ -155,7 +157,7 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
     drive: { layout: 'fwd', front: 1 },
     brakes: { force: 12000, front: 0.68, handbrake: 9000 },
     aero: { drag: 0.42, downforce: 0.15 },
-    assists: { stability: 0.6, traction: 1, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.5 },
+    assists: { stability: 0.6, traction: 1, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.5, turnIn: 1 },
     drift: { rearGrip: 0.3, recover: 1.6, keep: 1.5 },
   }),
   // Rear-wheel drive, between the other two (the player didn't want a drifter: it drifts on the handbrake like the others).
@@ -170,7 +172,7 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
     drive: { layout: 'rwd', front: 0 },
     brakes: { force: 13500, front: 0.64, handbrake: 10000 },
     aero: { drag: 0.4, downforce: 0.2 },
-    assists: { stability: 0.55, traction: 0.95, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.5 },
+    assists: { stability: 0.55, traction: 0.95, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.5, turnIn: 1 },
     drift: { rearGrip: 0.3, recover: 1.6, keep: 2.1 },
   }),
   // Fast and sharp: lots of grip, snaps if pushed too hard.
@@ -185,13 +187,22 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
     drive: { layout: 'rwd', front: 0 },
     brakes: { force: 17000, front: 0.62, handbrake: 11000 },
     aero: { drag: 0.36, downforce: 0.8 },
-    assists: { stability: 0.5, traction: 0.97, countersteer: 0.45, abs: true, steady: 0.85, steer: 1, yawControl: 0.45 },
+    assists: { stability: 0.5, traction: 0.97, countersteer: 0.45, abs: true, steady: 0.85, steer: 1, yawControl: 0.45, turnIn: 1 },
     drift: { rearGrip: 0.3, recover: 1.6, keep: 1.8 },
   }),
 };
 
-/** The cops on the test track (for the hits), with steady assists. */
-export const COP_HANDLING: Partial<Record<CopId, Handling>> = {
+/**
+ * The cops, with steady assists and cheaper wheels (3 rays a tire). A chase sets their top
+ * speed and pull to the player's car (kamote/ai/pace.ts, car.ts `pace`) and their weight to
+ * their job (kamote/takedowns.ts `WEIGHT`, car.ts `weight`); `engine.top` is their own. Only
+ * a light hold on a hit's roll (`steady`), so a hard hit can roll them, and no turn-in help:
+ * their driving brakes into corners on its own (with it they got stuck at walls more).
+ */
+const COP_ASSISTS: Handling['assists'] = { stability: 0.85, traction: 0.9, countersteer: 0.6, abs: true, steady: 0.25, steer: 1, yawControl: 0.7, turnIn: 0 };
+const COP_DRIFT: Handling['drift'] = { rearGrip: 0.3, recover: 1.6, keep: 1.2 };
+const SUV_SUSPENSION: Handling['suspension'] = { ...SUSPENSION, hz: [1.4, 1.5], antiRoll: [22000, 16000], raise: 0.65, rays: 3 };
+export const COP_HANDLING: Record<CopId, Handling> = {
   'patrol-sedan': car(COPS['patrol-sedan'], {
     cgHeight: 0.52,
     cgZ: 0.1,
@@ -199,28 +210,76 @@ export const COP_HANDLING: Partial<Record<CopId, Handling>> = {
     suspension: { ...SUSPENSION, rays: 3 },
     steering: STEERING,
     tires: { front: tire(1.1, 7, 0.8), rear: tire(1.12, 7, 0.8) },
-    engine: { torque: 250, idle: 900, peak: 4500, red: 6800, gears: [3.2, 2.1, 1.45, 1.1, 0.88], final: 3.9, reverse: 3.1, up: 6500, down: 2800, shift: 0.18, top: 42, reverseTop: 10 },
+    engine: { torque: 250, idle: 900, peak: 4500, red: 6800, gears: [3.2, 2.1, 1.45, 1.1, 0.88], final: 3.9, reverse: 3.1, up: 6500, down: 2800, shift: 0.18, top: COPS['patrol-sedan'].tuning.topSpeed, reverseTop: 10 },
     drive: { layout: 'rwd', front: 0 },
     brakes: { force: 13500, front: 0.65, handbrake: 10000 },
     aero: { drag: 0.42, downforce: 0.2 },
-    assists: { stability: 0.85, traction: 0.9, countersteer: 0.6, abs: true, steady: 0.7, steer: 1, yawControl: 0.7 },
-    drift: { rearGrip: 0.3, recover: 1.6, keep: 1.2 },
+    assists: COP_ASSISTS,
+    drift: COP_DRIFT,
+  }),
+  // The fastest of them, and the one that corners best.
+  'highway-sedan': car(COPS['highway-sedan'], {
+    cgHeight: 0.5,
+    cgZ: 0.1,
+    inertia: 1.12,
+    suspension: { ...SUSPENSION, hz: [1.85, 2.0], antiRoll: [12000, 8000], rays: 3 },
+    steering: { ...STEERING, rate: 3.6 },
+    tires: { front: tire(1.18, 7, 0.8), rear: tire(1.2, 7, 0.8) },
+    engine: { torque: 330, idle: 900, peak: 4800, red: 7000, gears: [3.2, 2.1, 1.5, 1.15, 0.92], final: 3.9, reverse: 3.1, up: 6700, down: 3000, shift: 0.15, top: COPS['highway-sedan'].tuning.topSpeed, reverseTop: 10 },
+    drive: { layout: 'rwd', front: 0 },
+    brakes: { force: 15000, front: 0.65, handbrake: 11000 },
+    aero: { drag: 0.38, downforce: 0.35 },
+    assists: COP_ASSISTS,
+    drift: COP_DRIFT,
+  }),
+  // Rams: heavier, rides higher, leans more.
+  'light-suv': car(COPS['light-suv'], {
+    cgHeight: 0.66,
+    cgZ: 0.1,
+    inertia: 1.2,
+    suspension: { ...SUV_SUSPENSION, antiRoll: [18000, 13000] },
+    steering: { ...STEERING, lock: 0.55, rate: 2.8 },
+    tires: { front: tire(1.05, 8, 0.8), rear: tire(1.07, 8, 0.8) },
+    engine: { torque: 420, idle: 800, peak: 4000, red: 6200, gears: [3.4, 2.2, 1.5, 1.12, 0.88], final: 3.7, reverse: 3.2, up: 5900, down: 2500, shift: 0.2, top: COPS['light-suv'].tuning.topSpeed, reverseTop: 9 },
+    drive: { layout: 'awd', front: 0.4 },
+    brakes: { force: 20000, front: 0.65, handbrake: 13000 },
+    aero: { drag: 0.55, downforce: 0.1 },
+    assists: { ...COP_ASSISTS, stability: 0.9 },
+    drift: COP_DRIFT,
   }),
   'heavy-suv': car(COPS['heavy-suv'], {
     cgHeight: 0.72,
     cgZ: 0.1,
     inertia: 1.2,
-    suspension: { ...SUSPENSION, hz: [1.4, 1.5], antiRoll: [22000, 16000], raise: 0.65, rays: 3 },
-    steering: { ...STEERING, lock: 0.52 },
+    suspension: SUV_SUSPENSION,
+    steering: { ...STEERING, lock: 0.52, rate: 2.6 },
     tires: { front: tire(1.02, 8, 0.8), rear: tire(1.04, 8, 0.8) },
-    engine: { torque: 560, idle: 800, peak: 4000, red: 6000, gears: [3.4, 2.2, 1.5, 1.12, 0.88], final: 3.7, reverse: 3.2, up: 5700, down: 2400, shift: 0.22, top: 43, reverseTop: 9 },
+    engine: { torque: 560, idle: 800, peak: 4000, red: 6000, gears: [3.4, 2.2, 1.5, 1.12, 0.88], final: 3.7, reverse: 3.2, up: 5700, down: 2400, shift: 0.22, top: COPS['heavy-suv'].tuning.topSpeed, reverseTop: 9 },
     drive: { layout: 'awd', front: 0.4 },
     brakes: { force: 25000, front: 0.65, handbrake: 16000 },
     aero: { drag: 0.6, downforce: 0.1 },
-    assists: { stability: 0.9, traction: 0.9, countersteer: 0.5, abs: true, steady: 0.7, steer: 1, yawControl: 0.8 },
-    drift: { rearGrip: 0.3, recover: 1.6, keep: 0.9 },
+    assists: { ...COP_ASSISTS, stability: 0.9 },
+    drift: COP_DRIFT,
+  }),
+  // The pickup: only goes one way, fast.
+  'ram-pickup': car(COPS['ram-pickup'], {
+    cgHeight: 0.78,
+    cgZ: 0.15,
+    inertia: 1.25,
+    suspension: { ...SUV_SUSPENSION, antiRoll: [26000, 18000] },
+    steering: { ...STEERING, lock: 0.5, rate: 2.4 },
+    tires: { front: tire(1.0, 8, 0.8), rear: tire(1.02, 8, 0.8) },
+    engine: { torque: 700, idle: 800, peak: 3800, red: 5800, gears: [3.4, 2.2, 1.5, 1.12, 0.88], final: 3.7, reverse: 3.2, up: 5500, down: 2300, shift: 0.22, top: COPS['ram-pickup'].tuning.topSpeed, reverseTop: 9 },
+    drive: { layout: 'awd', front: 0.4 },
+    brakes: { force: 30000, front: 0.65, handbrake: 19000 },
+    aero: { drag: 0.65, downforce: 0.1 },
+    assists: { ...COP_ASSISTS, stability: 0.92 },
+    drift: COP_DRIFT,
   }),
 };
+
+/** From level 5 the Heavy SUVs are the chasers: the Highway Sedan's tires and steering (kamote/ai/pace.ts `PACE.suvsFrom`). */
+export const COP_CHASER: Handling = { ...COP_HANDLING['heavy-suv'], tires: COP_HANDLING['highway-sedan'].tires, steering: COP_HANDLING['highway-sedan'].steering };
 
 /** Traffic on the test track: the plain sedan, calm. */
 export const TRAFFIC_HANDLING: Handling = car(SEDAN, {
@@ -234,7 +293,7 @@ export const TRAFFIC_HANDLING: Handling = car(SEDAN, {
   drive: { layout: 'fwd', front: 1 },
   brakes: { force: 12000, front: 0.68, handbrake: 8000 },
   aero: { drag: 0.45, downforce: 0.1 },
-  assists: { stability: 0.9, traction: 1, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.8 },
+  assists: { stability: 0.9, traction: 1, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.8, turnIn: 0 },
   drift: { rearGrip: 0.3, recover: 1.6, keep: 0.6 },
 });
 
