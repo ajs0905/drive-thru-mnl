@@ -14,10 +14,11 @@ import { chassisCollider, newDriveState, poseLost, resetOnGround, setupWheels, s
 import type { GameSession } from '../game/session';
 import { CHASE, COOLDOWN } from '../kamote/chase';
 import { pursue, OVERTAKE } from '../kamote/ai/brain';
+import { DODGE, dodge, type Dodge, type Obstacle } from '../kamote/ai/dodge';
 import { FEELER_ANGLE, FEELER_NEAR, feelerReach, newDriver, planFrom, setRoute, steerTo, takeRoute, wantsRoute, type Feelers } from '../kamote/ai/driver';
 import { CROWD, type Neighbour } from '../kamote/ai/crowd';
 import { endMove, PURSUIT_MOVES, type Tactic } from '../kamote/ai/moves';
-import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec } from '../kamote/ai/pace';
+import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec, turnGrip } from '../kamote/ai/pace';
 import { aheadSlot, huntTarget, PURSUIT, roadGuess, roadSlot, SEARCH, searchRing, spawnBehind, travelling, type Moving, type RoadSpot, type Spot } from '../kamote/pursuit';
 import { pitSpin, ramRoll, ramShove, shuntSpin, swipeShove } from '../kamote/tactics';
 import { COP_HP, copRoll, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, noseMeets, sideRoll, tiltStep, TOTAL, weighted, weightFor, WEIGHT, wrecks, type HitBy } from '../kamote/takedowns';
@@ -68,6 +69,8 @@ const FLIPPED_FOR = 2;
 const FLIPPED_CHASING = 6;
 /** The player's crash counts as a hit on the cop when they're this close (m, center to center). */
 const HIT_NEAR = 6.5;
+/** A crash that takes this much of its speed (m/s) ends its catching up for a while. */
+const CRASHED = 4;
 /** A parked cop: the player's car touching it, moving over `TOUCH_SPEED` (m/s), is a bump; once per `TOUCH_REST` s. */
 const TOUCH_SPEED = 1.5;
 const TOUCH_REST = 1.5;
@@ -147,6 +150,10 @@ const newSim = (unit: Unit, vc: VehicleController | null, car: GameCar | null, c
   weight: 1,
   massAt: -1,
   moving: false,
+  /** Just crashed into something: no catching up for this long (s). */
+  crashed: 0,
+  /** The way round what's in its way (kamote/ai/dodge.ts), or null. */
+  round: null as Dodge | null,
   /** Its PIT: how hard it's leaning on the player's car so far (0 to 1, copHits.ts `leanPit`). */
   lean: 0,
   /** The pickup charging: whether its nose would wreck the player's car as they were both going a moment ago, and how long ago that was (physics steps). */
@@ -287,7 +294,9 @@ export class CopBody {
       const m = s.car.model;
       m.h = copHandling(this.unit.kind, alert >= PACE.suvsFrom);
       m.weight = s.weight;
-      m.pace = copPace(driven, spec, this.session.spec, s.car.handling);
+      const chasing = this.unit.role === 'chase' || this.unit.role === 'ambush';
+      m.pace = { ...copPace(driven, spec, this.session.spec, s.car.handling), turn: chasing ? turnGrip(alert) : 1 };
+      m.planted = s.driver.dodging > 0 ? 1 : 0;
       s.car.step(input, dt);
     } else if (s.vc) stepVehicle(s.vc, body, driven, s.drive, input, dt, false);
   }
@@ -446,12 +455,14 @@ export class CopBody {
       if (--s.feelIn < 0) {
         s.feelIn = FEEL_EVERY - 1;
         this.lookRound(cop.p);
-        feelAhead(w, rapier, b, blockers[0], blockers[2], passing ? null : (playerBody?.current ?? null), spec.halfExtents, heading, cop.speed, s.driver.aim, s.feel, session.copColliders);
+        feelAhead(w, rapier, b, blockers[0], blockers[2], spec.halfExtents, heading, cop.speed, s.driver.aim, s.feel);
+        const things = thingsAhead(w, rapier, b, cop, passing ? null : (playerBody?.current ?? null), session.copColliders);
+        s.round = dodge(cop, [spec.halfExtents[2], spec.halfExtents[0]], s.driver.aim, things, s.driver.dodgeSide, (to) => wallTo(w, rapier, b, to, blockers[0], blockers[2]));
       }
       if (unit.role === 'leave') {
         const goal = unit.goal ?? unit.spot;
         toward({ ...goal, speed: 0 }, goal.z);
-        pursue(s.driver, cop, { ...goal, speed: 0 }, false, spec.tuning.topSpeed * LEAVE_SHARE, dt, s.input, s.feel);
+        pursue(s.driver, cop, { ...goal, speed: 0 }, false, spec.tuning.topSpeed * LEAVE_SHARE, dt, s.input, s.feel, undefined, undefined, undefined, undefined, undefined, s.round);
       } else if (unit.role === 'patrol') {
         // Cruising by the rules to its next stop, in the right-hand lane.
         const goal = unit.goal ?? unit.spot;
@@ -459,7 +470,7 @@ export class CopBody {
           setRoute(s.driver, game.patrolRoute({ p: cop.p, heading, z: Math.max(0, t.y - 0.6) }, goal));
           s.patrolTo = goal;
         }
-        pursue(s.driver, cop, { ...goal, speed: 0 }, false, PATROL.speed, dt, s.input, s.feel);
+        pursue(s.driver, cop, { ...goal, speed: 0 }, false, PATROL.speed, dt, s.input, s.feel, undefined, undefined, undefined, undefined, undefined, s.round);
       } else {
         // Its own eyes first. Another cop seeing the player: by the radio's last call (where,
         // and on the way they were going since), so it closes in a moment behind, not on the
@@ -508,12 +519,16 @@ export class CopBody {
         const level = Math.abs(car.height - t.y) < SAME_LEVEL;
         // Its pace: the player's car's, by the level, and more of it while it's catching up.
         const toGo = catchUpDistance(cop.p, player, part.slot);
-        s.more = catchUp(s.more, part.in && part.fit === 'usual' && toGo > FORMED ? toGo + PACE.forming : toGo, s.seen, alert, dt);
+        // Between plays too it has more to get to a spot beside or ahead. A crash takes it all for a moment.
+        s.crashed = Math.max(0, s.crashed - dt);
+        s.more = s.crashed > 0 ? 0 : catchUp(s.more, part.slot !== 'behind' && part.fit !== 'tight' && toGo > FORMED ? toGo + PACE.forming : toGo, s.seen, alert, dt);
         const paced = this.paced(alert, s.more);
         const was = s.driver.move;
         // Driving for the player (the slot's frame); the route goes to `target` (its spot ahead, or where the player will be).
-        const frame = target.p === s.roadSpot?.p ? player : target;
-        pursue(s.driver, cop, frame, s.seen && level, paced.tuning.topSpeed, dt, s.input, s.feel, part.slot, part.fit, tactic, frame === player ? s.roadSpot : null, s.others);
+        // Between strikes the spots round the player go by the road's way, so a player weaving doesn't swing them about.
+        const steady = !s.driver.move && !charging && part.fit !== 'tight' ? { ...player, heading: game.director.way } : player;
+        const frame = target === player || target.p === s.roadSpot?.p ? steady : target;
+        pursue(s.driver, cop, frame, s.seen && level, paced.tuning.topSpeed, dt, s.input, s.feel, part.slot, part.fit, tactic, frame === steady ? s.roadSpot : null, s.others, s.round);
         driven = paced;
         if (!was && s.driver.move) s.moving = true;
         else if (was && !s.driver.move) endMoveOf(s, game, unit.id, false);
@@ -576,6 +591,8 @@ export class CopBody {
         if (roll) [s.sideRoll, s.rollFor] = [roll, TAKEDOWN.bySide.hold];
       }
       s.byPlayer ||= hit.player;
+      // Into traffic, a wall or another cop: it has to win its speed back.
+      if (!hit.player && hit.share > 0 && s.drive.impact > CRASHED) s.crashed = PACE.crashed;
       s.hp -= crashDamageStep(s.tally, s.drive.impacts, s.drive.impact, hit.share, true);
     }
     if (s.rollFor > 0) {
@@ -616,58 +633,37 @@ export class CopBody {
 /** The feelers' rays: from this far in from the car's sides (m). */
 const FEELER_IN = 0.15;
 
-/** The feelers (kamote/ai/driver.ts `Feelers`): rays from the cop's nose, against buildings and walls (`walls`), the parking decks' columns (`columns`) and anything not fixed in place but the player's car (which it's after, not avoiding). */
+/** The feelers (kamote/ai/driver.ts `Feelers`): rays from the cop's nose, against buildings and walls (`walls`) and the parking decks' columns (`columns`). What can move is seen as it is (`thingsAhead`). */
 function feelAhead(
   world: RAPIER.World,
   rapier: typeof RAPIER,
   own: RAPIER.RigidBody,
   walls: Ref<RAPIER.Collider>,
   columns: Ref<RAPIER.Collider> | undefined,
-  player: RAPIER.RigidBody | null,
   half: readonly [number, number, number],
   heading: number,
   speed: number,
   aim: readonly [number, number],
   out: Feelers,
-  cops: ReadonlySet<number> = new Set(),
 ) {
   const t = own.translation();
   const reach = feelerReach(speed);
   const wall = walls.current?.handle;
   const column = columns?.current?.handle;
-  const target = player?.handle;
-  const solid = (c: { handle: number; parent: () => RAPIER.RigidBody | null }) => {
-    const parent = c.parent();
-    // Cops on the move are kept clear of by where they're going (kamote/ai/crowd.ts).
-    if (cops.has(c.handle) && parent) {
-      const v = parent.linvel();
-      if (Math.hypot(v.x, v.z) >= ON_THE_MOVE) return false;
-    }
-    return c.handle === wall || c.handle === column || (!(parent?.isFixed() ?? true) && parent?.handle !== target);
-  };
+  const solid = (c: { handle: number }) => c.handle === wall || c.handle === column;
   // The nose (map heading to three.js: x = cos, z = -sin), at bumper height.
   const [fx, fz] = [Math.cos(heading), -Math.sin(heading)];
   const [lx, lz] = [-Math.sin(heading), -Math.cos(heading)];
-  let body: RAPIER.RigidBody | null = null;
   const cast = (turn: number, side = 0) => {
     const h = heading + turn;
     const w = side * (half[0] - FEELER_IN);
     const from = { x: t.x + fx * half[2] + lx * w, y: t.y + 0.7, z: t.z + fz * half[2] + lz * w };
     const hit = world.castRay(new rapier.Ray(from, { x: Math.cos(h), y: 0, z: -Math.sin(h) }), reach, true, undefined, undefined, undefined, own, solid);
-    body = hit?.collider.parent() ?? null;
     return hit ? hit.timeOfImpact : Infinity;
   };
-  // Ahead: from both front corners and its middle, whichever meets something first, and how fast that's going its way.
-  const l = cast(0, 1);
-  const lb = body as RAPIER.RigidBody | null;
-  const r = cast(0, -1);
-  const rb = body as RAPIER.RigidBody | null;
-  // A pole fits between those two.
-  const m = cast(0);
-  out.ahead = Math.min(l, m, r);
-  const met = out.ahead === l ? lb : out.ahead === r ? rb : (body as RAPIER.RigidBody | null);
-  const v = out.ahead < Infinity && met && !met.isFixed() ? met.linvel() : null;
-  out.aheadSpeed = v ? v.x * fx + v.z * fz : 0;
+  // Ahead: from both front corners and its middle, whichever meets something first (a pole fits between them).
+  out.ahead = Math.min(cast(0, 1), cast(0), cast(0, -1));
+  out.aheadSpeed = 0;
   out.left = cast(FEELER_ANGLE, 1);
   out.right = cast(-FEELER_ANGLE, -1);
   // The rest only once there's something ahead.
@@ -680,6 +676,47 @@ function feelAhead(
   const to = Math.atan2(aim[1] + t.z, aim[0] - t.x) - heading;
   const turn = Math.atan2(Math.sin(to), Math.cos(to));
   out.aim = Math.abs(turn) < 1.2 ? cast(turn, Math.sign(turn)) : 0;
+}
+
+/** Lighter than this (kg) it drives through (cones, light barricades); and this much higher or lower (m) it's on another level. */
+const LIGHT = 12;
+const LEVEL = 2.2;
+
+/** Everything not fixed in place ahead of a cop, as it is and moves: traffic, parked cars, props, wrecks and standing cops. Not cops on the move (kamote/ai/crowd.ts), nor `player`, whom it's after. */
+function thingsAhead(world: RAPIER.World, rapier: typeof RAPIER, own: RAPIER.RigidBody, cop: Moving, player: RAPIER.RigidBody | null, cops: ReadonlySet<number>): Obstacle[] {
+  const t = own.translation();
+  const reach = Math.min(DODGE.most, Math.max(DODGE.least, Math.abs(cop.speed) * DODGE.look));
+  const [fx, fz] = [Math.cos(cop.heading), -Math.sin(cop.heading)];
+  const found = new Map<number, Obstacle>();
+  world.collidersWithAabbIntersectingAabb({ x: t.x + (fx * reach) / 2, y: t.y, z: t.z + (fz * reach) / 2 }, { x: Math.abs(fx) * reach * 0.5 + 9, y: LEVEL, z: Math.abs(fz) * reach * 0.5 + 9 }, (c) => {
+    const b = c.parent();
+    if (!b || c.isSensor() || b.isFixed() || b.handle === own.handle || b.handle === player?.handle) return true;
+    const v = b.linvel();
+    if (cops.has(c.handle) && Math.hypot(v.x, v.z) >= ON_THE_MOVE) return true;
+    if (b.mass() < LIGHT || Math.abs(b.translation().y - t.y) > LEVEL) return true;
+    const kind = c.shape.type;
+    const h = kind === rapier.ShapeType.Cuboid || kind === rapier.ShapeType.RoundCuboid ? c.halfExtents() : null;
+    const half: [number, number] = h ? [h.z, h.x] : [0.4, 0.4];
+    const known = found.get(b.handle);
+    if (known) known.half = [Math.max(known.half[0], half[0]), Math.max(known.half[1], half[1])];
+    else {
+      const p = b.translation();
+      const r = b.rotation();
+      found.set(b.handle, { p: [p.x, -p.z], heading: Math.atan2(-(1 - 2 * (r.x * r.x + r.y * r.y)), 2 * (r.x * r.z + r.w * r.y)), v: [v.x, -v.z], half, cop: cops.has(c.handle) });
+    }
+    return true;
+  });
+  return [...found.values()];
+}
+
+/** Is there a building, a wall or a column in the straight way to `to`? */
+function wallTo(world: RAPIER.World, rapier: typeof RAPIER, own: RAPIER.RigidBody, to: readonly [number, number], walls: Ref<RAPIER.Collider>, columns: Ref<RAPIER.Collider> | undefined): boolean {
+  const t = own.translation();
+  const [dx, dz] = [to[0] - t.x, -to[1] - t.z];
+  const d = Math.hypot(dx, dz);
+  if (d < 0.5) return false;
+  const [wall, column] = [walls.current?.handle, columns?.current?.handle];
+  return world.castRay(new rapier.Ray({ x: t.x, y: t.y + 0.7, z: t.z }, { x: dx / d, y: 0, z: dz / d }), d, true, undefined, undefined, undefined, own, (c) => c.handle === wall || c.handle === column) !== null;
 }
 
 /** A car's spec at a weight, by twentieths, made once each. */

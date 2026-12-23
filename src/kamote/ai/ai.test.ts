@@ -82,7 +82,11 @@ describe('the pace', () => {
     expect(catchUp(0, 300, true, 4, 0.1)).toBeCloseTo(PACE.ease * 0.1, 6);
     expect(settle(0, 300, true, 4)).toBeCloseTo(PACE.far[3], 6);
     expect(settle(0, 300, true, 1)).toBeCloseTo(PACE.far[0], 6);
-    expect(settle(0.3, 20, true, 4)).toBe(0);
+    expect(settle(0.3, 9, true, 4)).toBe(0);
+    expect(settle(0.2, 30, true, 2)).toBe(0);
+    // From alert 3 on it still has some of it close behind; at 1 and 2 none that near.
+    expect(settle(0, 30, true, 3)).toBeGreaterThan(0.1);
+    expect(settle(0, 30, true, 5)).toBeGreaterThan(settle(0, 30, true, 3));
     expect(settle(0, 20, false, 2)).toBeCloseTo(PACE.far[1] * PACE.unseen, 6);
     expect(catchingUp(PACE.far[0])).toBe(true);
     expect(catchingUp(0)).toBe(false);

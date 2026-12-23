@@ -592,6 +592,15 @@
   font-weight: 900;
   line-height: 1;
 }
+/* As tall as the level and its bars it stands in for, so the card stays the same size. */
+.live > b.live-manhunt {
+  display: flex;
+  align-items: center;
+  height: calc(25 * var(--h));
+  color: #ff5a5f;
+  font-size: calc(19 * var(--h));
+  letter-spacing: 0;
+}
 .live-bars {
   display: flex;
   gap: calc(3 * var(--h));

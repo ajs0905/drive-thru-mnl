@@ -3,10 +3,11 @@
  * follows. Pure (kamote/units.ts steps it once a frame and hands each cop its part; the
  * brain, brain.ts, drives it).
  *
- * **Who stands where** (`handOut`): one right behind the player, a couple at the rear corners
- * and one or two ahead (by level: `flankers`, `scouts`); that's everyone who comes close
- * between plays. The rest hang back in support, in rows of two along the line the player drove
- * (`trail`), and take a closer cop's place when it drops out or is in a play.
+ * **Who stands where** (`handOut`): one right behind the player, one at each side and up to
+ * two ahead (by level: `flankers`, `scouts`); that's everyone who comes close between plays.
+ * Those beside and ahead keep their job for `stick` s or more (`standing`). The rest hang back
+ * in support, in rows of two along the line the player drove (`trail`), and take a closer
+ * cop's place when it drops out or is in a play.
  *
  * **The rhythm** (`Phase`), with the level's times (levels.ts):
  * - `follow`: they keep their distance, nobody strikes. Then a play is picked: never the
@@ -90,7 +91,7 @@ export interface DirectorWorld {
   /** The cops driving after the player. */
   cops: DirectorCop[];
   /** The road the player is on: its width, and how far left of its middle they are (m); null off the roads. */
-  road: { w: number; left: number } | null;
+  road: { w: number; left: number; heading?: number } | null;
 }
 
 /** Sets up a play out of sight: the units in it, or null with no place for it now. `busy`: are any of them still at it; `near`: is the player nearly there. */
@@ -150,6 +151,14 @@ export const DIRECTOR = {
   edge: 1.3,
   open: 4.5,
   flank: 2.4,
+  /** How fast the room to each side follows the player across the road (a second), and how far off their road's way they may point and still count as following it (rad). */
+  settle: 1.2,
+  weave: 0.6,
+  /** A job between plays is kept at least `stick` s, and after that until another cop is `better` m nearer to it; one that has dropped off further than this (m, by job) loses it. For a spot ahead, one that still has to get past the player counts `past` m further. */
+  stick: 6,
+  better: 20,
+  past: 40,
+  off: { side: 70, scout: 150 },
   keep: 8,
   round: 60,
   /** The road has to be this wide (m) for the six-car box, and this narrow or less counts a curb as a side of it. */
@@ -193,12 +202,17 @@ export class Director {
   setup: { name: PlayName; ids: number[]; time: number } | null = null;
   last: PlayName | null = null;
   private lastSet: PlayName | null = null;
+  private time0 = false;
   /** Seconds in this phase. */
   time = 0;
   readonly parts = new Map<number, Part>();
   /** The line the player has driven, and the road's room to their left and right (m): the cops behind follow the one, spread over the other. */
   readonly trail = new Trail();
   readonly room: [number, number] = [0, 0];
+  /** The way the player is going (rad): along their road while they roughly keep to it, so the spots round them don't swing about as they weave. */
+  way = 0;
+  /** The jobs between plays, by name: who has each, since when (s). */
+  private readonly jobs = new Map<string, { id: number; since: number }>();
   /** The cops in support, in the order they stand behind the player. */
   private order: number[] = [];
   private clock = 0;
@@ -226,6 +240,8 @@ export class Director {
     this.enter('follow');
     this.play = this.setup = null;
     this.last = this.lastSet = null;
+    this.jobs.clear();
+    this.time0 = false;
     this.parts.clear();
     this.resting.clear();
     this.tracks.clear();
@@ -282,8 +298,13 @@ export class Director {
     this.was = [player.p[0], player.p[1]];
     this.trail.push(player.p);
     const half = w.road ? w.road.w / 2 - D.edge : D.open;
-    this.room[0] = Math.min(D.open, Math.max(0, half - (w.road?.left ?? 0)));
-    this.room[1] = Math.min(D.open, Math.max(0, half + (w.road?.left ?? 0)));
+    // Smoothed: a player drifting over a lane doesn't move everyone about.
+    const ease = this.time0 ? Math.min(1, dt * D.settle) : 1;
+    this.time0 = true;
+    this.room[0] += (Math.min(D.open, Math.max(0, half - (w.road?.left ?? 0))) - this.room[0]) * ease;
+    this.room[1] += (Math.min(D.open, Math.max(0, half + (w.road?.left ?? 0))) - this.room[1]) * ease;
+    const h = w.road?.heading;
+    this.way = h !== undefined && Math.cos(h - player.heading) > Math.cos(D.weave) ? h : player.heading;
     this.track(w.cops, dt);
     const speed = Math.abs(player.speed);
     this.slowFor = speed < D.slow ? this.slowFor + dt : 0;
@@ -557,21 +578,67 @@ export class Director {
         set(near[i].id, { slot, in: true });
       });
     }
-    // A cop or two keeps ahead, well clear, ready for the next play: those ahead already, else one from far back, that can get there by another street.
-    const by = (list: DirectorCop[]) => list.sort((a, b) => frame(player, a.p).d - frame(player, b.p).d);
-    const scouts = by([...rest.values()].filter((c) => !c.suv && frame(player, c.p).along > 2)).slice(0, L.scouts);
-    for (const c of by([...rest.values()].filter((c) => !c.suv && !scouts.includes(c) && frame(player, c.p).d > (aheadSlot(before.get(c.id)?.slot ?? 'behind') ? 0 : DIRECTOR.round)))) if (scouts.length < L.scouts) scouts.push(c);
-    scouts.sort((a, b) => frame(player, b.p).left - frame(player, a.p).left);
-    scouts.forEach((c, i) => {
-      rest.delete(c.id);
-      // One on its own keeps its side; of two, the one further left goes left.
-      set(c.id, { slot: (scouts.length > 1 ? i === 0 : frame(player, c.p).left >= 0) ? 'ahead-left' : 'ahead-right', fit: 'scout' });
-    });
-    this.support([...rest.values()], w, L, before, set);
+    this.standing(rest, w, L, set);
+    this.support([...rest.values()], w, set);
   }
 
-  /** The cops behind: one right behind, a couple at the rear corners where the road has room (not beside a play's cops), the rest hanging back in their order. */
-  private support(cops: DirectorCop[], w: DirectorWorld, L: LevelTactics, before: ReadonlyMap<number, Part>, set: (id: number, part: Partial<Part>) => void) {
+  /**
+   * Round the player between plays: a cop at each side (where the road has the room, and not
+   * beside a play's cops) and a couple ahead. Each keeps its job for a while: handed round
+   * every half second, nobody ever got to where they were sent. Takes them out of `rest`.
+   */
+  private standing(rest: Map<number, DirectorCop>, w: DirectorWorld, L: LevelTactics, set: (id: number, part: Partial<Part>) => void) {
+    const D = DIRECTOR;
+    const player = { ...w.player, heading: this.way };
+    const busy = this.play ? this.play.cops.map((c) => c.slot) : [];
+    // The one nearest behind stays the lead.
+    const lead = busy.some((s) => s.startsWith('behind')) ? undefined : this.order.find((id) => rest.has(id));
+    const wanted: { name: string; part: Partial<Part>; ahead: boolean }[] = [];
+    // With a play of several cops on, the others leave them the room.
+    if (busy.length <= 1) {
+      const sides = ([0, 1] as const).filter((i) => this.room[i] >= (this.jobs.has(`side${i}`) ? D.flank * 0.5 : D.flank) && !busy.includes(i ? 'rear-right' : 'rear-left') && !busy.includes(i ? 'right' : 'left'));
+      sides.sort((a, b) => Number(this.jobs.has(`side${b}`)) - Number(this.jobs.has(`side${a}`)) || this.room[b] - this.room[a]);
+      for (const i of sides.slice(0, L.flankers)) wanted.push({ name: `side${i}`, ahead: false, part: L.doors && this.room[i] >= D.flank ? { slot: i ? 'right' : 'left' } : { slot: i ? 'rear-right' : 'rear-left', fit: 'wide' } });
+    }
+    if (!busy.some(aheadSlot)) for (let i = 0; i < L.scouts; i++) wanted.push({ name: `ahead${i}`, ahead: true, part: { slot: i ? 'ahead-right' : 'ahead-left', fit: 'scout' } });
+    // The first side, then the first ahead, and so on.
+    wanted.sort((a, b) => Number(a.name.slice(-1)) - Number(b.name.slice(-1)) || Number(a.ahead) - Number(b.ahead));
+    const names = new Set(wanted.map((j) => j.name));
+    for (const name of this.jobs.keys()) if (!names.has(name) && !this.play) this.jobs.delete(name);
+    const taken = new Set([...this.jobs].filter(([name, j]) => names.has(name) && rest.has(j.id)).map(([, j]) => j.id));
+    for (const job of wanted) {
+      const at = slotPoint(job.part.slot!, player, job.part.fit);
+      const cost = (c: DirectorCop) => {
+        const f = frame(player, c.p);
+        // Along the road counts less than across it; one ahead that's behind them now has to get past.
+        const dx = [c.p[0] - at[0], c.p[1] - at[1]];
+        const along = dx[0] * Math.cos(this.way) + dx[1] * Math.sin(this.way);
+        const across = -dx[0] * Math.sin(this.way) + dx[1] * Math.cos(this.way);
+        return Math.hypot(along * 0.5, across) + (job.ahead && f.along < 0 ? D.past : 0);
+      };
+      let has = this.jobs.get(job.name);
+      const holder = has && rest.get(has.id);
+      const most = job.ahead ? D.off.scout : D.off.side;
+      if (has && (!holder || frame(player, holder.p).d > most)) {
+        if (holder) taken.delete(holder.id);
+        this.jobs.delete(job.name);
+        has = undefined;
+      }
+      if (!has || this.clock - has.since > D.stick) {
+        const free = [...rest.values()].filter((c) => !taken.has(c.id) && c.id !== lead && !(job.ahead && c.suv) && frame(player, c.p).d < most * 0.85).sort((a, b) => cost(a) - cost(b))[0];
+        if (free && (!has || cost(free) + D.better < cost(rest.get(has.id)!))) {
+          if (has) taken.delete(has.id);
+          this.jobs.set(job.name, (has = { id: free.id, since: this.clock }));
+          taken.add(free.id);
+        }
+      }
+      if (has) set(has.id, job.part);
+    }
+    for (const id of taken) rest.delete(id);
+  }
+
+  /** The cops behind: one right behind, the rest hanging back in their order. */
+  private support(cops: DirectorCop[], w: DirectorWorld, set: (id: number, part: Partial<Part>) => void) {
     const D = DIRECTOR;
     const { player } = w;
     const { play } = this;
@@ -585,21 +652,6 @@ export class Director {
     let queue = busy.some((s) => s.startsWith('behind')) ? 1 : 0;
     const lead = queue === 0 ? line.shift() : undefined;
     if (lead !== undefined) set(lead, { queue: queue++ });
-    // With a play of several cops on, the others leave them the room.
-    const flanks = busy.length > 1 ? 0 : L.flankers;
-    const sides = (['rear-left', 'rear-right'] as const).filter((slot, i) => this.room[i] >= D.flank && !busy.includes(slot) && !busy.includes(i ? 'right' : 'left'));
-    sides.sort((a, b) => this.room[b === 'rear-left' ? 0 : 1] - this.room[a === 'rear-left' ? 0 : 1]);
-    for (const slot of sides.slice(0, flanks)) {
-      const at = slotPoint(slot, player, 'wide');
-      const cost = (id: number) => {
-        const c = cops.find((x) => x.id === id)!;
-        return Math.hypot(c.p[0] - at[0], c.p[1] - at[1]) - (before.get(id)?.slot === slot ? D.keep : 0);
-      };
-      const best = line.filter((id) => far.get(id)! < D.near).sort((a, b) => cost(a) - cost(b))[0];
-      if (best === undefined) break;
-      line.splice(line.indexOf(best), 1);
-      set(best, { slot, fit: 'wide' });
-    }
     for (const id of line) set(id, { queue: queue++ });
   }
 

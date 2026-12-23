@@ -184,7 +184,7 @@ describe('a chase', () => {
       expect(units.lineup.filter((u) => u.place === 'chaser' && u.kind === l.chaser).length).toBe(l.chasers);
       if (l.rammer) expect(most).toBeGreaterThan(l.chasers);
     }
-    expect([1, 2, 3, 4].map(mostCops)).toEqual([5, 8, 11, 14]);
+    expect([1, 2, 3, 4].map(mostCops)).toEqual([5, 8, 10, 13]);
   });
 
   it('keeps the old kind chasing at a new level until the new kind arrives, then sends one away for each', () => {
@@ -446,7 +446,7 @@ describe('where cops come in', () => {
 });
 
 describe('roadblocks and disabled units', () => {
-  it('sets up a roadblock ahead at level 3, out of sight, its cars chasing once it has waited long enough', () => {
+  it('sets up a roadblock ahead at level 3, out of sight, its cars out of the chase once it has waited long enough', () => {
     const units = new Units(graph, seeded(5));
     units.startChase(player);
     let event: ReturnType<typeof run>[number] | undefined;
@@ -462,8 +462,11 @@ describe('roadblocks and disabled units', () => {
     // In the chase's count, and only one at a time.
     expect(units.active.filter((u) => u.role === 'block').length).toBe(cars.length);
     run(units, { level: 3 }, ROADBLOCKS.for + 1);
-    expect(units.list.filter((u) => u.role === 'block')).toEqual([]);
-    expect(cars.filter((u) => units.list.includes(u)).every((u) => u.role === 'chase' || u.role === 'leave')).toBe(true);
+    // Done waiting: they stay where they are, not counted, but for one with hardly anyone else after the player.
+    const left = cars.filter((u) => units.list.includes(u));
+    expect(left.every((u) => (u.role === 'block' && u.done) || u.role === 'chase')).toBe(true);
+    expect(left.filter((u) => u.role === 'chase').length).toBeLessThanOrEqual(1);
+    expect(units.active.some((u) => u.done)).toBe(false);
     // The chase over: its pieces go.
     units.endChase();
     expect(units.roadblocks).toEqual([]);
@@ -489,38 +492,59 @@ describe('roadblocks and disabled units', () => {
     expect(ambush).toBeGreaterThan(0);
   });
 
-  it('keeps a rammer in the chase once past the player, however full it is', () => {
+  /** A chase at level 3 up to its first rammer, `near` cops close to the player the whole time (the rest far off), then the rammer past them. */
+  const ramPast = (near: number) => {
     const units = new Units(graph, seeded(3), [], sight);
     units.startChase(straight);
+    const far: Point = [straight.p[0], straight.p[1] + UNITS.fewNear + 40];
     let rammer: Unit | undefined;
+    const where = (u: Unit): Point => (units.chasers.filter((x) => x !== rammer).indexOf(u) >= near ? far : closeTo(straight)(u));
     for (let t = 0; t < 400 && !rammer; t += 1) {
-      const e = run(units, { level: 3, where: closeTo(straight), me: straight }, 1).find((x) => x.type === 'ambush');
+      const e = run(units, { level: 3, where, me: straight }, 1).find((x) => x.type === 'ambush');
       if (e) rammer = units.get(e.id);
     }
     expect(rammer).toBeDefined();
     expect(rammer!.startSpeed).toBeGreaterThan(0);
-    run(units, { level: 3, where: (u) => (u === rammer ? [straight.p[0] - 30 * Math.cos(straight.heading), straight.p[1] - 30 * Math.sin(straight.heading)] : closeTo(straight)(u)), me: straight }, 90);
-    expect(rammer!.role).toBe('chase');
-    expect(rammer!.place).toBe('rammer');
-    expect(units.lineup.filter((u) => u.place === 'chaser').length).toBe(LINEUP[2].chasers);
+    expect(units.list.filter((u) => u.role === 'ambush').length).toBe(1);
+    const past: Point = [straight.p[0] - 30 * Math.cos(straight.heading), straight.p[1] - 30 * Math.sin(straight.heading)];
+    run(units, { level: 3, where: (u) => (u === rammer ? past : where(u)), me: straight }, 1);
+    return rammer!;
+  };
+
+  it('sends a rammer that missed away, unless hardly anyone is after the player', () => {
+    expect(ramPast(9).role).toBe('leave');
+    expect(ramPast(UNITS.few).role).toBe('chase');
   });
 
-  it('has a roadblock\'s cars join as others once past, while there is a place, else drive off', () => {
-    const units = new Units(graph, seeded(5), [], sight);
-    units.startChase(player);
-    let [joined, left] = [0, 0];
-    const was = new Map<number, Unit['role']>();
-    for (let t = 0; t < 400; t += 1) {
-      run(units, { level: 4, where: close }, 1);
-      for (const u of units.list) {
-        if (was.get(u.id) === 'block' && u.role === 'chase') joined++;
-        if (was.get(u.id) === 'block' && u.role === 'leave') left++;
-        was.set(u.id, u.role);
+  it("leaves a roadblock's cars where they stand once past, one joining only with hardly anyone after the player", () => {
+    const joins = (near: number) => {
+      const units = new Units(graph, seeded(5), [], sight);
+      units.startChase(player);
+      const far: Point = [player.p[0], player.p[1] + UNITS.fewNear + 40];
+      const where = (u: Unit): Point => (u.role === 'chase' && units.chasers.indexOf(u) >= near ? far : close(u));
+      const was = new Map<number, Unit['role']>();
+      const joined = new Map<number, number>();
+      let done = 0;
+      for (let t = 0; t < 400; t += 1) {
+        run(units, { level: 4, where }, 1);
+        for (const u of units.list) {
+          if (was.get(u.id) === 'block' && u.role === 'chase' && !u.charge) {
+            const b = units.roadblocks.find((r) => r.units.includes(u.id))!;
+            joined.set(b.id, (joined.get(b.id) ?? 0) + 1);
+          }
+          expect(was.get(u.id) === 'block' && u.role === 'leave').toBe(false);
+          if (u.done) done++;
+          was.set(u.id, u.role);
+        }
+        expect(units.lineup.filter((u) => u.place === 'other').length).toBeLessThanOrEqual(LINEUP[3].others);
       }
-      expect(units.lineup.filter((u) => u.place === 'other').length).toBeLessThanOrEqual(LINEUP[3].others);
-    }
-    expect(joined).toBeGreaterThan(0);
-    expect(left).toBeGreaterThan(0);
+      expect(done).toBeGreaterThan(0);
+      return [...joined.values()];
+    };
+    expect(joins(9)).toEqual([]);
+    const few = joins(0);
+    expect(few.length).toBeGreaterThan(0);
+    expect(Math.max(...few)).toBe(1);
   });
 
   it('puts a cop on a side street ahead from level 3, its lights coming on just before it charges out', () => {
@@ -556,11 +580,16 @@ describe('roadblocks and disabled units', () => {
     expect(events.some((e) => e.type === 'lost' && e.id === first.id)).toBe(true);
   });
 
-  it('sets up no roadblock below level 3', () => {
-    const units = new Units(graph, seeded(5));
-    units.startChase(player);
-    expect(run(units, { level: 2 }, 120).some((e) => e.type === 'roadblock')).toBe(false);
-    expect(units.roadblocks).toEqual([]);
+  it('sets up a small roadblock at level 2, two of its own cars, and none at level 1', () => {
+    const at = (level: number) => {
+      const units = new Units(graph, seeded(5));
+      units.startChase(player);
+      let found: Unit[] | null = null;
+      for (let t = 0; t < 160 && !found; t += 1) if (run(units, { level }, 1).some((e) => e.type === 'roadblock')) found = units.list.filter((u) => u.role === 'block');
+      return found;
+    };
+    expect(at(1)).toBeNull();
+    expect(at(2)!.map((u) => u.kind)).toEqual(['patrol-sedan', 'patrol-sedan']);
   });
 
   it('takes a disabled unit out of the chase where it lies, and holds the next backup a while', () => {

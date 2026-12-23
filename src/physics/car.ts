@@ -177,6 +177,9 @@ export const LAUNCH = 0.8;
 /** ABS keeps the grip the corner needs and brakes with what's left, but with at least this share of the tire's grip (braking into a corner still turns the car, as the old one did). */
 const ABS_FLOOR = 0.35;
 
+/** Getting round something (`CarModel.planted`): this much more grip sideways, and how hard a slide is straightened (a second, per radian) and its swing damped (a second). */
+export const PLANTED = { grip: 0.25, straighten: 14, damp: 4 };
+
 /** Knocked about (`CarModel.knocked`): the assists come back over `back` s, and for `noDrift` s after them only the handbrake starts a drift. */
 export const LOOSE = { back: 0.25, noDrift: 1.6 };
 
@@ -354,7 +357,10 @@ export class CarModel {
    */
   weight = 1;
   /** A chase's pace (a cop's, kamote/ai/pace.ts): its top speed (m/s; null: its own), its pull (a share of its own) and its tires' grip for pulling (a share: more pull than they were made for would only spin them). */
-  pace: { top: number | null; power: number; grip: number } = { top: null, power: 1, grip: 1 };
+  pace: { top: number | null; power: number; grip: number; turn: number } = { top: null, power: 1, grip: 1, turn: 1 };
+
+  /** Planted (0 to 1): getting round something at speed, it grips more sideways and its slide and swing are damped (`PLANTED`), so it settles on its line instead of fishtailing. */
+  planted = 0;
   /** Upshifts so far (a counter, so the drawing can notice one between frames). */
   upshifts = 0;
   /** Each wheel's contact point's height (world y) at the last step, or null off the ground. */
@@ -595,6 +601,8 @@ export class CarModel {
     h.wheels.forEach((wh, i) => (drivenLoad[wh.front ? 0 : 1] += loads[i]));
     const brakeTotal = Math.max(brakePedal, autoBrake) * h.brakes.force * W;
     const bySpeed = graph(GRIP_BY_SPEED, flat);
+    // Sideways only: a chaser's cornering, and holding a dodge.
+    const turnGrip = this.pace.turn * (1 + PLANTED.grip * this.planted);
     // The gas's extra weight in the grip budget, none in a drift (there the gas keeps the speed).
     const power = 1 + (POWER_SHARE - 1) * (1 - this.amount);
     // The rear's grip in a drift: less the harder it's steered into the slide, the faster it turns and the deeper it is.
@@ -637,7 +645,7 @@ export class CarModel {
       let latMu = 1;
       // The rear's grip in a drift (the handbrake takes it, it comes back once let go).
       if (!wh.front) latMu *= Math.min(1 - (1 - this.grip) * clamp(tw.driftHelp * setup.drift, 0, 1.5), driftGrip) * yawGrip;
-      let lateral = -Math.sign(slip) * lateralShare(curve, slip) * limit * latMu;
+      let lateral = -Math.sign(slip) * lateralShare(curve, slip) * limit * latMu * turnGrip;
       // Never more than it takes to stop the wheel's sideways motion this step (steady at low speed).
       const mSide = 1 / (1 / M + dot(side, cross(invI(cross(arm, side)), arm)));
       const mRoll = 1 / (1 / M + dot(roll, cross(invI(cross(arm, roll)), arm)));
@@ -646,7 +654,7 @@ export class CarModel {
       const axleLoad = drivenLoad[wh.front ? 0 : 1];
       let drive = driven[i] > 0 && axleLoad > 0 ? driveTotal * driven[i] * (load / axleLoad) : 0;
       // Traction control: no more drive than the grip the corner leaves over.
-      const spare = Math.sqrt(Math.max(0, alongLimit * alongLimit - lateral * lateral)) / (1 + (power - 1) * Math.min(1, Math.abs(lateral) / (0.3 * limit)));
+      const spare = Math.sqrt(Math.max(0, alongLimit * alongLimit - (lateral * lateral) / (turnGrip * turnGrip))) / (1 + (power - 1) * Math.min(1, Math.abs(lateral) / (0.3 * limit)));
       if (h.assists.traction > 0 && Math.abs(drive) > spare) drive = lerp(drive, Math.sign(drive) * spare * 0.97, clamp(h.assists.traction * assist, 0, 1));
       let brake = brakeTotal * (wh.front ? h.brakes.front : 1 - h.brakes.front) / 2;
       // ABS: never locks, and keeps the grip the corner needs (as the old car did: braking never stopped it turning), at least `ABS_FLOOR` of it for braking.
@@ -668,7 +676,7 @@ export class CarModel {
         fAcross = clamp(dot(dir, side) * k, (-mSide * Math.abs(vLat)) / dt, (mSide * Math.abs(vLat)) / dt);
         slipping = true;
       } else {
-        const c = combine(drive > brake ? alongLimit : limit, drive + brakeForce, lateral, curve.slide, Math.sign(drive + brakeForce) === Math.sign(vLong) && Math.abs(drive) > brake ? power : 1);
+        const c = combine((drive > brake ? alongLimit : limit) * turnGrip, drive + brakeForce, lateral, curve.slide, Math.sign(drive + brakeForce) === Math.sign(vLong) && Math.abs(drive) > brake ? power : 1);
         fAlong = c.along;
         fAcross = c.across;
         slipping = c.slipping;
@@ -723,6 +731,9 @@ export class CarModel {
       // Only take out spin the car didn't ask for.
       if (Math.abs(extra) > 0.12 && Math.sign(extra) === Math.sign(yawRate)) ch.applyTorqueImpulse(scale(up, -(extra - Math.sign(extra) * 0.12) * h.assists.stability * assist * hold * 6 * izz * dt));
     }
+
+    // Planted: a slide is straightened out and the swing after it damped.
+    if (this.planted > 0 && anyOn && along > 4 && this.amount === 0) ch.applyTorqueImpulse(scale(up, (bodySlip * PLANTED.straighten - (Math.abs(bodySlip) > 0.05 ? yawRate * PLANTED.damp : 0)) * this.planted * izz * dt));
 
     // --- The low-speed help: a stop finishes at a steady rate, a coasting car rolls to a stop, the handbrake going straight slows it.
     if (anyOn) {

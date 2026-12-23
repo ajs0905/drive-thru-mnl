@@ -19,10 +19,14 @@ export const PACE = {
   kind: { 'patrol-sedan': 1, 'highway-sedan': 1.06, 'light-suv': 0.98, 'heavy-suv': 0.97, 'ram-pickup': 1 } satisfies Record<CopId, number>,
   /** Never less than this share of the car's own top speed and pull (so a chase is still a chase). */
   least: 0.8,
-  /** More of both when far, by level: none within `near` m of where it's going, all of it from `farAt` m; a spot ahead counts `overtake` m more while the cop is behind the player (it has to get past), and one getting into place for a play `forming` m more until it's there. Out of sight, at least `unseen` of it. */
-  far: [0.2, 0.25, 0.3, 0.35, 0.4],
-  near: 35,
-  farAt: 95,
+  /** More of both when far, by level: none within `near` m of where it's going, all of it from `farAt` m (from alert 3 on it lasts until right up close); a spot ahead counts `overtake` m more while the cop is behind the player (it has to get past), and one getting into place for a play `forming` m more until it's there. Out of sight, at least `unseen` of it. */
+  far: [0.2, 0.25, 0.45, 0.55, 0.6],
+  near: [35, 35, 12, 10, 8],
+  farAt: [95, 95, 60, 55, 50],
+  /** How hard its tires hold a corner, by level: a share of their own grip. */
+  turn: [1, 1.05, 1.22, 1.28, 1.32],
+  /** After a crash (into anything but the player) no more of it for this long (s), then it eases back in: traffic is a way out. */
+  crashed: 2,
   overtake: 40,
   forming: 70,
   unseen: 0.5,
@@ -47,10 +51,14 @@ export function catchUpDistance(cop: Point, player: Moving, slot: SlotName): num
 
 /** The catching up this step (a share more), from the last one, how far it is (`catchUpDistance`), whether it sees the player, the alert level and the step (s). */
 export function catchUp(was: number, dist: number, seen: boolean, level: number, dt: number): number {
-  const far = clamp((dist - PACE.near) / (PACE.farAt - PACE.near), 0, 1);
+  const near = at(PACE.near, level);
+  const far = clamp((dist - near) / (at(PACE.farAt, level) - near), 0, 1);
   const want = at(PACE.far, level) * (seen ? far : Math.max(PACE.unseen, far));
   return clamp(want, was - PACE.ease * dt, was + PACE.ease * dt);
 }
+
+/** How much harder than their own tires a level's cops corner. */
+export const turnGrip = (level: number): number => at(PACE.turn, level);
 
 /** Is it still making up ground, too fast to strike fairly? */
 export const catchingUp = (more: number): boolean => more > PACE.strike;

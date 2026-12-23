@@ -619,7 +619,14 @@ describe('a cop making its move', () => {
 
   it('spins round on the handbrake to turn back at speed', () => {
     const away: Moving = { p: [20, 0], heading: 0, speed: 12 };
-    const out = go(newDriver(), away, 'behind', tacticFor(1, false), { p: [0, 0], heading: Math.PI, speed: 12 });
+    const to: Moving = { p: [0, 0], heading: Math.PI, speed: 12 };
+    const driver = newDriver();
+    // Caught out at first: it runs on, braking.
+    const first = { ...go(driver, away, 'behind', tacticFor(1, false), to) };
+    expect(first.handbrake).toBe(false);
+    expect(first.brake).toBe(1);
+    let out = first;
+    for (let t = 0; t < PURSUIT.juked + 0.05; t += 1 / 60) out = go(driver, away, 'behind', tacticFor(1, false), to);
     expect(out.handbrake).toBe(true);
   });
 

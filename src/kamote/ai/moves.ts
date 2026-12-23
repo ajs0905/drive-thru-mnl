@@ -61,14 +61,14 @@ export interface Tactic {
  * The cops with nothing to do yet hang back in support: rows of two behind the lead, each
  * row `each` m further back plus `perSpeed` s of the player's speed, the second of a row
  * `stagger` of that behind the first, at most `most` m; `lane` m to each side as far as the
- * road goes. With under `two` m between the lanes, one behind the other.
+ * road goes. The first row is `first` m back as well: the player's own gap is the lead's. With under `two` m between the lanes, one behind the other.
  */
-export const QUEUE = { each: 9.5, perSpeed: 0.18, stagger: 0.45, most: 90, lane: 2.3, two: 3.2 };
+export const QUEUE = { each: 9.5, perSpeed: 0.18, stagger: 0.45, most: 90, lane: 2.3, two: 3.2, first: 9 };
 export function queueBack(place: number, speed = 0, room: [number, number] = [QUEUE.lane, QUEUE.lane]): number {
   if (place <= 0) return 0;
   const row = QUEUE.each + QUEUE.perSpeed * Math.max(0, speed);
   const abreast = queueLane(1, room) - queueLane(2, room) >= QUEUE.two;
-  return Math.min(QUEUE.most, abreast ? Math.ceil(place / 2) * row + (place % 2 ? 0 : row * QUEUE.stagger) : place * row * 0.85);
+  return Math.min(QUEUE.most, QUEUE.first + (abreast ? Math.ceil(place / 2) * row + (place % 2 ? 0 : row * QUEUE.stagger) : place * row * 0.85));
 }
 
 /** And how far to the left of the player's line (m). */

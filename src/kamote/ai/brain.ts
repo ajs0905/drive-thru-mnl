@@ -37,8 +37,10 @@ import { pointOnRoute } from '../../routing/route';
 import { aheadSlot, PURSUIT, SLOT, slotOffset, slotPoint, type Fit, type Moving, type RoadSpot, type SlotName } from '../pursuit';
 import { followGap } from '../tactics';
 import type { Neighbour } from './crowd';
-import { CLEAR, cornerSpeed, steerTo, trackRoute, type Driver, type Feelers, type Order } from './driver';
+import type { Dodge } from './dodge';
+import { CLEAR, cornerSpeed, entryLine, steerTo, trackRoute, type Driver, type Feelers, type Order } from './driver';
 import { CALM, endMove, NO_TACTIC, PURSUIT_MOVES, queueBack, queueLane, startMove, type Tactic } from './moves';
+import { turnGrip } from './pace';
 import type { OnTrail } from './trail';
 
 /** Overtaking to get ahead: how far (m) past the player's nose it counts as ahead, and how far to the side it passes. */
@@ -54,7 +56,7 @@ export const REACT = { by: [0.9, 0.6, 0.3, 0.12, 0.1], braking: 0.4 };
 export const SWING = { faster: 11, before: 4.5, from: 15 };
 
 /** Parking by a stopped player: one that gets no closer parks within `near` m; a parked one stays until they're `leave` m off. */
-export const PARK = { near: 32, leave: 38, after: 1 };
+export const PARK = { near: 32, leave: 38, after: 0.7 };
 
 /** Following the player's own line: its bends taken at `grip` m/s^2 sideways and braked for at `brake`; one for a rear corner takes the line until `corner` m behind. Not where the line goes the long way round: over `round` times the straight way. */
 export const TRAILING = { grip: 9.5, brake: 6.5, corner: 22, round: 1.7, look: 6, lookPerSpeed: 0.5, lookMax: 20, slow: 6 };
@@ -149,7 +151,7 @@ const park: Action = {
     else if (s.gap < PURSUIT.hold) return 90;
     // Its place in the queue; or no way any closer.
     else if (s.gap < PURSUIT.hold + queueBack(s.tactic.place ?? 0, 0, s.tactic.room) && s.tactic.place) d.parked = true;
-    else if (s.gap < PARK.near && Math.abs(s.cop.speed) < 1 && (d.nowhere > PARK.after || d.tries >= 1)) d.parked = true;
+    else if (s.gap < PARK.near && Math.abs(s.cop.speed) < 1 && (d.stuck > PARK.after || d.tries >= 1)) d.parked = true;
     return d.parked ? 90 : 0;
   },
   order: (s) => ({ mode: 'hold', aim: s.player.p, want: 0, set: true }),
@@ -276,7 +278,7 @@ const trail: Action = {
     const aim: Point = [at.p[0] + s.f[0] * over - Math.sin(at.heading) * side, at.p[1] + s.f[1] * over + Math.cos(at.heading) * side];
     const to = on.back - back;
     const want = to >= 0 ? pace + (to < PURSUIT.arrive ? 0 : shed(to)) : Math.max(0, pace - shed(-to));
-    return { mode: 'close', aim, want: Math.min(want, line.bendSpeed(on.back, 12 + cop.speed * 1.4, T.grip, T.brake)) };
+    return { mode: 'close', aim, want: Math.min(want, line.bendSpeed(on.back, 12 + cop.speed * 1.4, T.grip * turnGrip(tactic.level), T.brake)) };
   },
 };
 
@@ -292,12 +294,14 @@ const travel: Action = {
     const look = Math.min(P.lookMax, P.look + P.lookPerSpeed * Math.max(0, cop.speed));
     // The route ends at the player (or its spot ahead of them): arrive at the player's pace, not flat out.
     const left = route.length - d.s - (s.road ? 0 : P.gap);
-    const want = Math.min(cornerSpeed(route, d.s, cop.speed, s.top), Math.max(0, s.player.speed) + Math.sqrt(2 * P.closing * Math.max(0, left)));
+    const want = Math.min(cornerSpeed(route, d.s, cop.speed, s.top, turnGrip(s.tactic.level)), Math.max(0, s.player.speed) + Math.sqrt(2 * P.closing * Math.max(0, left)));
     // A sharp turn close ahead, at speed: slide it round on the handbrake.
     const h0 = pointOnRoute(route, d.s).heading;
     let sharp = 0;
     for (let x = 5; x <= P.slideNear; x += 5) sharp = Math.max(sharp, Math.abs(wrap(pointOnRoute(route, Math.min(route.length, d.s + x)).heading - h0)));
-    return { mode: 'route', aim: pointOnRoute(route, Math.min(route.length, d.s + look)).p, want, slide: sharp >= P.slide && cop.speed > P.slideFrom };
+    const on = pointOnRoute(route, Math.min(route.length, d.s + look));
+    const wide = entryLine(route, d.s, cop.speed);
+    return { mode: 'route', aim: [on.p[0] - Math.sin(on.heading) * wide, on.p[1] + Math.cos(on.heading) * wide], want, slide: sharp >= P.slide && cop.speed > P.slideFrom };
   },
 };
 
@@ -376,8 +380,8 @@ function moving(s: Situation, dt: number) {
   if (d.move) d.stopping = false;
 }
 
-/** The cop's input for this step. `top` is its car's top speed (m/s); `feel`, what its feelers found; `slot`, where round the player it goes (`fit`: how close in); `tactic`, what its part lets it do and its place in the queue; `spotAt`, its spot ahead along the road (a slot ahead); `others`, the cops near it. */
-export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR, slot: SlotName = 'behind', fit: Fit = 'usual', tactic: Tactic = NO_TACTIC, spotAt?: RoadSpot | null, others?: readonly Neighbour[]): DriveInput {
+/** The cop's input for this step. `top` is its car's top speed (m/s); `feel`, what its feelers found; `slot`, where round the player it goes (`fit`: how close in); `tactic`, what its part lets it do and its place in the queue; `spotAt`, its spot ahead along the road (a slot ahead); `others`, the cops near it; `round`, the way round what's in its way. */
+export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR, slot: SlotName = 'behind', fit: Fit = 'usual', tactic: Tactic = NO_TACTIC, spotAt?: RoadSpot | null, others?: readonly Neighbour[], round: Dodge | null = null): DriveInput {
   const f: Point = [Math.cos(player.heading), Math.sin(player.heading)];
   const [dx, dy] = [cop.p[0] - player.p[0], cop.p[1] - player.p[1]];
   const gap = Math.hypot(dx, dy);
@@ -393,5 +397,5 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
     if (w > most) [best, most] = [a, w];
   }
   d.swinging = best === swing;
-  return steerTo(d, cop, best.order(s), top, dt, out, feel, others);
+  return steerTo(d, cop, best.order(s), top, dt, out, feel, others, round);
 }

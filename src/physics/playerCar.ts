@@ -66,12 +66,12 @@ export function copPace(driven: CarSpec, own: CarSpec, player: CarSpec | null, c
   const theirs = player ? playerHandling(player) : null;
   if (!player || !theirs) {
     const power = pull / (own.tuning.engineForce / own.mass);
-    return { top: driven.tuning.topSpeed, power, grip: Math.max(1, power / 1.1) };
+    return { top: driven.tuning.topSpeed, power, grip: Math.max(1, power / 1.1), turn: 1 };
   }
   const share = pull / (player.tuning.engineForce / player.mass);
   const power = Math.max(PACE.least, (share * pullPerKg(theirs)) / pullPerKg(cop));
   const top = Math.max(PACE.least * cop.engine.top, (driven.tuning.topSpeed / player.tuning.topSpeed) * theirs.engine.top);
-  return { top, power, grip: Math.max(1, power / 1.1) };
+  return { top, power, grip: Math.max(1, power / 1.1), turn: 1 };
 }
 
 /** A wheel to draw, car frame: its center's height, spin and steer (rad). */

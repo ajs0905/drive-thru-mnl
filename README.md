@@ -77,7 +77,8 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | A\* with ALT landmarks and pure pursuit steering | Cops chasing you on their own road graph (one-ways both ways, up the parking deck ramps), or to where you were last seen |
 | Greedy slot assignment | Spreading the cops round you: behind, at your doors and ahead |
 | Predicted intercepts | Cutting you off where you'll be, often down a parallel street |
-| Ray feelers | Cops going round traffic, parked cars and walls |
+| Ray feelers | Cops keeping off walls and buildings |
+| Trying lane changes ahead of time | Cops going round traffic, parked cars and wrecks |
 | Sampling across the road for gaps | Roadblocks that close the whole road, and cops getting through only where their car fits |
 
 **Physics** (`src/car/`, Rapier at a fixed 60 Hz)
@@ -113,7 +114,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
 | Main chunk | 459 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
-| Drive chunks | 887 KB gzipped | The drive (57 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
+| Drive chunks | 889 KB gzipped | The drive (59 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
 | Map file (`bgc.json`) | 3.35 MB, 806 KB gzipped | Rebuilt byte for byte in CI |
 | First visit | About 2.4 MB compressed | Scripts, map, models and the menu picture; return visits re-download only what changed |
 | Pipeline | 18 steps, under 15 s | Node + TypeScript, run by the developer, never by players |
@@ -146,7 +147,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1329 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1336 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 

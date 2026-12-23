@@ -1,5 +1,5 @@
 /**
- * Kamote Mode's chase roadblocks (K5), from alert level 3 (`ROADBLOCKS.from`): set up down
+ * Kamote Mode's chase roadblocks (K5), from alert level 2 (`ROADBLOCKS.from`): set up down
  * the road ahead of the player, out of sight, while a cop sees them. It's a wall of cop
  * cars parked across the road, lights on, in one of the formations (`RoadblockShape`), each
  * car a little off its exact place, 2 to 6 of them by alert level (`cars`), turned to fill
@@ -14,7 +14,8 @@
  *
  * The cones, barricades and drums are the roadblocks' loose pieces (geometry/roadblocks.ts),
  * knocked about the same way. kamote/units.ts sets them up and keeps their cars (role
- * `block`); once the player is past (or after `ROADBLOCKS.for` s) the cars join the chase.
+ * `block`); once the player is past (or after `ROADBLOCKS.for` s) the cars stay where they are, but
+ * for one that joins the chase when hardly anyone else is in it.
  * Two kinds of car don't just stand there (`BlockJob`): one waiting behind the weak side
  * that comes at the player, and one that rolls into an open gap to shut it.
  *
@@ -31,13 +32,13 @@ import { PURSUIT, spawnAhead, type Moving, type Spot } from './pursuit';
  * how far ahead along the road (m: the first one that's a fit, still
  * well ahead of the player as the crow flies),
  * how long the cars wait there at most (s), how far past them the player must be for them
- * to give chase (m), how much further off again (m) means the player has turned off (the other
+ * to be done with it (m), how much further off again (m) means the player has turned off (the other
  * plays go on), and when a roadblock's pieces go (the player this far from it, with
  * its cars gone, or after `keep` s). Only on streets at least `minRoad` m wide, on the
  * ground, `clear` m or more from a junction (moved along the road to there if need be).
  */
 export const ROADBLOCKS = {
-  from: 3,
+  from: 2,
   ahead: [170, 200, 230, 260, 290, 320],
   for: 30,
   passed: 8,
@@ -74,6 +75,8 @@ export interface ChaseRoadblock {
   w: number;
   pieces: (RoadblockProp & { kind: LooseKind })[];
   units: number[];
+  /** One of its cars has joined the chase: that's all of them. */
+  joined?: boolean;
   time: number;
   /** The nearest the player has come to it (m). */
   nearest: number;
@@ -214,7 +217,7 @@ function fillGaps(site: RoadblockSite, cars: { spot: Spot; kind: CopId }[], at: 
 }
 
 /**
- * The formations. With signs, from level 3: `gate` (a car at each edge, barricades between),
+ * The formations. At level 2 only `side`, the rest of the road open. With signs, from level 3: `gate` (a car at each edge, barricades between),
  * `pair` (two in the middle, barricades at the sides), `side` (cars against one side,
  * barricades on the other), `zigzag` (two rows, the weak sides on opposite ends), `slant` (a
  * row slanting across, pushing the player to its weak end). From level 4 also cars all the
@@ -229,10 +232,10 @@ export const ROADBLOCK_SHAPES: Record<'signs' | 'cars' | 'moving', RoadblockShap
   moving: ['trap', 'closing'],
 };
 
-/** The formations an alert level uses. All heavy cars (level 5) never close the road with cars alone, or shut its gap: there'd be none light enough to shove. */
+/** The formations an alert level uses. Alert 2's is two cars to one side and the rest left wide open: the first one players meet. All heavy cars (level 5) never close the road with cars alone, or shut its gap: there'd be none light enough to shove. */
 export function shapesAt(level: number): RoadblockShape[] {
   const S = ROADBLOCK_SHAPES;
-  return level <= 3 ? S.signs : level === 4 ? [...S.signs, ...S.cars, ...S.moving] : [...S.signs, 'double', 'trap'];
+  return level <= 2 ? ['side'] : level <= 3 ? S.signs : level === 4 ? [...S.signs, ...S.cars, ...S.moving] : [...S.signs, 'double', 'trap'];
 }
 
 /** The least width of a weak side (m): a car and some room. */
@@ -257,7 +260,7 @@ export interface RoadblockLayout {
 
 /** The cars a roadblock is made of, by alert level: the level's own cop car (the light one), and the SUVs on its strong side. */
 function carsFor(level: number, chaser: CopId): { light: CopId; heavy: CopId[] } {
-  return { light: chaser, heavy: level >= 5 ? [chaser] : level >= 4 ? ['heavy-suv', 'heavy-suv', 'light-suv'] : ['light-suv'] };
+  return { light: chaser, heavy: level >= 5 || level <= 2 ? [chaser] : level >= 4 ? ['heavy-suv', 'heavy-suv', 'light-suv'] : ['light-suv'] };
 }
 
 /** How far across the road a car reaches parked square across it, and nose on (m). */
@@ -357,6 +360,8 @@ export function roadblockLayout(site: RoadblockSite, random: () => number, level
   const shapes = shapesAt(level);
   const name = shape ?? shapes[Math.floor(random() * shapes.length)];
   const { light, heavy } = carsFor(level, chaser);
+  // The first kind players meet: two cars, and the rest of the road open.
+  const small = level <= 2;
   const half = site.w / 2 - FILL.edge;
   // The side the strong end is on: +1 the left.
   const strong = random() < 0.5 ? 1 : -1;
@@ -382,7 +387,7 @@ export function roadblockLayout(site: RoadblockSite, random: () => number, level
     for (const side of [1, -1]) places.push({ along: 0, across: middle + side * (each / 2 + 0.15), turn: turnFor(each) * side });
     weak = stretch(middle - (strong * width) / 2, -strong * half);
   } else if (name === 'side' || name === 'trap' || name === 'closing') {
-    weak = oneSide(0, strong, name === 'side' ? Math.max(2, across - 1) : Math.max(1, across - 1));
+    weak = oneSide(0, strong, small ? 2 : name === 'side' ? Math.max(2, across - 1) : Math.max(1, across - 1));
     const middle = (weak[0] + weak[1]) / 2;
     if (name === 'trap') places.push({ along: -14, across: middle, turn: 0, does: 'trap' });
     if (name === 'closing') places.push({ along: -9, across: middle, turn: 0, light: true, does: 'shut' });
@@ -410,8 +415,8 @@ export function roadblockLayout(site: RoadblockSite, random: () => number, level
   }
   // Cars, not barricades, for the rest of the road; and a second row where it's too narrow for enough of them.
   const by = Math.min(R.cars.most.length, Math.max(1, level)) - 1;
-  places.push(...closeWithCars(site, places, weak, R.cars.most[by] - places.length, (x) => free(at(0, x))));
-  if (places.filter((p) => !p.does).length < R.cars.least[by] && !places.some((p) => p.along < -5)) {
+  if (!small) places.push(...closeWithCars(site, places, weak, R.cars.most[by] - places.length, (x) => free(at(0, x))));
+  if (!small && places.filter((p) => !p.does).length < R.cars.least[by] && !places.some((p) => p.along < -5)) {
     // Behind the closed part, never in the way of the weak side.
     const [a, b] = weak[0] + half > half - weak[1] ? [-half, weak[0]] : [weak[1], half];
     const n = b - a >= 2 * BROAD ? 2 : 1;
@@ -443,7 +448,7 @@ export function roadblockLayout(site: RoadblockSite, random: () => number, level
   const rows = [...new Set(places.filter((p) => !p.does).map((p) => (name === 'zigzag' || name === 'double' ? p.along : 0)))];
   for (const row of rows) {
     const here = cars.filter((_, i) => !places[i].does && (rows.length === 1 || places[i].along === row));
-    const open = name === 'closing' ? [weak] : [];
+    const open = name === 'closing' || small ? [weak] : [];
     pieces.push(...fillGaps(site, here, (along, x) => at(along + row, x), open, row === rows[0]));
   }
   return { shape: name, cars, pieces, weak };

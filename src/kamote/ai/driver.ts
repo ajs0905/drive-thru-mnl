@@ -5,15 +5,17 @@
  *
  * - **Steering** at the order's point, and off what its **feelers** find: rays ahead from
  *   its front's corners and middle, a little and further off to each side, and toward where it's heading
- *   (the drive casts them) against buildings, props, parked cars and traffic. With something
- *   ahead and a way past it goes round on the freer side, stays with that side for a moment,
- *   and brakes for how fast the thing is really going; hemmed in, it steers away from the
- *   nearer side and slows.
+ *   (the drive casts them) against buildings, walls and columns. With one ahead and a way past
+ *   it goes round on the freer side and stays with that side for a moment; hemmed in, it
+ *   steers away from the nearer side and slows.
+ * - **Round everything else** (kamote/ai/dodge.ts): traffic, parked cars, props and wrecks,
+ *   seen well ahead and passed with a clean change of lane.
  * - **Round each other** (kamote/ai/crowd.ts): it keeps off the other cops by where they're
  *   about to be, not by braking for them like for a wall.
  * - **Turn**: what it's heading for is behind it: it stops, then reverses with the wheels
  *   turned to swing its nose round, then drives on (a car can't turn standing still, and
- *   circling forward on full lock hit the parked cars); at speed, a handbrake turn.
+ *   circling forward on full lock hit the parked cars); at speed, it runs on for a moment,
+ *   braking, then a handbrake turn.
  * - **Stuck**: not moving while it wants to, or on the gas and getting nowhere (under
  *   `nowhere` m in `nowhereFor` s: grinding along a wall counts): it backs up, steering the
  *   other way; still stuck, longer and to the other side.
@@ -27,6 +29,7 @@ import type { Point } from '../../map/types';
 import { pointOnRoute, type Route } from '../../routing/route';
 import { PURSUIT, type Moving } from '../pursuit';
 import { keepClear, type Neighbour } from './crowd';
+import { DODGE, type Dodge } from './dodge';
 import type { MoveName } from './moves';
 
 /** What the cop is doing (for the `?debug` minimap). */
@@ -55,6 +58,8 @@ export interface Driver {
   /** Seconds into a turn round (reversing), or 0; and seconds before it may start another. */
   turning: number;
   turnRest: number;
+  /** Running on, braking, before it spins round after a player who turned back (s left). */
+  juked: number;
   /** The way it's turning round (+1 left, 0: it isn't), kept until it's round; how long it has tried to reverse in it and couldn't (s); and whether it's turning to go the player's way ahead of them (the brain's `swing`). */
   turnSide: number;
   turnHeld: number;
@@ -71,6 +76,9 @@ export interface Driver {
   line: Point | null;
   /** Stopped dead ahead of the player, in its way (a front block), or rolling ahead of them slowing them down. */
   stopping: boolean;
+  /** Getting round something: for how much longer it stays with a side (s), and which (+1 left). */
+  dodging: number;
+  dodgeSide: number;
   /** Its heading a step ago (rad), for how fast it's turning. */
   heading: number | null;
   /** Going round something: on which side (+1 left), and for how long it stays with that (s). */
@@ -81,7 +89,7 @@ export interface Driver {
 }
 
 export function newDriver(): Driver {
-  return { route: null, s: 0, goal: null, direct: false, replanIn: 0, stuck: 0, backing: 0, from: [Infinity, 0], nowhere: 0, tries: 0, reckoned: null, parked: false, turning: 0, turnRest: 0, turnSide: 0, turnHeld: 0, swinging: false, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveRest: 0, spent: false, line: null, stopping: false, heading: null, passSide: 0, passFor: 0, aim: [0, 0] };
+  return { route: null, s: 0, goal: null, direct: false, replanIn: 0, stuck: 0, backing: 0, from: [Infinity, 0], nowhere: 0, tries: 0, reckoned: null, parked: false, turning: 0, turnRest: 0, juked: 0, turnSide: 0, turnHeld: 0, swinging: false, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveRest: 0, spent: false, line: null, stopping: false, dodging: 0, dodgeSide: 0, heading: null, passSide: 0, passFor: 0, aim: [0, 0] };
 }
 
 /** How far (m) the feelers reach before hitting something (Infinity: clear): well off to the left, ahead (from its front's corners and middle, the nearest), well off to the right. */
@@ -114,7 +122,7 @@ export function feelerReach(speed: number): number {
  * `cornerRoom` m makes a small kink where two roads join next to nothing, as it is for a
  * player, and hardly helps in a right-angled turn.
  */
-export function cornerSpeed(route: Route, s: number, speed: number, top: number): number {
+export function cornerSpeed(route: Route, s: number, speed: number, top: number, grip = 1): number {
   const P = PURSUIT;
   const look = Math.max(P.cornerLook, (speed * speed) / (2 * P.cornerBrake) + 15);
   let want = top;
@@ -124,10 +132,21 @@ export function cornerSpeed(route: Route, s: number, speed: number, top: number)
     const turn = Math.abs(wrap(b - a));
     if (turn < 0.02) continue;
     const radius = Math.max(P.cornerOver / turn, P.cornerRoom / (1 - Math.cos(turn / 2)));
-    const bend = Math.max(P.slowest, Math.sqrt(P.cornerGrip * radius));
+    const bend = Math.max(P.slowest, Math.sqrt(P.cornerGrip * grip * radius));
     want = Math.min(want, Math.sqrt(bend * bend + 2 * P.cornerBrake * Math.max(0, x - P.cornerEvery)));
   }
   return want;
+}
+
+/** How far to the left (m) a cop on `route` at `s` should be for the sharp bend ahead: out to its far side first, so it needn't turn so tight or run wide into the corner's buildings. */
+export function entryLine(route: Route, s: number, speed: number): number {
+  const P = PURSUIT;
+  const from = pointOnRoute(route, s).heading;
+  for (let x = P.late; x <= P.late + Math.max(0, speed) * P.early && s + x < route.length; x += 3) {
+    const turn = wrap(pointOnRoute(route, Math.min(route.length, s + x + 8)).heading - from);
+    if (Math.abs(turn) > P.sharp) return -Math.sign(turn) * P.wide;
+  }
+  return 0;
 }
 
 /** True once every `PURSUIT.replan` s: time to plan a new route to the player. */
@@ -214,16 +233,24 @@ export interface Order {
 }
 
 /** The pedals and steering for an order. `top` is the car's top speed (m/s); `feel`, what its feelers found; `others`, the cops near it. */
-export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR, others: readonly Neighbour[] = []): DriveInput {
+export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR, others: readonly Neighbour[] = [], round: Dodge | null = null): DriveInput {
   const P = PURSUIT;
   const { aim } = order;
+  // Something in its way: round it (dodge.ts), on the line that gets it past.
+  const way = round && !order.set ? round : null;
+  d.dodging = way ? DODGE.keep : Math.max(0, d.dodging - dt);
+  if (way?.side) d.dodgeSide = way.side;
+  else if (d.dodging <= 0) d.dodgeSide = 0;
   let want = clamp(order.want, 0, top * P.topShare);
-  const err = wrap(Math.atan2(aim[1] - cop.p[1], aim[0] - cop.p[0]) - cop.heading);
+  if (way) want = Math.min(want, way.most);
+  const err = wrap(Math.atan2((way ?? order).aim[1] - cop.p[1], (way ?? order).aim[0] - cop.p[0]) - cop.heading);
   // By where its nose will be in a moment, not where it is: it straightens up in time instead of weaving.
   const rate = d.heading === null || dt <= 0 ? 0 : clamp(wrap(cop.heading - d.heading) / dt, -P.settleMost, P.settleMost);
   d.heading = cop.heading;
   let steer = clamp((err - (cop.speed > P.turnSpeed ? rate * P.settle : 0)) / P.fullLock, -1, 1);
   d.mode = order.mode;
+  // Waiting behind another cop isn't being stuck.
+  let held = false;
 
   if (!order.set) {
     // Feelers: steer away from the nearer side, slow for what's in front.
@@ -261,6 +288,7 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
     const clear = keepClear(cop, others);
     steer = clamp(steer + clear.steer, -1, 1);
     want = Math.min(want, clear.most);
+    held = clear.most < P.stuckWant;
   }
 
   out.handbrake = false;
@@ -277,7 +305,7 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
     out.brake = 0;
   }
   turnRound(d, cop, order, err, dt, out);
-  unstick(d, cop, order, steer, feel.ahead, dt, out);
+  unstick(d, cop, order, steer, Math.min(feel.ahead, round?.gap ?? Infinity), held, dt, out);
   d.aim = aim;
   return out;
 }
@@ -292,7 +320,13 @@ function turnRound(d: Driver, cop: Moving, order: Order, err: number, dt: number
   }
   d.mode = 'turn';
   // One way round, to the end: with the target right behind it, the shorter way keeps changing.
-  if (!d.turnSide) [d.turnSide, d.turnHeld] = [Math.sign(err) || 1, 0];
+  if (!d.turnSide) [d.turnSide, d.turnHeld, d.juked] = [Math.sign(err) || 1, 0, cop.speed > P.jTurnFrom ? P.juked : 0];
+  if (d.juked > 0) {
+    // Caught out: it goes on a moment, braking.
+    d.juked -= dt;
+    [out.throttle, out.brake, out.steer, out.handbrake] = [0, 1, 0, false];
+    return;
+  }
   if (d.turning === 0 && cop.speed > P.jTurnFrom) {
     // Fast: spun round on the handbrake, toward what it's after.
     out.handbrake = true;
@@ -316,16 +350,16 @@ function turnRound(d: Driver, cop: Moving, order: Order, err: number, dt: number
 }
 
 /** Stuck against something: back up, turning the other way; again soon after, longer and to the other side. */
-function unstick(d: Driver, cop: Moving, order: Order, steer: number, ahead: number, dt: number, out: DriveInput) {
+function unstick(d: Driver, cop: Moving, order: Order, steer: number, ahead: number, held: boolean, dt: number, out: DriveInput) {
   const P = PURSUIT;
   // By what it was ordered, not by what the feelers leave of it: nose against a parked car they leave nothing, and it stood there for good.
-  const trying = !order.set && order.want > P.stuckWant;
+  const trying = !order.set && !held && order.want > P.stuckWant;
   // Really on its way: that far from where it last was.
   if (!trying || Math.hypot(cop.p[0] - d.from[0], cop.p[1] - d.from[1]) > P.nowhere) {
     if (trying && d.backing <= 0 && d.nowhere < P.nowhereFor) d.tries = Math.max(0, d.tries - dt * 0.2);
     d.from = [cop.p[0], cop.p[1]];
     d.nowhere = 0;
-  } else if (d.backing <= 0) d.nowhere += dt;
+  } else if (d.backing <= 0 && d.turning === 0) d.nowhere += Math.abs(cop.speed) < P.creeping ? dt : dt * 0.5;
   d.stuck = d.backing <= 0 && d.turning === 0 && trying && Math.abs(cop.speed) < P.stuckSpeed ? d.stuck + dt : 0;
   if (d.backing <= 0 && (d.stuck > P.stuckAfter || d.nowhere > P.nowhereFor)) {
     d.tries = Math.min(P.backMost, Math.floor(d.tries) + 1);

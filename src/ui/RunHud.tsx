@@ -28,7 +28,8 @@ import './hud.css';
 /** Seconds of COPS ALERTED that the rule under it shows for, and the most notes at once. */
 const LAY_LOW_HINT = 6;
 const MOST_NOTES = 2;
-const LEVELS = Array.from({ length: TOP_LEVEL }, (_, i) => i + 1);
+/** The LIVE card's bars: one for each alert level but the last. The manhunt isn't on the card until it starts. */
+const LEVELS = Array.from({ length: TOP_LEVEL - 1 }, (_, i) => i + 1);
 
 type Color = 'orange' | 'red' | 'green';
 
@@ -59,21 +60,28 @@ function ChaseHud({ game, chase }: { game: GameSession; chase: ChaseState }) {
   return (
     <>
       <div className={game.chasing && chase.seen ? 'chase-tint seen' : 'chase-tint'} aria-hidden="true" />
-      <div className="live" role="status" aria-label={`Alert level ${chase.level}, ${units} ${units === 1 ? 'unit' : 'units'}`}>
+      <div className="live" role="status" aria-label={`${chase.level === TOP_LEVEL ? 'Manhunt' : `Alert level ${chase.level}`}, ${units} ${units === 1 ? 'unit' : 'units'}`}>
         <div className="live-top">
           <i />
           <b className="caps">LIVE</b>
           <span className="caps">{clock(chase.time)}</span>
         </div>
-        <b>{chase.level === TOP_LEVEL ? 'MANHUNT' : `ALERT ${chase.level}`}</b>
-        {/* The levels reached are full; the next one fills with the heat toward it (the last: the time and the disabled cops of a manhunt). */}
-        <div className="live-bars">
-          {LEVELS.map((n) => (
-            <i key={n}>
-              <i style={{ transform: `scaleX(${n <= chase.level ? 1 : n === chase.level + 1 ? heatFill(chase).toFixed(3) : 0})` }} />
-            </i>
-          ))}
-        </div>
+        {chase.level === TOP_LEVEL ? (
+          // In place of the level and its bars.
+          <b className="live-manhunt">MANHUNT</b>
+        ) : (
+          <>
+            <b>{`ALERT ${chase.level}`}</b>
+            {/* The levels reached are full; the next one fills with the heat toward it. */}
+            <div className="live-bars">
+              {LEVELS.map((n) => (
+                <i key={n}>
+                  <i style={{ transform: `scaleX(${n <= chase.level ? 1 : n === chase.level + 1 ? heatFill(chase).toFixed(3) : 0})` }} />
+                </i>
+              ))}
+            </div>
+          </>
+        )}
         <div className="live-cops">
           <CopCar />
           <em key={units} className={game.unitsChange > 0 ? 'up' : game.unitsChange < 0 ? 'down' : ''}>

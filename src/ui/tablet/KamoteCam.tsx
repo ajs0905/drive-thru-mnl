@@ -59,7 +59,7 @@ export function KamoteCam({ game, view, touch, onChase, onAbandon }: { game: Gam
 function Bars({ level }: { level: number }) {
   return (
     <span className="kc-bars" aria-hidden="true">
-      {LEVELS.map((n) => (
+      {LEVELS.slice(0, -1).map((n) => (
         <i key={n} className={n <= level ? 'on' : ''} />
       ))}
     </span>
@@ -214,7 +214,7 @@ const CARDS: { title: string; body: ReactNode }[] = [
         <div className="kc-levels">
           {LEVELS.map((n) => (
             <div key={n}>
-              <b>ALERT {n}</b>
+              <b>{n === TOP_LEVEL ? 'MANHUNT' : `ALERT ${n}`}</b>
               <Bars level={n} />
               <strong>{mostCops(n)}</strong>
               <small>cops max</small>
@@ -223,7 +223,7 @@ const CARDS: { title: string; body: ReactNode }[] = [
             </div>
           ))}
         </div>
-        <small>Roadblocks start at alert 3. Alert 5 is the MANHUNT: at alert 4, last {MANHUNT.after / 60} minutes and disable {MANHUNT.disabled} cops.</small>
+        <small>Roadblocks start at alert 2. Alert 4 turns into a MANHUNT once you last {MANHUNT.after / 60} minutes and disable {MANHUNT.disabled} cops.</small>
       </>
     ),
   },

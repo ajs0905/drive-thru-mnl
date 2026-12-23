@@ -68,7 +68,7 @@ export const PURSUIT = {
   cornerGrip: 10,
   cornerOver: 18,
   cornerRoom: 2,
-  cornerBrake: 8,
+  cornerBrake: 7,
   cornerEvery: 4,
   cornerLook: 40,
   /** Following a route: a turn of `slide` rad or more within `slideNear` m, going faster than `slideFrom` m/s and turning into it: the handbrake, sliding it round like a player would. */
@@ -82,6 +82,13 @@ export const PURSUIT = {
   turnSpeed: 2,
   /** Turning round from over `jTurnFrom` m/s: a handbrake turn (spun round on the handbrake, a little throttle) instead of stopping first. */
   jTurnFrom: 6,
+  /** The player turned back past it: at speed it runs on this long (s), braking, before it spins round. */
+  juked: 0.45,
+  /** Into a sharp bend (over `sharp` rad) it swings out `wide` m first, from `early` s before it to `late` m short of it. */
+  sharp: 0.9,
+  wide: 1.8,
+  early: 1.8,
+  late: 9,
   turnDone: 1.1,
   turnFor: 2.5,
   /** Seconds it drives forward after a turn round before it may reverse again. */
@@ -113,11 +120,12 @@ export const PURSUIT = {
   /** Nearly stopped (m/s) for `stuckAfter` s while wanting to go faster than `stuckWant` (m/s): back up for `backFor` s. */
   stuckSpeed: 1,
   stuckWant: 1.5,
-  stuckAfter: 1.2,
+  stuckAfter: 1,
   backFor: 1.3,
-  /** On the gas but under `nowhere` m from where it was `nowhereFor` s ago: stuck too. Each time in a row it backs up half as long again, up to `backMost` times. */
+  /** On the gas but under `nowhere` m from where it was `nowhereFor` s ago: stuck too (at over `creeping` m/s, twice that long). Each time in a row it backs up half as long again, up to `backMost` times. */
   nowhere: 3,
-  nowhereFor: 3,
+  nowhereFor: 1.6,
+  creeping: 2.5,
   backMost: 4,
   /** Backing up, it goes on until this much is clear ahead of it (m). */
   backRoom: 5,
