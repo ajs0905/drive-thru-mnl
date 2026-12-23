@@ -32,6 +32,9 @@ export const PACE = {
   unseen: 0.5,
   /** It changes at most this much a second, so it never jumps; over `strike` it's still catching up: no moves. */
   ease: 0.3,
+  /** A slingshot (kamote/ai/director.ts): this much more, coming on this fast (a share a second). */
+  sling: 0.85,
+  slingEase: 1.4,
   strike: 0.19,
   /** From this level on, the Heavy SUVs are no slower than the rest and corner like the sedans. */
   suvsFrom: 5,
@@ -56,6 +59,9 @@ export function catchUp(was: number, dist: number, seen: boolean, level: number,
   const want = at(PACE.far, level) * (seen ? far : Math.max(PACE.unseen, far));
   return clamp(want, was - PACE.ease * dt, was + PACE.ease * dt);
 }
+
+/** The same for a cop on a slingshot past the player. */
+export const slung = (was: number, dt: number): number => Math.max(was, Math.min(PACE.sling, was + PACE.slingEase * dt));
 
 /** How much harder than their own tires a level's cops corner. */
 export const turnGrip = (level: number): number => at(PACE.turn, level);

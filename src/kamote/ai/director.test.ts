@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Point } from '../../map/types';
-import { slotPoint, type SlotName } from '../pursuit';
+import { aheadSlot, slotPoint, type SlotName } from '../pursuit';
 import { assignSlots, Director, DIRECTOR, DRIVING, inPlace, SLOT_KEEP, type DirectorCop, type DirectorWorld, type Phase, type PlayName, type SetUps } from './director';
 import { LEVELS, tacticsAt } from './levels';
 
@@ -87,8 +87,8 @@ describe('the rhythm', () => {
     expect(told).toBeGreaterThan(tacticsAt(2).tell - 0.1);
   });
 
-  it('after a hit nobody touches the player until they are driving again, and the breather on top', () => {
-    const c = chase(4, 6);
+  it('at levels 1 and 2, after a hit nobody touches the player until they are driving again, and the breather on top', () => {
+    const c = chase(2, 6);
     for (let t = 0; t < 60 && c.d.phase !== 'strike'; t += DT) c.step();
     c.d.end(1, true);
     const at = c.now();
@@ -103,15 +103,63 @@ describe('the rhythm', () => {
       for (const k of c.cops) expect(c.d.part(k.id).move).toBeNull();
       if (!c.d.sparing) free = c.now();
     }
-    expect(free - at).toBeGreaterThan(2 + tacticsAt(4).breather);
+    expect(free - at).toBeGreaterThan(2 + tacticsAt(2).breather);
     // Never driving off isn't a way to be left alone.
-    const still = chase(4, 6);
+    const still = chase(2, 6);
     for (let t = 0; t < 60 && still.d.phase !== 'strike'; t += DT) still.step();
     still.d.end(1, true);
     still.player.speed = 0;
     const hit = still.now();
     while (still.d.sparing || still.now() - hit < 1) still.step(true);
-    expect(still.now() - hit).toBeLessThan(DRIVING.most + tacticsAt(4).breather + 1.5);
+    expect(still.now() - hit).toBeLessThan(DRIVING.most + tacticsAt(2).breather + 1.5);
+  });
+
+  it('from level 3 on goes straight for a box after a hit, with no more knocks for a while', () => {
+    for (const level of [3, 4, 5]) {
+      const L = tacticsAt(level);
+      const c = chase(level, 8, { seed: 4 });
+      const knocking = () => c.d.phase === 'strike' && ['pit', 'curb', 'squeeze', 'nudge'].includes(c.d.play!.name);
+      for (let t = 0; t < 200 && !knocking(); t += DT) c.step();
+      expect(knocking()).toBe(true);
+      c.d.end(1, true);
+      const hit = c.now();
+      let boxed = 0;
+      while (c.now() - hit < L.spare - 0.2) {
+        c.step();
+        if (c.now() - hit > 0.6) expect(knocking()).toBe(false);
+        expect(c.d.sparing || c.now() - hit < 0.6).toBe(true);
+        if (!boxed && c.d.play?.name === 'box') boxed = c.now() - hit;
+      }
+      expect(boxed).toBeGreaterThan(0);
+      expect(boxed).toBeLessThan(Math.max(DIRECTOR.together, L.boxIn!) + DIRECTOR.boxAgain + 0.2);
+    }
+  });
+
+  it('brake checks with a warning at level 2, without one from 3, two side by side in the manhunt, and a box after it from 4', () => {
+    const only = (level: number) => {
+      const was = LEVELS[level - 1].plays;
+      LEVELS[level - 1].plays = { check: 1 };
+      try {
+        const c = chase(level, 8);
+        let told = 0;
+        let stopping = 0;
+        for (let t = 0; t < 60 && c.d.phase !== 'strike'; t += DT) {
+          c.step();
+          told = c.d.phase === 'tell' ? told + DT : c.d.phase === 'form' ? 0 : told;
+        }
+        stopping = c.cops.filter((k) => c.d.part(k.id).ahead === 'stop').length;
+        while (c.d.phase === 'strike') c.step();
+        for (let t = 0; t < 0.5; t += DT) c.step();
+        return { told, stopping, next: c.d.play?.name ?? null };
+      } finally {
+        LEVELS[level - 1].plays = was;
+      }
+    };
+    expect(only(2).told).toBeGreaterThan(1);
+    expect(only(3)).toEqual({ told: expect.closeTo(0, 0), stopping: 1, next: null });
+    expect(only(4)).toMatchObject({ stopping: 1, next: 'box' });
+    expect(only(5)).toMatchObject({ stopping: 2, next: 'box' });
+    expect(only(5).told).toBeLessThan(0.1);
   });
 
   it('never makes the same play twice in a row, and knows more of them at higher levels', () => {
@@ -278,19 +326,88 @@ describe('the manhunt', () => {
     expect(tacticsAt(5).plays.headon).toBeUndefined();
   });
 
-  it('leaves the open side of a box free: its cars are too heavy to shove', () => {
-    let boxes = 0;
-    for (let seed = 1; seed < 30; seed++) {
-      const c = chase(5, 8, { seed });
-      for (let t = 0; t < 40; t += DT) {
-        c.step();
-        if (c.d.play?.name !== 'box') continue;
-        boxes++;
-        // The player is right of the middle (`left` -2): the open side is their left.
-        expect(c.d.play.cops.map((k) => k.slot).sort()).toEqual(['ahead', 'behind', 'right']);
-      }
+});
+
+describe('the box', () => {
+  /** The first box that closes in: its places as it does, and 2 s on. */
+  const box = (level: number, w: Partial<DirectorWorld> = {}, n = 8) => {
+    const was = LEVELS[level - 1].plays;
+    LEVELS[level - 1].plays = { box: 1 };
+    try {
+      const c = chase(level, n, { seed: 3 });
+      Object.assign(c.w, w);
+      for (let t = 0; t < 60 && c.d.phase !== 'strike'; t += DT) c.step();
+      const slots = () => (c.d.play?.cops ?? []).map((k) => k.slot).sort();
+      const at = slots();
+      for (let t = 0; t < 2; t += DT) c.step();
+      return { at, later: slots() };
+    } finally {
+      LEVELS[level - 1].plays = was;
     }
-    expect(boxes).toBeGreaterThan(0);
+  };
+
+  it('leaves a side open at level 3, shuts it fast at 4, and is shut all round in the manhunt', () => {
+    // The player is right of the middle (`left` -2): the side with more road is their left.
+    expect(box(3)).toEqual({ at: ['ahead', 'behind', 'right'], later: ['ahead', 'behind', 'right'] });
+    expect(box(4)).toEqual({ at: ['ahead', 'behind', 'right'], later: ['ahead', 'behind', 'left', 'right'] });
+    const top = box(5).at;
+    expect(top.filter((s) => ['left', 'right'].includes(s)).length).toBe(2);
+    expect(top.length).toBe(6);
+  });
+
+  it('takes a wall for one of its sides: the third cop pins the player against it', () => {
+    for (const level of [3, 4, 5]) expect(box(level, { walls: [true, false], road: { w: 9, left: 2 } })).toEqual({ at: ['ahead', 'behind', 'right'], later: ['ahead', 'behind', 'right'] });
+  });
+
+  it('starts with the cops there are, the others joining as they come', () => {
+    expect(box(3, {}, 2).at).toEqual(['ahead', 'behind']);
+  });
+});
+
+describe('getting in front', () => {
+  const straight = { straight: 100, junction: Infinity };
+
+  it('sends one cop at a time surging past on a straight, with nobody ahead, never at levels 1 and 2', () => {
+    for (const level of [1, 2, 3, 4, 5]) {
+      const c = chase(level, 6, { seed: 5 });
+      Object.assign(c.w, straight);
+      let slung = 0;
+      for (let t = 0; t < 40; t += DT) {
+        // Whoever gets ahead drops back again.
+        for (const k of c.cops) if (k.p[0] - c.player.p[0] > 14) k.p[0] = c.player.p[0] - 12;
+        c.step();
+        const now = c.cops.filter((k) => c.d.part(k.id).sling);
+        expect(now.length).toBeLessThanOrEqual(1);
+        for (const k of now) expect(aheadSlot(c.d.part(k.id).slot)).toBe(true);
+        slung += now.length;
+      }
+      if (level < 3) expect(slung).toBe(0);
+      else expect(slung).toBeGreaterThan(0);
+    }
+    // Not into a bend.
+    const bend = chase(4, 6, { seed: 5 });
+    Object.assign(bend.w, { straight: 30 });
+    for (let t = 0; t < 40; t += DT) {
+      bend.step();
+      expect(bend.cops.some((k) => bend.d.part(k.id).sling)).toBe(false);
+    }
+  });
+
+  it('has the cops beside the player shut the next lane before a junction, or with something in their way', () => {
+    const c = chase(3, 6);
+    for (let t = 0; t < 3; t += DT) c.step();
+    const fits = () => c.cops.map((k) => c.d.part(k.id)).filter((p) => p.slot === 'left' || p.slot === 'right').map((p) => p.fit);
+    expect(fits().length).toBeGreaterThan(0);
+    expect(fits()).not.toContain('block');
+    c.w.junction = 20;
+    c.step();
+    expect(fits()).toContain('block');
+    c.w.junction = 200;
+    c.step();
+    expect(fits()).not.toContain('block');
+    c.d.choke();
+    c.step();
+    expect(fits()).toContain('block');
   });
 });
 

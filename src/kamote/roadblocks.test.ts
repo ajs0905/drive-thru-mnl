@@ -56,7 +56,10 @@ describe('chase roadblocks', () => {
   it('park cars across the road side by side in a wall, one light one among the SUVs, the cones slanting to it', () => {
     const site = { p: [100, 50] as Point, heading: 0, z: 0, w: 16 };
     for (let seed = 1; seed < 8; seed++) {
-      const { cars, pieces, weak } = roadblockLayout(site, seeded(seed), 4, 'highway-sedan', 'wall');
+      const { cars: all, pieces, weak } = roadblockLayout(site, seeded(seed), 4, 'highway-sedan', 'wall');
+      expect(all.length).toBeGreaterThanOrEqual(ROADBLOCKS.cars.least[3]);
+      // The front row (what doesn't fit in it stands in a second one).
+      const cars = all.filter((c) => Math.abs(c.spot.p[0] - 100) < 2);
       expect(cars.length).toBe(3);
       for (const c of cars) {
         // Across the road: square to it, give or take.

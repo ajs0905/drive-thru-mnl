@@ -712,7 +712,7 @@ export class GameSession {
         const before = this.chase;
         const seer = on.find((c) => c.seen);
         const near = on.filter((c) => c.distance < CHASE.bustNear).length;
-        const { state, events } = stepChase(before, { seen: seer !== undefined, copDistance: on.length ? Math.min(...on.map((c) => c.distance)) : Infinity, copsNear: near, speed: car.speed, player: this.player, hiding: this.hiding }, dt);
+        const { state, events } = stepChase(before, { seen: seer !== undefined, copDistance: on.length ? Math.min(...on.map((c) => c.distance)) : Infinity, copsNear: near, shut: near > 0 ? this.units.shutIn(this.player, on.flatMap((c) => (c.distance < CHASE.bustNear ? [reports.get(c.id)?.p ?? this.player.p] : []))) : 0, speed: car.speed, player: this.player, hiding: this.hiding }, dt);
         this.chase = state;
         this.chaseEvents(events);
         // The HUD shows the bars: a few updates a second.

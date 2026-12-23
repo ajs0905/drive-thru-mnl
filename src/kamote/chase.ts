@@ -45,7 +45,8 @@ export const CHASE = {
    * center). Stopped with one cop there it's full in `bustTime` s; it fills slower the
    * faster the player still goes (none at `bustKmh`), so a car pulling away slowly has
    * time; each more cop that close adds `perCop` to the rate (up to `mostCops`). It drains
-   * at `bustDrain` of the fill rate, or `freeDrain` over `freeKmh`.
+   * at `bustDrain` of the fill rate, or `freeDrain` over `freeKmh`, easing into
+   * it (over about `bustEase` s).
    */
   bustKmh: 10,
   bustNear: 9,
@@ -55,6 +56,11 @@ export const CHASE = {
   bustDrain: 0.35,
   freeKmh: 20,
   freeDrain: 1,
+  bustEase: 0.35,
+  /** Boxed in, with this many sides shut (of four; a cop within `shutNear` m, or a wall), it fills this many times as fast, by alert level: about 2.5 s with three cops there in the manhunt. */
+  boxedSides: 3,
+  boxed: [1, 1, 1.2, 1.4, 1.65],
+  shutNear: 7.5,
   /** How far a cop sees (m). */
   sight: 140,
 };
@@ -105,6 +111,8 @@ export interface ChaseState {
   breaks: number;
   /** The BUSTED, EVADE and COOLDOWN bars, 0..1; `cooling`: EVADE filled, the cops are searching. */
   bust: number;
+  /** How fast the BUSTED bar is moving (a share a second; it eases into draining). */
+  busting: number;
   evade: number;
   cooldown: number;
   cooling: boolean;
@@ -131,6 +139,8 @@ export interface ChaseInput {
   copDistance: number;
   /** Chasing cops within `CHASE.bustNear` (at least 1 when `copDistance` is that close). */
   copsNear?: number;
+  /** Sides of the player that are shut (`sidesShut`). */
+  shut?: number;
   /** The player's speed (m/s, either way). */
   speed: number;
   /** Where the player is (for where they were last seen, and the search ring). */
@@ -170,7 +180,7 @@ function levelOf(s: ChaseState): number {
 
 /** A new chase, in sight, from where the player is, with any violations that started it. */
 export function newChase(player: PlayerSpot | null = null, started: ViolationKind[] = []): ChaseState {
-  let s: ChaseState = { phase: 'chasing', time: 0, seen: true, unseen: 0, breaks: 0, bust: 0, evade: 0, cooldown: 0, cooling: false, heat: 0, level: 1, seenViolations: {}, heatAt: {}, lastSeen: player, radio: player, radioAt: 0, disabled: 0 };
+  let s: ChaseState = { phase: 'chasing', time: 0, seen: true, unseen: 0, breaks: 0, bust: 0, busting: 0, evade: 0, cooldown: 0, cooling: false, heat: 0, level: 1, seenViolations: {}, heatAt: {}, lastSeen: player, radio: player, radioAt: 0, disabled: 0 };
   for (const v of started) s = addViolation(s, v).state;
   return s;
 }
@@ -234,9 +244,14 @@ export function stepChase(s: ChaseState, input: ChaseInput, dt: number): { state
   }
   const kmh = Math.abs(input.speed) * 3.6;
   const near = input.copDistance < CHASE.bustNear ? Math.max(1, Math.min(CHASE.mostCops, input.copsNear ?? 1)) : 0;
-  const rate = dt / CHASE.bustTime;
-  const change = near && kmh < CHASE.bustKmh ? rate * (1 - kmh / CHASE.bustKmh) * (1 + CHASE.perCop * (near - 1)) : -rate * (kmh > CHASE.freeKmh ? CHASE.freeDrain : CHASE.bustDrain);
-  next.bust = Math.min(1, Math.max(0, s.bust + change));
+  const rate = 1 / CHASE.bustTime;
+  const boxed = (input.shut ?? 0) >= CHASE.boxedSides ? CHASE.boxed[next.level - 1] : 1;
+  const want = near && kmh < CHASE.bustKmh ? rate * (1 - kmh / CHASE.bustKmh) * (1 + CHASE.perCop * (near - 1)) * boxed : -rate * (kmh > CHASE.freeKmh ? CHASE.freeDrain : CHASE.bustDrain);
+  // Filling at once; draining, it stops where it is and sinks from there, quicker and quicker.
+  const was = Math.min(0, s.busting);
+  next.busting = want >= 0 ? want : was + (want - was) * Math.min(1, dt / CHASE.bustEase);
+  next.bust = Math.min(1, Math.max(0, s.bust + next.busting * dt));
+  if (next.bust <= 0) next.busting = 0;
   if (next.bust >= 1) {
     next.phase = 'busted';
     events.push('busted');
@@ -250,6 +265,21 @@ export function stepChase(s: ChaseState, input: ChaseInput, dt: number): { state
 /** The player's car is wrecked by level 5's rammer: the chase is over. */
 export function total(s: ChaseState): { state: ChaseState; events: ChaseEvent[] } {
   return s.phase === 'chasing' ? { state: { ...s, phase: 'totaled' }, events: ['totaled'] } : { state: s, events: [] };
+}
+
+/** How many of the player's four sides are shut: ahead, behind, left and right, each by a cop within `CHASE.shutNear` m there, or (the sides) a wall. */
+export function sidesShut(player: { p: Point; heading: number }, cops: readonly Point[], walls: readonly [boolean, boolean] = [false, false]): number {
+  const [c, s] = [Math.cos(player.heading), Math.sin(player.heading)];
+  const shut = [false, false, walls[0], walls[1]];
+  for (const p of cops) {
+    const [dx, dy] = [p[0] - player.p[0], p[1] - player.p[1]];
+    if (Math.hypot(dx, dy) > CHASE.shutNear) continue;
+    const [along, left] = [dx * c + dy * s, -dx * s + dy * c];
+    // Off a corner, it's at the end it's further out by.
+    if (Math.abs(along) > 3) shut[along > 0 ? 0 : 1] = true;
+    else shut[left > 0 ? 2 : 3] = true;
+  }
+  return shut.filter(Boolean).length;
 }
 
 /** Did the chase end with the player caught (busted, or totaled)? */

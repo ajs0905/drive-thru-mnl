@@ -9,7 +9,7 @@ import { anchorPose, buildRoadGraph } from '../routing/graph';
 import { CHASE, type PlayerSpot } from './chase';
 import { QUEUE, queueBack } from './ai/moves';
 import { spawnAhead } from './pursuit';
-import { AMBUSH, LINEUP, LURK, mostCops, PATROL, REPLACE_DISABLED, searchSpot, street, STREET_WIDTH, UNITS, Units, type Unit, type UnitReport } from './units';
+import { AMBUSH, LINEUP, LURK, mostCops, PATROL, REPLACE_DISABLED, searchSpot, street, STREET_WIDTH, UNITS, Units, WAVE, type Unit, type UnitReport } from './units';
 import { ROADBLOCKS } from './roadblocks';
 import { SightLines } from './sightLines';
 import { snap } from '../routing/graph';
@@ -331,6 +331,41 @@ describe('patrols and idle units in a chase', () => {
     units.disable(units.chasers.find((u) => u.place === 'chaser')!.id);
     run(units, { level: 1, where: close }, 0.2);
     expect(patrol.place).toBe('chaser');
+  });
+});
+
+describe('a wave for the disabled ones', () => {
+  it('comes from level 3 on, two or three together, sooner at higher levels, and nobody before it', () => {
+    for (const level of [3, 4, 5]) {
+      const units = new Units(graph, seeded(level), [], sight);
+      units.startChase(player);
+      run(units, { level, where: close }, 120);
+      const wait = WAVE.after[level - 3];
+      const chasers = () => units.lineup.filter((u) => u.place === 'chaser');
+      expect(chasers().length).toBe(LINEUP[level - 1].chasers);
+      for (const u of chasers().slice(0, 2)) units.disable(u.id);
+      const gone = (u: Unit): Point => (u.role === 'disabled' ? [player.p[0], player.p[1] + 700] : close(u));
+      run(units, { level, where: gone }, wait - 1);
+      expect(chasers().length).toBe(LINEUP[level - 1].chasers - 2);
+      run(units, { level, where: gone }, 2.5);
+      expect(chasers().length).toBe(LINEUP[level - 1].chasers);
+    }
+  });
+
+  it('comes in already driving, from level 3 on', () => {
+    for (const level of [1, 4]) {
+      const units = new Units(graph, seeded(11), [], sight);
+      const first = units.startChase(player);
+      const came: Unit[] = [];
+      for (let t = 0; t < 60; t += 1) {
+        run(units, { level, where: close }, 1);
+        for (const u of units.chasers) if (u !== first && !came.includes(u) && u.place === 'chaser') came.push(u);
+      }
+      expect(came.length).toBeGreaterThan(1);
+      const rolling = came.filter((u) => u.startSpeed > 0).length;
+      if (level === 1) expect(rolling).toBe(0);
+      else expect(rolling).toBeGreaterThan(came.length / 2);
+    }
   });
 });
 

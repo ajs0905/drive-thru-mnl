@@ -53,7 +53,7 @@ export const ROADBLOCKS = {
   apart: 5.2,
   most: 4,
   /** By alert level: at least this many (a narrow road gets a second row), and at most, the other carriageway's included. The space between two that close a road is at most `space` m. */
-  cars: { least: [2, 2, 2, 3, 3], most: [3, 3, 4, 6, 6], space: 1.3, second: -7 },
+  cars: { least: [2, 2, 3, 4, 4], most: [3, 3, 5, 6, 7], space: 1.3, second: -7 },
   /** The cones: in a line slanting from the strong side, `from` m in front of the cars (toward the player), to `to` m in front of the near end of the weak side, one every `every` m, this share left out. */
   cones: { from: 20, to: 7, every: 2.6, missing: 0.05 },
   /** A car behind the weak side comes at the player once they're this near (m), or this many seconds away; one by an open gap rolls into it. */

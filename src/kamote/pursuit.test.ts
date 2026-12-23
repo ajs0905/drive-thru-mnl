@@ -13,7 +13,7 @@ import { CHASE } from './chase';
 import { pursue, ROLLING } from './ai/brain';
 import { CLEAR, cornerSpeed, newDriver, setRoute, trackRoute, wantsRoute, type Feelers } from './ai/driver';
 import { endMove, PURSUIT_MOVES, tacticFor, type Tactic } from './ai/moves';
-import { huntTarget, PURSUIT, roadGuess, roadSlot, SEARCH, searchRing, SLOT, slotOffset, slotPoint, spawnAhead, spawnBehind, travelling, type Fit, type Moving, type SlotName } from './pursuit';
+import { huntTarget, PURSUIT, roadGuess, roadLook, roadSlot, SEARCH, searchRing, SLOT, slotOffset, slotPoint, spawnAhead, spawnBehind, travelling, type Fit, type Moving, type SlotName } from './pursuit';
 import { followGap, pitSpin, ramShove, shuntSpin, swipeShove } from './tactics';
 
 const DT = 1 / 60;
@@ -638,5 +638,32 @@ describe('a cop making its move', () => {
     expect(slotOffset('ahead', 20, 'tight')[0]).toBeLessThan(slotOffset('ahead', 20)[0]);
     expect(slotOffset('ahead', 20, 'scout')[0]).toBeGreaterThan(slotOffset('ahead', 20)[0]);
     expect(slotOffset('left', 20, 'tight')[1]).toBeLessThan(slotOffset('left', 20)[1]);
+  });
+});
+
+describe('looking down the road', () => {
+  const graph = buildRoadGraph(JSON.parse(bgc) as MapData);
+
+  it('says how far it is straight, and how far off the next junction is, less and less as the player drives on', () => {
+    let straights = 0;
+    let junctions = 0;
+    for (let i = 0; i < graph.edges.length; i += 17) {
+      const e = graph.edges[i];
+      if (!e.main || e.length < 80) continue;
+      const at = (s: number) => {
+        const pose = anchorPose(graph, { edge: i, s });
+        return roadLook(graph, { p: pose.p, heading: pose.heading, z: pose.z })!;
+      };
+      const [near, far] = [at(20), at(40)];
+      if (near.straight >= 90) straights++;
+      if (near.junction < Infinity && far.junction < Infinity) {
+        junctions++;
+        expect(near.junction).toBeLessThanOrEqual(e.length);
+      }
+      if (near.junction < Infinity && far.junction > 0 && far.junction < Infinity) expect(near.junction - far.junction).toBeCloseTo(20, 0);
+    }
+    expect(straights).toBeGreaterThan(3);
+    expect(junctions).toBeGreaterThan(3);
+    expect(roadLook(graph, { p: [1e5, 1e5], heading: 0, z: 0 })).toBeNull();
   });
 });

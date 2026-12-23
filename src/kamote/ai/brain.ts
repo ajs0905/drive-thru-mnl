@@ -47,7 +47,7 @@ import type { OnTrail } from './trail';
 export const OVERTAKE = { past: 3, side: 3.4, lane: 2.6 };
 
 /** Rolling roadblock: a cop ahead of the player drops back onto their bumper, at most `under` m/s slower than them, until it's `close` m ahead (middle to middle), then takes the speed out of them: `share` of theirs, less `off` m/s, down to `least`. It starts once `start` m ahead. */
-export const ROLLING = { under: 9, close: 8.5, closing: 0.9, share: 0.84, off: 0.8, least: 3, start: 5 };
+export const ROLLING = { under: 9, close: 5.9, closing: 0.9, share: 0.84, off: 0.8, least: 3, start: 4.3 };
 
 /** How late (s) a cop notices the player speeding up, by alert level; slowing down, `braking` times that (it watches the brake lights). */
 export const REACT = { by: [0.9, 0.6, 0.3, 0.12, 0.1], braking: 0.4 };
@@ -55,8 +55,8 @@ export const REACT = { by: [0.9, 0.6, 0.3, 0.12, 0.1], braking: 0.4 };
 /** Turning round ahead of a player coming at it faster than `faster` m/s, from `before` s before they meet (and `from` m ahead or more): under way again the same way as they go by, instead of left standing with its nose the wrong way. */
 export const SWING = { faster: 11, before: 4.5, from: 15 };
 
-/** Parking by a stopped player: one that gets no closer parks within `near` m; a parked one stays until they're `leave` m off. */
-export const PARK = { near: 32, leave: 38, after: 0.7 };
+/** Parking by a stopped player: one that gets no closer parks within `near` m; a parked one stays until they're `leave` m off. From level `ring` on, one for a spot beside or ahead goes on until it's within `there` m of it. */
+export const PARK = { near: 32, leave: 38, after: 0.7, ring: 3, there: 1.6 };
 
 /** Following the player's own line: its bends taken at `grip` m/s^2 sideways and braked for at `brake`; one for a rear corner takes the line until `corner` m behind. Not where the line goes the long way round: over `round` times the straight way. */
 export const TRAILING = { grip: 9.5, brake: 6.5, corner: 22, round: 1.7, look: 6, lookPerSpeed: 0.5, lookMax: 20, slow: 6 };
@@ -143,12 +143,20 @@ const strike: Action = {
   },
 };
 
+/** Round a stopped player: a cop for a spot beside or ahead of them that isn't at it yet, and can still get there. */
+function toRing(s: Situation): boolean {
+  const { d } = s;
+  if (s.tactic.level < PARK.ring || s.slot === 'behind' || d.parked || d.stuck > PARK.after || d.tries >= 1) return false;
+  return dist(s.cop.p, slotPoint(s.slot, s.player, 'tight')) > PARK.there;
+}
+
 const park: Action = {
   name: 'park',
   wants(s) {
     const { d } = s;
     if (!s.seen || !stopped(s) || s.gap > PARK.leave) d.parked = false;
-    else if (s.gap < PURSUIT.hold) return 90;
+    // One with a spot beside or ahead goes on to it, from level `ring` on, so they close in all round.
+    else if (s.gap < PURSUIT.hold && !toRing(s)) return 90;
     // Its place in the queue; or no way any closer.
     else if (s.gap < PURSUIT.hold + queueBack(s.tactic.place ?? 0, 0, s.tactic.room) && s.tactic.place) d.parked = true;
     else if (s.gap < PARK.near && Math.abs(s.cop.speed) < 1 && (d.stuck > PARK.after || d.tries >= 1)) d.parked = true;

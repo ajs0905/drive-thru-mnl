@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDisabled, addViolation, caught, CHASE, COOLDOWN, EVADE, RADIO, fineFor, heatFill, HEAT, levelFor, MANHUNT, newChase, PAYOUT, payoutFor, stepChase, TOP_LEVEL, total, type ChaseEvent, type ChaseInput, type ChaseState } from './chase';
+import { addDisabled, addViolation, caught, CHASE, COOLDOWN, EVADE, RADIO, fineFor, heatFill, HEAT, levelFor, MANHUNT, newChase, PAYOUT, payoutFor, sidesShut, stepChase, TOP_LEVEL, total, type ChaseEvent, type ChaseInput, type ChaseState } from './chase';
 import { HIDE } from './hideouts';
 
 const DT = 1 / 60;
@@ -36,6 +36,22 @@ describe('busted', () => {
     const one = run(newChase(), pinned, 1).state.bust;
     const three = run(newChase(), { ...pinned, copsNear: 3 }, 1).state.bust;
     expect(three).toBeCloseTo(one * (1 + 2 * CHASE.perCop), 2);
+  });
+
+  it('fills faster boxed in on three sides, more at higher levels: about 2.5 s in the manhunt', () => {
+    const at = (level: number, shut: number) => run({ ...newChase(), level }, { ...pinned, copsNear: 3, shut }, 1).state.bust;
+    expect(at(5, 2)).toBeCloseTo(at(1, 3), 5);
+    expect(at(4, 3)).toBeGreaterThan(at(3, 3));
+    expect(1 / at(5, 3)).toBeGreaterThan(2.2);
+    expect(1 / at(5, 3)).toBeLessThan(2.7);
+  });
+
+  it('counts the sides that are shut: a cop there, or a wall', () => {
+    const me = { p: [0, 0] as [number, number], heading: Math.PI / 2 };
+    expect(sidesShut(me, [])).toBe(0);
+    // North is ahead: one ahead, one behind, one on the left (west), and one too far off.
+    expect(sidesShut(me, [[0, 6], [0.5, -6], [-3, 0], [9, 0]])).toBe(3);
+    expect(sidesShut(me, [[0, 6], [0.5, -6]], [false, true])).toBe(3);
   });
 
   it("doesn't fill while the player drives on, or with the cops further away", () => {

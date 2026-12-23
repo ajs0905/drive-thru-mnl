@@ -18,7 +18,7 @@ import { DODGE, dodge, type Dodge, type Obstacle } from '../kamote/ai/dodge';
 import { FEELER_ANGLE, FEELER_NEAR, feelerReach, newDriver, planFrom, setRoute, steerTo, takeRoute, wantsRoute, type Feelers } from '../kamote/ai/driver';
 import { CROWD, type Neighbour } from '../kamote/ai/crowd';
 import { endMove, PURSUIT_MOVES, type Tactic } from '../kamote/ai/moves';
-import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec, turnGrip } from '../kamote/ai/pace';
+import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec, slung, turnGrip } from '../kamote/ai/pace';
 import { aheadSlot, huntTarget, PURSUIT, roadGuess, roadSlot, SEARCH, searchRing, spawnBehind, travelling, type Moving, type RoadSpot, type Spot } from '../kamote/pursuit';
 import { pitSpin, ramRoll, ramShove, shuntSpin, swipeShove } from '../kamote/tactics';
 import { COP_HP, copRoll, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, noseMeets, sideRoll, tiltStep, TOTAL, weighted, weightFor, WEIGHT, wrecks, type HitBy } from '../kamote/takedowns';
@@ -200,6 +200,8 @@ export class CopBody {
       this.s.drive = car.drive;
     }
     // Coming in already rolling (an ambusher): at its speed, the way it faces.
+    // Backup comes in flat out.
+    if (unit.startSpeed > 0 && unit.role === 'chase') this.s.more = PACE.far[(this.game.chase?.level ?? 1) - 1];
     if (unit.startSpeed > 0) body.setLinvel({ x: Math.sin(start.yaw) * unit.startSpeed, y: 0, z: Math.cos(start.yaw) * unit.startSpeed }, true);
   }
 
@@ -457,6 +459,8 @@ export class CopBody {
         this.lookRound(cop.p);
         feelAhead(w, rapier, b, blockers[0], blockers[2], spec.halfExtents, heading, cop.speed, s.driver.aim, s.feel);
         const things = thingsAhead(w, rapier, b, cop, passing ? null : (playerBody?.current ?? null), session.copColliders);
+        // Beside the player: something in their way too? Then the lane round it is the one to shut.
+        if (unit.role === 'chase' && (unit.part.slot === 'left' || unit.part.slot === 'right') && Math.abs(copAlong) < 8 && player.speed > 8 && inTheWay(player, things)) game.director.choke();
         s.round = dodge(cop, [spec.halfExtents[2], spec.halfExtents[0]], s.driver.aim, things, s.driver.dodgeSide, (to) => wallTo(w, rapier, b, to, blockers[0], blockers[2]));
       }
       if (unit.role === 'leave') {
@@ -521,7 +525,9 @@ export class CopBody {
         const toGo = catchUpDistance(cop.p, player, part.slot);
         // Between plays too it has more to get to a spot beside or ahead. A crash takes it all for a moment.
         s.crashed = Math.max(0, s.crashed - dt);
-        s.more = s.crashed > 0 ? 0 : catchUp(s.more, part.slot !== 'behind' && part.fit !== 'tight' && toGo > FORMED ? toGo + PACE.forming : toGo, s.seen, alert, dt);
+        // The play's spots come tight only once it's formed (a sudden brake check at once).
+        const settled = part.fit === 'tight' && game.director.phase !== 'form';
+        s.more = s.crashed > 0 ? 0 : part.sling && s.seen ? slung(s.more, dt) : catchUp(s.more, part.slot !== 'behind' && !settled && toGo > FORMED ? toGo + PACE.forming : toGo, s.seen, alert, dt);
         const paced = this.paced(alert, s.more);
         const was = s.driver.move;
         // Driving for the player (the slot's frame); the route goes to `target` (its spot ahead, or where the player will be).
@@ -707,6 +713,18 @@ function thingsAhead(world: RAPIER.World, rapier: typeof RAPIER, own: RAPIER.Rig
     return true;
   });
   return [...found.values()];
+}
+
+/** Is there something in the player's lane they'll be at within `CHOKE.within` s (slower than them; `half` m to each side of their line)? */
+const CHOKE = { within: 2.4, half: 1.8, from: 4 };
+function inTheWay(player: Moving, things: readonly Obstacle[]): boolean {
+  const [fx, fy] = [Math.cos(player.heading), Math.sin(player.heading)];
+  return things.some((o) => {
+    const [dx, dy] = [o.p[0] - player.p[0], o.p[1] - player.p[1]];
+    const along = dx * fx + dy * fy;
+    const closing = player.speed - (o.v[0] * fx + o.v[1] * fy);
+    return along > CHOKE.from && closing > 2 && along < closing * CHOKE.within && Math.abs(-dx * fy + dy * fx) < CHOKE.half;
+  });
 }
 
 /** Is there a building, a wall or a column in the straight way to `to`? */

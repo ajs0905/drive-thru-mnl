@@ -137,11 +137,11 @@ export const PURSUIT = {
  * `door` m to the side and `doorBack` m back; the rear corners `rearSide` m to the side and
  * `rear` m back; two abreast behind, `behindSide` to the side; ahead `ahead` m plus
  * `aheadPerSpeed` s of the player's speed. `Fit`: pulled in `tight` for a strike, or well
- * clear ahead (`scout`), or out at the rear corners between plays (`wide`). While closing on a spot it steers for a point `steerAhead` m (at
+ * clear ahead (`scout`), or out at the rear corners between plays (`wide`), or level with the player's nose to shut the next lane (`block`). While closing on a spot it steers for a point `steerAhead` m (at
  * least, or half a second of speed) past it, so it runs alongside instead of cutting in.
  */
 export type SlotName = 'behind' | 'behind-left' | 'behind-right' | 'rear-left' | 'rear-right' | 'left' | 'right' | 'ahead' | 'ahead-left' | 'ahead-right';
-export type Fit = 'usual' | 'tight' | 'scout' | 'wide';
+export type Fit = 'usual' | 'tight' | 'scout' | 'wide' | 'block';
 
 /** `aheadSide`: how far to the side (m) the spots ahead-left and ahead-right are (`tight`: side by side). */
 export const SLOT = {
@@ -157,6 +157,7 @@ export const SLOT = {
   tight: { door: 2.7, rear: 4.3, rearSide: 2.1, ahead: 8, aheadPerSpeed: 0.35, aheadSide: 1.9 },
   scout: { ahead: 24, aheadPerSpeed: 0.9 },
   wide: { rear: 8.5, rearSide: 3.3 },
+  block: { door: 3.1, doorBack: -1.8 },
   steerAhead: 4,
 };
 
@@ -169,7 +170,7 @@ export function aheadSlot(slot: SlotName): boolean {
 export function slotOffset(slot: SlotName, speed: number, fit: Fit = 'usual', gap: number = PURSUIT.gap): [number, number] {
   const P = PURSUIT;
   const ahead = Math.max(0, speed);
-  const s = fit === 'tight' ? { ...SLOT, ...SLOT.tight } : fit === 'scout' ? { ...SLOT, ...SLOT.scout } : fit === 'wide' ? { ...SLOT, ...SLOT.wide } : SLOT;
+  const s = fit === 'tight' ? { ...SLOT, ...SLOT.tight } : fit === 'scout' ? { ...SLOT, ...SLOT.scout } : fit === 'wide' ? { ...SLOT, ...SLOT.wide } : fit === 'block' ? { ...SLOT, ...SLOT.block } : SLOT;
   const side = slot.endsWith('left') ? 1 : slot.endsWith('right') ? -1 : 0;
   if (slot === 'left' || slot === 'right') return [-s.doorBack, side * s.door];
   if (aheadSlot(slot)) return [s.ahead + ahead * s.aheadPerSpeed, side * s.aheadSide];
@@ -310,6 +311,31 @@ export function roadSlot(graph: RoadGraph, player: Spot & { speed: number }, slo
   const off = clamp(lat + side, -room, room);
   return { p: [at.pose.p[0] - Math.sin(g) * off, at.pose.p[1] + Math.cos(g) * off], heading: wrap(g) };
 }
+
+/** Looking down the player's road for how straight it is: every `every` m, up to `most` m; over `bend` rad off the way they're going, it's a bend. */
+const LOOK = { every: 15, most: 105, bend: 0.14 };
+
+/** How far the player's road goes on straight (m, `LOOK`), and how far off the next junction on it is (m; Infinity: none on this stretch). Null off the roads. */
+export function roadLook(graph: RoadGraph, player: Spot): { straight: number; junction: number } | null {
+  const here = alongRoad(graph, player, 0);
+  if (!here) return null;
+  let straight = 0;
+  for (let d = LOOK.every; d <= LOOK.most; d += LOOK.every) {
+    const at = alongRoad(graph, player, d);
+    // Clamped at a dead end, it stays where it was.
+    const way = at && (at.against ? at.pose.heading + Math.PI : at.pose.heading);
+    if (!at || Math.cos(way! - player.heading) < Math.cos(LOOK.bend) || dist2(at.pose.p, player.p) < d * 0.8) break;
+    straight = d;
+  }
+  // The end of this stretch, the way they go: a junction where the road splits or meets others.
+  const { e, s, against } = here;
+  const node = against ? e.from : e.to;
+  const roads = new Set([...graph.out[node], ...graph.inc[node]].filter((i) => graph.edges[i].main).map((i) => Math.min(i, graph.edges[i].twin < 0 ? i : graph.edges[i].twin)));
+  const left = against ? s - e.trimStart : e.length - s - e.trimEnd;
+  return { straight, junction: roads.size > 2 ? Math.max(0, left) : Infinity };
+}
+
+const dist2 = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /** Where the road the player is on goes `d` m on (back if negative), the way they drive along it, through junctions the straightest way. */
 function alongRoad(graph: RoadGraph, player: Spot, d: number) {

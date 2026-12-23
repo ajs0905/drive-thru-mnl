@@ -18,13 +18,18 @@
  * - `strike`: they go. A hit, a miss, or out of time ends it.
  * - `recover`: after a hit nobody touches the player until they're driving again (over
  *   `DRIVING.speed`, pointing the way they go; `DRIVING.most` s at most), then the level's
- *   breather on top.
+ *   breather on top. At the levels with a `boxIn` (3 on) there's none: that soon after the hit
+ *   they go for a box (`closeIn`), with no more knocks for `spare` s.
  * - A play set up out of sight (a side street, a head-on ram, a roadblock: `setup`) waits for
  *   the player next to all that: the cops behind go on with their own plays meanwhile, and
  *   only follow once the player is nearly at it.
- * - `surround`: the player (nearly) stopped: the cops close the ring round them, which is
+ * - `surround`: the player (nearly) stopped, or slow at the higher levels (`slow`): the cops close the ring round them, which is
  *   what fills the BUSTED bar; from level 2 one or two push in to keep them there. Never
  *   while the player is getting over a hit.
+ *
+ * **Next to the plays**, from level 3: a slingshot (`slingshot`: one cop at a time surges past
+ * on a straight to get in front), and the cops beside the player shutting the next lane before
+ * a junction or round something in the player's way (`choke`).
  *
  * **The plays**: what the player sees first, and the way out of each.
  * - `nudge`: one closes right up behind, then bumps. Pull away, or change lanes.
@@ -33,10 +38,13 @@
  * - `curb`: one runs level with the door on the open side, then leans in, toward the near
  *   curb. Brake.
  * - `squeeze`: both doors, one lean each. Brake.
- * - `check`: one gets in front, close, then stops dead. Round it.
- * - `box`: ahead, behind and beside (a curb is the fourth side of a box of three); it closes
- *   and slows the player down, or (`halt`) stops dead with the one behind pushing. Out by the
- *   open side before it shuts, or by shoving the lightest car.
+ * - `check`: one gets in front, close, then stops dead (two in the manhunt; from level 3 with no
+ *   warning, from 4 with a box after it). Round it.
+ * - `box`: ahead, behind and on the near side, or on the other one with a wall there; it closes
+ *   and slows the player down, or (`halt`) stops dead with the one behind pushing. The open side
+ *   stays open, or is shut after `shuts` s (at once: shut all round). It starts with one ahead
+ *   and one behind, the sides joining. Out by the open side before it shuts, or by shoving the
+ *   lightest car.
  * - `rolling`: two side by side ahead and one behind, slowing the player down, or stopping.
  *   A side street, or the gap at the edge.
  * - `side`, `pincer`: out of a side street ahead, or from both sides of a junction. Brake.
@@ -71,9 +79,11 @@ export interface Part {
   /** The move it may make now, or null. */
   move: MoveName | null;
   ahead: Ahead;
+  /** Surging past on a straight, to get in front (one cop at a time). */
+  sling: boolean;
 }
 
-export const IDLE_PART: Part = { slot: 'behind', queue: 0, in: false, fit: 'usual', move: null, ahead: 'keep' };
+export const IDLE_PART: Part = { slot: 'behind', queue: 0, in: false, fit: 'usual', move: null, ahead: 'keep', sling: false };
 
 /** A cop as the director sees it. */
 export interface DirectorCop {
@@ -92,6 +102,11 @@ export interface DirectorWorld {
   cops: DirectorCop[];
   /** The road the player is on: its width, and how far left of its middle they are (m); null off the roads. */
   road: { w: number; left: number; heading?: number } | null;
+  /** A building right by the player, on their left and right: as good as a cop on that side. */
+  walls?: [boolean, boolean];
+  /** How far the road ahead goes on straight, and how far off its next junction is (m). */
+  straight?: number;
+  junction?: number;
 }
 
 /** Sets up a play out of sight: the units in it, or null with no place for it now. `busy`: are any of them still at it; `near`: is the player nearly there. */
@@ -104,11 +119,13 @@ export interface SetUps {
 /** The player is driving again after a hit: over `speed` (m/s) and within `slip` (rad) of the way they point; taken as so after `most` s. */
 export const DRIVING = { speed: 5.5, slip: 0.45, most: 4 };
 
+/** The plays that hold the player without knocking them about: the only ones for a while after a hit (the level's `spare`). */
+const BOXING: readonly PlayName[] = ['box', 'rolling', 'check', 'roadblock', 'hammer'];
+
 export const DIRECTOR = {
-  /** The player under `slow` m/s for `slowFor` s: the ring closes; over `going` m/s for `goingFor` s: they're off again. */
-  slow: 4.5,
-  slowFor: 0.7,
+  /** Once the ring has closed (the level's `slow`): over `going` m/s, and `faster` over what closed it, for `goingFor` s: they're off again. */
   going: 7,
+  faster: 2.5,
   goingFor: 0.5,
   /** Only cops this near (m) are picked for a play, and the player has to be going this fast (m/s). */
   near: 70,
@@ -128,8 +145,9 @@ export const DIRECTOR = {
   meanwhile: 0.5,
   /** A cop that has just struck is out of the next plays this long (s). */
   rest: 5,
-  /** After a play that never came off, the next one is tried this soon (s); after a miss, this share of the calm. */
+  /** After a play that never came off, the next one is tried this soon (s; `againHot`, where they close in in a hurry); after a miss, this share of the calm. */
   again: 1.5,
+  againHot: 0.7,
   /** The cops ahead of the player are this far along their way again (m): left behind. */
   lost: -10,
   missed: 0.8,
@@ -140,11 +158,23 @@ export const DIRECTOR = {
   /** A second hit counts as the same play this soon after the first (s: both doors, both sides of a junction). */
   together: 0.5,
   /** A full stop comes once the player is slowed under this (m/s), with the brake lights on this long first (s). */
-  haltUnder: 15,
+  haltUnder: 17,
   /** This share of rolling blocks end in one, and a play that's stopping goes on this much longer (s). */
   rollingHalt: 0.85,
   haltFor: 4,
   haltTell: 0.8,
+  /** A box (or a rolling block) waits this long for the rest of it once it's getting in place (s), at the levels that close in in a hurry; then front and back are enough to start with. */
+  sidesWait: 0.8,
+  /** After a hit or a brake check the cops go for a box, and nothing else, for this long (s), looking every `boxAgain` s for the cops for it. */
+  boxFor: 4,
+  boxAgain: 0.3,
+  /** A slingshot: from `from` m behind to the player's nose, on a road straight for `straight` m (called off under `least`), the player over `over` m/s, for `for` s at most; it's by once `past` m ahead; cut short within `begun` s, the next try comes that soon. */
+  sling: { from: 35, straight: 80, least: 25, over: 10, for: 4, past: 12, begun: 1 },
+  /** Round a slow player a cop within this far (m) of its spot is there. */
+  there: 3,
+  /** The cops at the sides pull up to shut the next lane this long (s) before a junction, or while there's something in the player's way (`choke`, for `chokeFor` s). */
+  shutLane: 2.2,
+  chokeFor: 0.5,
   /** A box (or a rolling block) with this many cops out of place for this long (s) is broken. */
   broken: 1.2,
   /** A cop keeps its middle this far (m) in from the road's edge, and spreads at most `open` m to the player's side; the rear corner needs `flank` m there. One keeps its place until another is `keep` m nearer. A cop that's getting ahead by another street comes from at least `round` m off. */
@@ -167,7 +197,11 @@ export const DIRECTOR = {
 
 interface Play {
   name: PlayName;
-  cops: { id: number; slot: SlotName }[];
+  /** `joins`: still on its way to a place in a play that went without it. */
+  cops: { id: number; slot: SlotName; joins?: boolean }[];
+  /** Places still to fill, as cops for them turn up; `shut`, the one that shuts the box, kept open for a moment (the level's `shuts`). */
+  wants: SlotName[];
+  shut: SlotName | null;
   /** Held (a box, a rolling block) for this long (s), and whether it ends in a full stop; how long it has been stopping (s). */
   hold: number;
   /** One of its cops ahead has been in front of the player. */
@@ -220,6 +254,13 @@ export class Director {
   private roadblockIn = 0;
   private rammerIn = 0;
   private lastHit = -Infinity;
+  /** No more knocks until then; and a box and nothing else until then (the clock, s). */
+  private spareUntil = -Infinity;
+  private boxBy = -Infinity;
+  private chokedUntil = -Infinity;
+  /** The cop surging past, until when, and when the next one may (the clock, s). */
+  private sling: { id: number; until: number } | null = null;
+  private slingAt = 0;
   private hitAt: number | null = null;
   private breather: number | null = null;
   private slowFor = 0;
@@ -248,7 +289,9 @@ export class Director {
     this.trail.clear();
     this.order = [];
     this.was = this.hitAt = this.breather = null;
-    this.lastHit = -Infinity;
+    this.lastHit = this.spareUntil = this.boxBy = this.chokedUntil = -Infinity;
+    this.sling = null;
+    this.slingAt = 6;
     this.slowFor = this.goingFor = this.clock = 0;
     this.calm = tacticsAt(1).calm * 0.6;
     this.roadblockIn = 5;
@@ -265,7 +308,12 @@ export class Director {
 
   /** Is the player still getting over a hit (nobody may touch them)? */
   get sparing(): boolean {
-    return this.phase === 'recover' || this.breather !== null;
+    return this.phase === 'recover' || this.breather !== null || this.clock < this.spareUntil;
+  }
+
+  /** There's traffic (or a wreck) in the player's way: the cops beside them shut the lane round it. */
+  choke() {
+    this.chokedUntil = this.clock + DIRECTOR.chokeFor;
   }
 
   part(id: number): Part {
@@ -282,6 +330,15 @@ export class Director {
     this.play = null;
     this.hitAt = null;
     this.calm = calm * (0.75 + 0.5 * this.random());
+    this.enter('follow');
+  }
+
+  /** Straight into a box, with the cops that are there. */
+  private closeIn() {
+    this.play = null;
+    this.hitAt = this.breather = null;
+    this.calm = 0;
+    this.boxBy = this.clock + DIRECTOR.boxFor;
     this.enter('follow');
   }
 
@@ -307,8 +364,8 @@ export class Director {
     this.way = h !== undefined && Math.cos(h - player.heading) > Math.cos(D.weave) ? h : player.heading;
     this.track(w.cops, dt);
     const speed = Math.abs(player.speed);
-    this.slowFor = speed < D.slow ? this.slowFor + dt : 0;
-    this.goingFor = speed > D.going ? this.goingFor + dt : 0;
+    this.slowFor = speed < L.slow[0] ? this.slowFor + dt : 0;
+    this.goingFor = speed > Math.max(D.going, L.slow[0] + D.faster) ? this.goingFor + dt : 0;
     // The next roadblock's wait only runs while none is up.
     if (L.roadblocks && this.setup?.name !== 'roadblock' && this.setup?.name !== 'hammer') this.roadblockIn -= dt;
     if (L.rammer && this.setup?.name !== 'headon') this.rammerIn -= dt;
@@ -319,16 +376,19 @@ export class Director {
     }
     const arriving = this.setup !== null && (setUps.near?.(this.setup.ids) ?? false);
 
-    // A hit: over with the play (a moment later, for the other half of a pair), and the breather.
+    // A hit: over with the play (a moment later, for the other half of a pair), and the breather, or at the higher levels a moment and the box.
     if (this.hitAt !== null && this.clock - this.hitAt >= D.together) {
       this.hitAt = null;
       this.breather = null;
       if (this.play) this.last = this.play.name;
       this.play = null;
+      if (L.boxIn !== undefined) this.spareUntil = this.lastHit + L.spare;
       this.enter('recover');
     }
     if (this.phase === 'recover') {
-      if (this.breather === null && (this.driving(speed, player.heading) || this.time > DRIVING.most)) this.breather = L.breather;
+      if (L.boxIn !== undefined) {
+        if (this.clock - this.lastHit >= L.boxIn) this.closeIn();
+      } else if (this.breather === null && (this.driving(speed, player.heading) || this.time > DRIVING.most)) this.breather = L.breather;
       else if (this.breather !== null) this.breather -= dt;
       if (this.breather !== null && this.breather <= 0) {
         this.breather = null;
@@ -336,7 +396,7 @@ export class Director {
       }
     } else if (this.phase === 'surround') {
       if (this.goingFor > D.goingFor) this.rest(L.calm * 0.5);
-    } else if (w.seen && this.slowFor > D.slowFor && !(this.play && this.held(this.play))) {
+    } else if (w.seen && this.slowFor > L.slow[1] && !(this.play && this.held(this.play) && this.phase === 'strike')) {
       this.play = null;
       this.enter('surround');
     }
@@ -383,6 +443,12 @@ export class Director {
   /** The next play: the level 5 rammer or a roadblock when one is due, else by the level's odds, never the last one again, the first the cops there can make. */
   private pick(w: DirectorWorld, L: LevelTactics, setUps: SetUps) {
     const D = DIRECTOR;
+    // Closing in after a hit or a brake check: a box, or nothing.
+    if (this.clock < this.boxBy) {
+      if (L.box && this.start('box', w, L)) return;
+      this.calm = D.boxAgain;
+      return;
+    }
     if (!this.setup && L.rammer && this.rammerIn <= 0) {
       const ids = setUps.set('headon');
       if (ids) {
@@ -404,7 +470,7 @@ export class Director {
       // No place for one just here.
       this.roadblockIn = 2;
     }
-    const names = (Object.keys(L.plays) as PlayName[]).filter((n) => ((n !== this.last && n !== this.lastSet) || Object.keys(L.plays).length === 1) && !(this.setup && SET_UP.includes(n)));
+    const names = (Object.keys(L.plays) as PlayName[]).filter((n) => ((n !== this.last && n !== this.lastSet) || Object.keys(L.plays).length === 1) && !(this.setup && SET_UP.includes(n)) && !(this.clock < this.spareUntil && !BOXING.includes(n)));
     while (names.length) {
       let r = this.random() * names.reduce((n, x) => n + L.plays[x]!, 0);
       let i = 0;
@@ -415,15 +481,50 @@ export class Director {
         if (ids) return this.setOut(name, ids, L);
         continue;
       }
-      const slots = this.slots(name, w, L);
-      const cops = slots && this.cast(slots, w);
-      if (!cops) continue;
-      const hold = L.hold[0] + this.random() * (L.hold[1] - L.hold[0]);
-      this.play = { name, cops, hold, halt: this.random() < (name === 'rolling' ? D.rollingHalt : L.halt), halting: 0, off: 0, led: false };
-      return this.enter('form');
+      if (this.start(name, w, L)) return;
     }
     // Nothing they can do from where they are: soon again.
-    this.calm = D.again;
+    this.calm = L.boxIn === undefined ? D.again : D.againHot;
+  }
+
+  /** Starts a play with the cops there, if there are enough for it. */
+  private start(name: PlayName, w: DirectorWorld, L: LevelTactics): boolean {
+    const slots = this.slots(name, w, L);
+    if (!slots) return false;
+    const shut = name === 'box' && L.shuts !== undefined ? this.openSide(slots) : null;
+    let cops = this.cast(slots, w);
+    let wants: SlotName[] = shut ? [shut] : [];
+    // A box can start with two, or a brake check with one, the rest joining as they get there.
+    const few = name === 'box' ? slots.slice(0, 2) : name === 'check' ? (['ahead'] as SlotName[]) : null;
+    if (!cops && few && few.length < slots.length) {
+      cops = this.cast(few, w);
+      if (name === 'box') wants = [...slots.slice(2), ...wants];
+    }
+    if (!cops) return false;
+    const hold = L.hold[0] + this.random() * (L.hold[1] - L.hold[0]);
+    this.play = { name, cops, wants, shut, hold, halt: this.random() < (name === 'rolling' ? DIRECTOR.rollingHalt : L.halt), halting: 0, off: 0, led: false };
+    this.enter('form');
+    return true;
+  }
+
+  /** The side of the player a box of these spots leaves open, or null. */
+  private openSide(slots: readonly SlotName[]): SlotName | null {
+    if (slots.includes('left') === slots.includes('right')) return null;
+    return slots.includes('left') ? 'right' : 'left';
+  }
+
+  /** Cops for the places a play went without, and the one that shuts the box once it's time. */
+  private fill(play: Play, w: DirectorWorld, L: LevelTactics) {
+    const walls = w.walls ?? [false, false];
+    for (const slot of [...play.wants]) {
+      if (slot === play.shut && L.shuts && !(this.phase === 'strike' && this.time >= L.shuts)) continue;
+      // A wall does it.
+      if ((slot === 'left' && walls[0]) || (slot === 'right' && walls[1])) continue;
+      const got = this.cast([slot], w, play.cops);
+      if (!got) continue;
+      play.cops.push({ ...got[0], joins: true });
+      play.wants.splice(play.wants.indexOf(slot), 1);
+    }
   }
 
   /** A play set up ahead: the rest go on with their own soon. */
@@ -443,13 +544,16 @@ export class Director {
     if (name === 'pit') return [`rear-${side}`];
     if (name === 'curb') return [open];
     if (name === 'squeeze') return ['left', 'right'];
-    if (name === 'check') return ['ahead'];
+    if (name === 'check') return L.check.cops > 1 && wide >= 7 ? ['ahead-left', 'ahead-right'] : ['ahead'];
     if (name === 'rolling') return ['ahead-left', 'ahead-right', 'behind'];
     const near = this.ready(w).length;
     if (L.box >= 6 && wide >= DIRECTOR.wideBox && near >= 6) return ['ahead-left', 'ahead-right', 'left', 'right', 'behind-left', 'behind-right'];
-    if (L.box >= 4 && near >= 4) return ['ahead', 'behind', 'left', 'right'];
-    // The third one on the open side, the curb closing the other; or leaving the open side to get out by.
-    return ['ahead', 'behind', L.open ? (open === 'left' ? 'right' : 'left') : open];
+    // By a wall, that's one side of it: the third cop pins them against it.
+    const walls = w.walls ?? [false, false];
+    if (walls[0] !== walls[1]) return ['ahead', 'behind', walls[0] ? 'right' : 'left'];
+    if (L.shuts === 0 && near >= 4) return ['ahead', 'behind', 'left', 'right'];
+    // The third one on the near side, leaving the side with more road to get out by.
+    return ['ahead', 'behind', open === 'left' ? 'right' : 'left'];
   }
 
   /** The cops that could be in a play now: near, going the player's way, and not fresh from a strike. */
@@ -464,9 +568,9 @@ export class Director {
   }
 
   /** The nearest free cop for each spot, the hardest to reach first; null when there aren't enough near. A spot ahead needs one that's there already or can get there. */
-  private cast(slots: SlotName[], w: DirectorWorld): { id: number; slot: SlotName }[] | null {
+  private cast(slots: SlotName[], w: DirectorWorld, not: readonly { id: number }[] = []): { id: number; slot: SlotName }[] | null {
     const { player } = w;
-    const free = this.ready(w);
+    const free = this.ready(w).filter((c) => !not.some((o) => o.id === c.id));
     if (free.length < slots.length) return null;
     const out: { id: number; slot: SlotName }[] = [];
     for (const slot of [...slots].sort((a, b) => Number(aheadSlot(b)) - Number(aheadSlot(a)))) {
@@ -476,8 +580,8 @@ export class Director {
       for (const c of free) {
         if (out.some((o) => o.id === c.id)) continue;
         const f = frame(player, c.p);
-        // From behind, a place ahead is a long way round; the SUVs are for leaning, not for the quick jobs.
-        const d = Math.hypot(c.p[0] - at[0], c.p[1] - at[1]) + (aheadSlot(slot) && f.along < 0 ? 15 : 0) + (c.suv && (aheadSlot(slot) || slot.startsWith('rear')) ? 12 : 0);
+        // From behind, a place ahead is a long way round; the SUVs are for leaning in and holding, not for the quick jobs.
+        const d = Math.hypot(c.p[0] - at[0], c.p[1] - at[1]) + (aheadSlot(slot) && f.along < 0 ? 15 : 0) + (c.suv ? (aheadSlot(slot) || slot.startsWith('rear') ? 12 : -8) : 0);
         if (d < bestD) [best, bestD] = [c, d];
       }
       if (!best || bestD > DIRECTOR.near) return null;
@@ -497,12 +601,18 @@ export class Director {
       this.rest(calm);
     };
     if (this.phase === 'form') this.swap(play, w);
+    if (play.wants.length) this.fill(play, w, L);
     const cops = play.cops.map((c) => w.cops.find((x) => x.id === c.id));
     // Out of sight, or one of them gone: called off.
     if (!w.seen || cops.some((c) => !c)) return over(D.again);
-    // In a box of four or more, one can be late (two of six): it closes in without them.
-    const late = play.cops.filter((c, i) => !inPlace(c.slot, frame(w.player, cops[i]!.p), w.player.speed)).length;
-    const out = Math.max(0, late - (play.name === 'box' ? Math.floor(play.cops.length / 3 - 0.3) : 0));
+    // In a box of four or more, one can be late (two of six): it closes in without them. Ones that joined it on the way count once they're there.
+    const missing = play.cops.filter((c, i) => !inPlace(c.slot, frame(w.player, cops[i]!.p), w.player.speed));
+    const placed = (at: (s: SlotName) => boolean) => play.cops.some((c) => at(c.slot) && !missing.includes(c));
+    for (const c of play.cops) if (c.joins && !missing.includes(c)) c.joins = false;
+    // One in front and one behind: the box (or the rolling block) is on, the others close in as they get there.
+    if (this.phase === 'form' && this.held(play) && L.boxIn !== undefined && this.time > D.sidesWait && placed(aheadSlot) && placed((s) => s.startsWith('behind'))) for (const c of missing) c.joins = true;
+    const set = play.cops.filter((c) => !c.joins).length;
+    const out = Math.max(0, missing.filter((c) => !c.joins).length - (play.name === 'box' ? Math.floor(set / 3 - 0.3) : 0));
     if (this.phase === 'form') {
       const front = play.cops.flatMap((c, i) => (aheadSlot(c.slot) ? [frame(w.player, cops[i]!.p).along] : []));
       play.led ||= front.some((a) => a > 0);
@@ -517,7 +627,7 @@ export class Director {
         play.off = 0;
         this.enter('form');
         this.time = (play.cops.length > 1 ? D.formMany : D.form) * 0.5;
-      } else if (this.time >= L.tell * (this.held(play) ? 2 : 1)) this.enter('strike');
+      } else if (this.time >= (play.name === 'check' ? L.check.warn : L.tell * (this.held(play) ? 2 : 1))) this.enter('strike');
     } else if (this.held(play)) {
       if (play.halt && Math.abs(w.player.speed) < D.haltUnder) play.halting += dt;
       // A car or more shoved out of it: they've broken out.
@@ -525,16 +635,21 @@ export class Director {
       if (play.off > D.broken) over(L.calm * D.missed);
       else if (this.time > play.hold + (play.halting > 0 ? D.haltFor : 0)) {
         // Held long enough: they let go, and it counts as a hit for the breather.
-        this.last = play.name;
-        this.play = null;
-        this.enter('recover');
+        this.letGo(play, L);
       }
     } else if (this.time > (play.name === 'check' ? 2.5 : D.strike)) {
       if (play.name !== 'check') return over(L.calm * D.missed);
-      this.last = play.name;
-      this.play = null;
-      this.enter('recover');
+      this.letGo(play, L);
     }
+  }
+
+  /** A box or a brake check that did its work: a breather as after a hit; higher up a box after the brake check, or a short calm. */
+  private letGo(play: Play, L: LevelTactics) {
+    this.last = play.name;
+    if (play.name === 'check' && L.check.box) return this.closeIn();
+    if (L.boxIn !== undefined) return this.rest(L.calm * DIRECTOR.after);
+    this.play = null;
+    this.enter('recover');
   }
 
   /** One that has dropped back (or gone) on its way into place: another one takes its spot. */
@@ -562,12 +677,16 @@ export class Director {
       this.surround(w, L, before, set);
       return;
     }
+    this.slingshot(w, L);
+    const slung = this.sling?.id;
     const play = this.play;
     if (play) {
       const going = this.phase === 'strike';
+      // With no warning it comes in close straight away.
+      const sudden = play.name === 'check' && !L.check.warn;
       for (const c of play.cops) {
         if (!rest.delete(c.id)) continue;
-        set(c.id, { slot: c.slot, in: true, fit: this.phase === 'form' ? 'usual' : 'tight', move: going ? this.moveOf(play, c, w) : null, ahead: this.aheadOf(play, going) });
+        set(c.id, { slot: c.slot, in: true, sling: c.id === slung, fit: this.phase === 'form' && !sudden ? 'usual' : 'tight', move: going ? this.moveOf(play, c, w) : null, ahead: this.aheadOf(play, going) });
       }
     } else if (this.setup?.name === 'hammer') {
       // A line across the road behind, closing in while the player runs out of road.
@@ -594,11 +713,13 @@ export class Director {
     // The one nearest behind stays the lead.
     const lead = busy.some((s) => s.startsWith('behind')) ? undefined : this.order.find((id) => rest.has(id));
     const wanted: { name: string; part: Partial<Part>; ahead: boolean }[] = [];
+    // A junction or traffic coming up: the ones beside the player pull up level with their nose, the next lane shut.
+    const shutting = this.clock < this.chokedUntil || (w.junction ?? Infinity) < Math.abs(player.speed) * D.shutLane;
     // With a play of several cops on, the others leave them the room.
     if (busy.length <= 1) {
       const sides = ([0, 1] as const).filter((i) => this.room[i] >= (this.jobs.has(`side${i}`) ? D.flank * 0.5 : D.flank) && !busy.includes(i ? 'rear-right' : 'rear-left') && !busy.includes(i ? 'right' : 'left'));
       sides.sort((a, b) => Number(this.jobs.has(`side${b}`)) - Number(this.jobs.has(`side${a}`)) || this.room[b] - this.room[a]);
-      for (const i of sides.slice(0, L.flankers)) wanted.push({ name: `side${i}`, ahead: false, part: L.doors && this.room[i] >= D.flank ? { slot: i ? 'right' : 'left' } : { slot: i ? 'rear-right' : 'rear-left', fit: 'wide' } });
+      for (const i of sides.slice(0, L.flankers)) wanted.push({ name: `side${i}`, ahead: false, part: L.doors && this.room[i] >= D.flank ? { slot: i ? 'right' : 'left', fit: shutting ? 'block' : 'usual' } : { slot: i ? 'rear-right' : 'rear-left', fit: 'wide' } });
     }
     if (!busy.some(aheadSlot)) for (let i = 0; i < L.scouts; i++) wanted.push({ name: `ahead${i}`, ahead: true, part: { slot: i ? 'ahead-right' : 'ahead-left', fit: 'scout' } });
     // The first side, then the first ahead, and so on.
@@ -632,9 +753,40 @@ export class Director {
           taken.add(free.id);
         }
       }
-      if (has) set(has.id, job.part);
+      if (has) set(has.id, job.ahead ? { ...job.part, sling: has.id === this.sling?.id } : job.part);
     }
     for (const id of taken) rest.delete(id);
+  }
+
+  /** One at a time, a cop behind surges past on a straight with nobody in front of the player: the play's one for a place ahead, or it gets the job. */
+  private slingshot(w: DirectorWorld, L: LevelTactics) {
+    const S = DIRECTOR.sling;
+    const { player } = w;
+    const straight = w.straight ?? 0;
+    if (L.sling === undefined) this.sling = null;
+    if (this.sling) {
+      const cop = w.cops.find((c) => c.id === this.sling!.id);
+      if (cop && this.clock < this.sling.until && straight >= S.least && frame(player, cop.p).along < S.past && this.phase !== 'strike') return;
+      // Hardly begun (a bend, a brake): another try soon.
+      const begun = S.for - (this.sling.until - this.clock) > S.begun;
+      this.sling = null;
+      this.slingAt = this.clock + (begun ? L.sling! * (0.8 + 0.4 * this.random()) : S.begun);
+      return;
+    }
+    if (L.sling === undefined || this.clock < this.slingAt || !w.seen || player.speed < S.over || straight < S.straight || this.phase === 'strike') return;
+    const at = w.cops.map((c) => ({ c, f: frame(player, c.p) })).filter((x) => Math.abs(x.f.left) < DIRECTOR.beside * 0.7);
+    if (at.some((x) => x.f.along > 5 && x.f.along < 45)) return;
+    const first = this.play?.cops.filter((c) => aheadSlot(c.slot)).map((c) => c.id) ?? [];
+    const others = this.play?.cops.map((c) => c.id) ?? [];
+    const can = this.ready(w).map((c) => at.find((x) => x.c === c)).filter((x) => x !== undefined && !x.c.suv && x.f.along <= 5 && x.f.along > -S.from && (first.length ? first.includes(x.c.id) : !others.includes(x.c.id))) as typeof at;
+    // Rather one with nothing beside the player to do.
+    const beside = new Set([...this.jobs].filter(([name]) => name.startsWith('side')).map(([, j]) => j.id));
+    const best = can.sort((a, b) => Number(beside.has(a.c.id)) - Number(beside.has(b.c.id)) || b.f.along - a.f.along)[0];
+    if (!best) return;
+    this.sling = { id: best.c.id, until: this.clock + S.for };
+    if (first.length || !L.scouts) return;
+    for (const [name, j] of this.jobs) if (j.id === best.c.id) this.jobs.delete(name);
+    this.jobs.set('ahead0', { id: best.c.id, since: this.clock });
   }
 
   /** The cops behind: one right behind, the rest hanging back in their order. */
@@ -679,14 +831,20 @@ export class Director {
       w.cops.map((c) => ({ ...c, slot: before.get(c.id)?.slot })),
       w.player,
       w.level,
+      // A wall is one side of the ring: the cop for it goes elsewhere.
+      SLOTS[Math.min(SLOTS.length, Math.max(1, w.level)) - 1].filter((s) => !(s === 'left' && w.walls?.[0]) && !(s === 'right' && w.walls?.[1])),
+      L.boxIn === undefined ? SLOT_KEEP : SLOT_KEEP_HOT,
     );
-    const near = [...w.cops].sort((a, b) => frame(w.player, a.p).d - frame(w.player, b.p).d);
+    // The heavy ones push in first.
+    const far = (c: DirectorCop) => frame(w.player, c.p).d - (c.suv ? 5 : 0);
+    const near = [...w.cops].sort((a, b) => far(a) - far(b));
     let queue = 0;
     let pins = this.phase === 'surround' && this.time > 1 ? L.pins : 0;
     for (const c of near) {
       const slot = slots.get(c.id) ?? 'behind';
-      // The nearest push in to keep them there.
-      const pin = pins > 0 && frame(w.player, c.p).d < 12;
+      // The nearest push in to keep them there; closing in in a hurry, only once they're where they belong.
+      const there = slot === 'behind' || L.boxIn === undefined || Math.hypot(c.p[0] - slotPoint(slot, w.player, 'tight')[0], c.p[1] - slotPoint(slot, w.player, 'tight')[1]) < DIRECTOR.there;
+      const pin = pins > 0 && there && frame(w.player, c.p).d < 12;
       if (pin) pins--;
       set(c.id, { slot, queue: slot === 'behind' ? queue++ : 0, in: true, move: pin ? 'pin' : null, ahead: 'stop' });
     }
@@ -703,12 +861,14 @@ export const SLOTS: SlotName[][] = [
 
 /** A cop keeps the slot it has unless another is this much nearer to it (m): no swapping back and forth. */
 export const SLOT_KEEP = 25;
+/** Where they close in in a hurry (the levels with a `boxIn`): whoever's there takes it. */
+const SLOT_KEEP_HOT = 7;
 
 /**
  * Hands out slots: for each slot of the level in order, the nearest cop to its spot that
  * has none yet; the rest go behind.
  */
-export function assignSlots(cops: { id: number; p: Point; slot?: SlotName }[], player: DirectorWorld['player'], level: number, names: SlotName[] = SLOTS[Math.min(SLOTS.length, Math.max(1, level)) - 1]): Map<number, SlotName> {
+export function assignSlots(cops: { id: number; p: Point; slot?: SlotName }[], player: DirectorWorld['player'], level: number, names: SlotName[] = SLOTS[Math.min(SLOTS.length, Math.max(1, level)) - 1], keep = SLOT_KEEP): Map<number, SlotName> {
   const out = new Map<number, SlotName>();
   for (const slot of names) {
     const at = slotPoint(slot, player);
@@ -717,7 +877,7 @@ export function assignSlots(cops: { id: number; p: Point; slot?: SlotName }[], p
     for (const c of cops) {
       if (out.has(c.id)) continue;
       // A cop already on this slot keeps it unless another is `SLOT_KEEP` m nearer.
-      const d = Math.hypot(c.p[0] - at[0], c.p[1] - at[1]) - (c.slot === slot ? SLOT_KEEP : 0);
+      const d = Math.hypot(c.p[0] - at[0], c.p[1] - at[1]) - (c.slot === slot ? keep : 0);
       if (d < bestD) [best, bestD] = [c.id, d];
     }
     if (best < 0) break;

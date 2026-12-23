@@ -62,15 +62,15 @@
  * - **Disabled units** (`disable`, a cop out of HP or flipped over: the drive decides,
  *   kamote/takedowns.ts): out of the chase where they lie (role `disabled`), gone once out
  *   of sight far behind (or the oldest, past `wrecks` of them, once out of sight). The next backup waits a while (`REPLACE_DISABLED`), and only by chance is one
- *   owed for it.
+ *   owed for it; from level 3 on they're replaced for sure, two or three at once (`WAVE`).
  * - New cop cars never come in on a parked car or another cop (`clearAt`).
  */
 import type { Point } from '../map/types';
 import { anchorPose, snap, type RoadGraph } from '../routing/graph';
-import { CHASE, type PlayerSpot } from './chase';
+import { CHASE, sidesShut, type PlayerSpot } from './chase';
 import { isSuv, type CopId } from '../car/cops';
 import { Director, IDLE_PART, type Part, type PlayName } from './ai/director';
-import { spawnAhead, spawnBehind, type Spot } from './pursuit';
+import { roadLook, spawnAhead, spawnBehind, type Spot } from './pursuit';
 import { roadblockLayout, roadblockSite, ROADBLOCKS, type BlockCar, type BlockJob, type ChaseRoadblock, type RoadblockLayout, type RoadblockSite } from './roadblocks';
 import type { SightLines } from './sightLines';
 
@@ -239,8 +239,14 @@ export const UNITS = {
   placeEvery: 1,
 };
 
-/** A disabled unit: the next backup waits `after` s (somewhere between), and by `chance` one is owed for it then. */
+/** A disabled unit: the next backup waits `after` s (somewhere between), and by `chance` one is owed for it then. From level `WAVE.from` on, a wave instead. */
 export const REPLACE_DISABLED = { chance: 0.6, after: [8, 14] as [number, number] };
+
+/** From level `from` on, disabled units are always replaced, together: `after` s (from that level up) after the first of them, `size` cars (least, most) as far as there's room for them, and none by the timer until then. So disabling cops buys that long. */
+export const WAVE = { from: 3, after: [12, 9, 6], size: [2, 3] as [number, number], retry: 0.7 };
+
+/** A building within this far (m) of the player's middle, straight to the side: a wall right by them. */
+const BY_WALL = 3.2;
 
 /** The player is nearly at a play set up ahead of them within `near` m of one of its cops plus `perSpeed` s of their speed: the cops behind start nothing of their own. */
 export const ARRIVING = { near: 35, perSpeed: 1.6 };
@@ -273,10 +279,12 @@ export const LURK = { at: [70, 170] as [number, number], eta: 2, near: 20, warn:
  * Backup coming in while the cops see the player (`BACKUP`): somewhere the player can't see,
  * not far: on the road behind (`behind` m), on the road ahead facing them (`ahead` m), or on
  * a side street (`side` m round). How often each comes ahead, by alert level; the rest
- * split between behind and the side. From level `leadFrom` on, one ahead is already going the
- * player's way, at a share of their speed up to a top (`lead`: share, m/s), to get in front.
+ * split between behind and the side. From level `hotFrom` on they're already driving when they
+ * come in, flat out: one ahead the player's way, at a share of their speed up to a top (`lead`:
+ * share, m/s), to get in front; one behind at the player's speed within `roll` (m/s); one on a
+ * side street at the least of it, toward where the player will be in `meet` s.
  */
-export const BACKUP = { behind: [90, 120, 150], ahead: [90, 120, 160], side: [70, 150], aheadShare: [0.25, 0.35, 0.45, 0.5, 0.5], leadFrom: 3, lead: [0.6, 14] };
+export const BACKUP = { behind: [90, 120, 150], ahead: [90, 120, 160], side: [70, 150], aheadShare: [0.25, 0.35, 0.45, 0.5, 0.5], hotFrom: 3, lead: [0.6, 14], roll: [9, 20], meet: 4 };
 
 export type UnitEvent = { type: 'ambush'; id: number } | { type: 'joined'; id: number } | { type: 'lost'; id: number } | { type: 'roadblock'; id: number } | { type: 'disabled'; id: number };
 
@@ -374,6 +382,12 @@ export class Units {
   private backupIn = 0;
   /** Backups owed for units that dropped out (seconds until each comes). */
   private owed: number[] = [];
+  /** Chasers disabled since the last wave, and seconds until the next one comes for them (`WAVE`). */
+  private down = 0;
+  private waveIn: number | null = null;
+  /** What's by the player: walls on their left and right, and the road ahead (looked at with `road`). */
+  private walls: [boolean, boolean] = [false, false];
+  private look: { straight: number; junction: number } | null = null;
   /** Units of a new level's kind that have arrived and sent one of the old kind away. */
   private readonly swapped = new Set<number>();
   private placeIn = 0;
@@ -477,6 +491,11 @@ export class Units {
     }
     const chaser = u.place === 'chaser' && u.role === 'chase';
     this.setRole(u, 'disabled');
+    if (this.level >= WAVE.from) {
+      if (chaser) this.down++;
+      this.waveIn ??= WAVE.after[Math.min(WAVE.after.length - 1, this.level - WAVE.from)];
+      return true;
+    }
     // Not straight away: a while before the next backup comes, and only by chance one owed for it.
     const R = REPLACE_DISABLED;
     const wait = R.after[0] + this.random() * (R.after[1] - R.after[0]);
@@ -535,6 +554,7 @@ export class Units {
     this.backupIn = UNITS.backupFirst;
     this.level = 1;
     this.owed = [];
+    [this.down, this.waveIn] = [0, null];
     this.swapped.clear();
     this.director.clear();
     this.roadIn = 0;
@@ -552,6 +572,7 @@ export class Units {
   endChase() {
     for (const u of [...this.list]) if (u.role !== 'idle' && u.role !== 'patrol') this.remove(u);
     this.owed = [];
+    [this.down, this.waveIn] = [0, null];
     this.director.clear();
     if (this.roadblocks.length) {
       this.roadblocks.length = 0;
@@ -783,6 +804,15 @@ export class Units {
     // kind is still about, a little past the lineup (they're on their way out).
     this.backupIn -= dt;
     this.owed = this.owed.map((t) => t - dt);
+    if (this.waveIn !== null) {
+      this.waveIn -= dt;
+      // Not one by one meanwhile.
+      this.backupIn = Math.max(this.backupIn, dt);
+      if (this.waveIn <= 0) {
+        for (let n = Math.min(WAVE.size[1], Math.max(WAVE.size[0], this.down)); n > 0; n--) this.owed.push(0);
+        [this.down, this.waveIn] = [0, null];
+      }
+    }
     const due = this.owed.findIndex((t) => t <= 0);
     if (this.backupIn <= 0 || due >= 0) {
       if (due >= 0) this.owed.splice(due, 1);
@@ -792,6 +822,7 @@ export class Units {
         if (joined) events.push({ type: 'joined', id: joined.id });
         // Nowhere out of sight just now: try again soon.
         else if (due < 0) this.backupIn = Math.min(this.backupIn, UNITS.backupRetry);
+        else if (level >= WAVE.from) this.owed.push(WAVE.retry);
       }
     }
 
@@ -800,14 +831,22 @@ export class Units {
     if (this.roadIn <= 0) {
       this.roadIn = ROAD_EVERY;
       this.road = this.roadAt(player);
+      this.look = roadLook(this.graph, player);
+      const [sx, sy] = [-Math.sin(player.heading) * BY_WALL, Math.cos(player.heading) * BY_WALL];
+      this.walls = [1, -1].map((k) => !!this.sight && !this.sight.clear(player.p, [player.p[0] + sx * k, player.p[1] + sy * k])) as [boolean, boolean];
     }
     const chasers = this.list.filter((u) => u.role === 'chase' && reports.has(u.id));
-    this.director.step({ player, level, seen, road: this.road, cops: chasers.filter((u) => u.charge <= 0).map((u) => ({ id: u.id, kind: u.kind, suv: isSuv(u.kind) && u.kind !== lineup.chaser, p: at(u) })) }, dt, {
+    this.director.step({ player, level, seen, road: this.road, walls: this.walls, straight: this.look?.straight, junction: this.look?.junction, cops: chasers.filter((u) => u.charge <= 0).map((u) => ({ id: u.id, kind: u.kind, suv: isSuv(u.kind) && u.kind !== lineup.chaser, p: at(u) })) }, dt, {
       set: (play) => this.setUp(play, level, player, events),
       busy: (ids) => ids.some((id) => this.atIt(this.get(id), player)),
       near: (ids) => ids.some((id) => this.arriving(this.get(id), player)),
     });
     for (const u of chasers) u.part = this.director.part(u.id);
+  }
+
+  /** How many sides of the player are shut: ahead, behind, and to each side by a cop or a wall (`CHASE.shutNear`). */
+  shutIn(player: PlayerSpot, cops: readonly Point[]): number {
+    return sidesShut(player, cops, this.walls);
   }
 
   /** The player's road (its width, and how far left of its middle they are), or null off the roads. */
@@ -909,22 +948,27 @@ export class Units {
     const r = this.random();
     const order: ('ahead' | 'behind' | 'side')[] = r < share ? ['ahead', 'side', 'behind'] : r < share + (1 - share) / 2 ? ['behind', 'side', 'ahead'] : ['side', 'behind', 'ahead'];
     const free = (s: Spot) => this.clearAt(s.p);
+    const hot = this.level >= B.hotFrom;
     for (const way of order) {
       if (way === 'behind') {
         // Behind the player, out of sight too (they may be looking back, or reversing).
         for (const m of B.behind) {
           const s = spawnBehind(this.graph, player, m);
-          if (s && free(s) && this.unseen(player.p, s.p)) return s;
+          if (s && free(s) && this.unseen(player.p, s.p)) return hot ? { ...s, rolling: Math.min(B.roll[1], Math.max(B.roll[0], player.speed)) } : s;
         }
       } else if (way === 'ahead') {
         for (const m of B.ahead) {
           const s = spawnAhead(this.graph, player, m);
-          // From level `leadFrom` on going the player's way already, to get in front of them with.
-          if (s && free(s) && this.unseen(player.p, s.p)) return this.level < B.leadFrom ? s : { p: s.p, z: s.z, heading: s.heading + Math.PI, rolling: Math.min(B.lead[1], Math.max(0, player.speed) * B.lead[0]) };
+          // From level `hotFrom` on going the player's way already, to get in front of them with.
+          if (s && free(s) && this.unseen(player.p, s.p)) return !hot ? s : { p: s.p, z: s.z, heading: s.heading + Math.PI, rolling: Math.min(B.lead[1], Math.max(0, player.speed) * B.lead[0]) };
         }
       } else {
-        const s = this.findSpot(player.p, B.side[0], B.side[1], false, undefined, undefined, (x) => this.unseen(player.p, x.p));
-        if (s) return s;
+        const s = this.findSpot(player.p, B.side[0], B.side[1], false, hot ? player.heading : undefined, undefined, (x) => this.unseen(player.p, x.p));
+        if (s && !hot) return s;
+        // Coming out toward where the player will be.
+        const go = player.speed * B.meet;
+        const to = [player.p[0] + Math.cos(player.heading) * go, player.p[1] + Math.sin(player.heading) * go];
+        if (s) return { ...s, heading: Math.cos(Math.atan2(to[1] - s.p[1], to[0] - s.p[0]) - s.heading) < 0 ? s.heading + Math.PI : s.heading, rolling: B.roll[0] };
       }
     }
     return null;
