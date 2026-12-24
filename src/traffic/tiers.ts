@@ -4,7 +4,7 @@
  * quality settings don't pull the traffic simulation into the main bundle.
  */
 export const TRAFFIC_TIERS = {
-  low: { count: 24, near: 60 },
-  medium: { count: 32, near: 90 },
-  high: { count: 40, near: 120 },
+  low: { count: 36, near: 60 },
+  medium: { count: 48, near: 90 },
+  high: { count: 64, near: 120 },
 };

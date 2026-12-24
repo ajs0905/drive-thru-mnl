@@ -32,7 +32,7 @@
  *
  * K5's moves, hits, HP and weight (kamote/tactics.ts, kamote/ai/moves.ts, kamote/takedowns.ts):
  * a move it was given that reaches the player's car lands by the alert level: a PIT spins it,
- * a ram or a swipe shoves it, an SUV's ram rolls it too. Level 5's pickup hitting it head on
+ * a ram or a swipe shoves it, an SUV's ram rolls it too. Level 5's truck hitting it head on
  * ends the chase (copBody.ts `wreckPlayer`).
  * A cop not following behind, while far off, heads for where the player will be if it can be
  * there in time. Crashes cost

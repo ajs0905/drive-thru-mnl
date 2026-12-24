@@ -1691,6 +1691,8 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+  /* A car that slid out stays there unseen, over the arrow on that side: taps go through it. */
+  pointer-events: none;
 }
 .sr-stage .left {
   --to: -90px;

@@ -9,7 +9,7 @@ import { anchorPose, buildRoadGraph } from '../routing/graph';
 import { CHASE, type PlayerSpot } from './chase';
 import { QUEUE, queueBack } from './ai/moves';
 import { spawnAhead } from './pursuit';
-import { AMBUSH, LINEUP, LURK, mostCops, PATROL, REPLACE_DISABLED, searchSpot, street, STREET_WIDTH, UNITS, Units, WAVE, type Unit, type UnitReport } from './units';
+import { AMBUSH, LINEUP, isChaser, LURK, mostCops, PATROL, REPLACE_DISABLED, searchSpot, street, STREET_WIDTH, UNITS, Units, WAVE, type Unit, type UnitReport } from './units';
 import { ROADBLOCKS } from './roadblocks';
 import { SightLines } from './sightLines';
 import { snap } from '../routing/graph';
@@ -181,7 +181,11 @@ describe('a chase', () => {
         most = Math.max(most, units.lineup.length);
       }
       // It gets there, and not just to the chasers.
-      expect(units.lineup.filter((u) => u.place === 'chaser' && u.kind === l.chaser).length).toBe(l.chasers);
+      const chasers = units.lineup.filter((u) => u.place === 'chaser');
+      expect(chasers.every((u) => isChaser(l, u.kind))).toBe(true);
+      expect(chasers.length).toBe(l.chasers);
+      // Its other car among them, as many as it has.
+      if (l.also) expect(chasers.filter((u) => u.kind === l.also!.kind).length).toBe(l.also.count);
       if (l.rammer) expect(most).toBeGreaterThan(l.chasers);
     }
     expect([1, 2, 3, 4].map(mostCops)).toEqual([5, 8, 10, 13]);
@@ -193,13 +197,14 @@ describe('a chase', () => {
     run(units, { level: 2, where: close }, 60);
     const sedans = units.active.length;
     expect(sedans).toBeGreaterThan(1);
-    // The Highway Sedans stay where they came in: no Patrol Sedan leaves.
+    const patrol = (u: Unit) => u.kind === 'patrol-sedan' || u.kind === 'patrol-hatch';
+    // The Highway Sedans stay where they came in: no patrol car leaves.
     run(units, { level: 3, where: (u) => (u.kind === 'highway-sedan' ? u.spot.p : close(u)) }, 15);
-    expect(units.active.filter((u) => u.kind === 'patrol-sedan').length).toBe(sedans);
+    expect(units.active.filter(patrol).length).toBe(sedans);
     expect(units.active.some((u) => u.kind === 'highway-sedan')).toBe(true);
-    // They arrive: a Patrol Sedan leaves for each.
+    // They arrive: a patrol car leaves for each.
     run(units, { level: 3, where: (u) => (u.kind === 'highway-sedan' ? player.p : close(u)) }, 90);
-    expect(units.list.some((u) => u.kind === 'patrol-sedan' && u.role === 'chase')).toBe(false);
+    expect(units.list.some((u) => patrol(u) && u.role === 'chase')).toBe(false);
     expect(units.active.filter((u) => u.kind === 'highway-sedan').length).toBeGreaterThanOrEqual(5);
   });
 
@@ -261,31 +266,34 @@ describe('a chase', () => {
 });
 
 describe('the manhunt (level 5)', () => {
-  it('is Heavy SUVs, up to 16 of them with one pickup, coming at the player on their own road', () => {
+  it('is Heavy SUVs with two pickups among them, up to 16 with one truck, coming at the player on their own road', () => {
     const units = new Units(graph, seeded(5), [], sight);
     units.startChase(straight);
     const where = closeTo(straight);
     const kinds = new Map<number, string>();
-    let pickups = 0;
+    let [trucks, pickups] = [0, 0];
     let most = 0;
     for (let t = 0; t < 150; t++) {
       run(units, { level: 5, where, me: straight }, 1);
       for (const u of units.lineup) {
-        if (!kinds.has(u.id) && u.kind === 'ram-pickup') {
+        if (!kinds.has(u.id) && u.kind === 'armored-truck') {
           const along = alongOf(u.spot.p, straight);
           expect(along).toBeGreaterThan(80);
           expect(Math.cos(u.spot.heading - straight.heading)).toBeLessThan(-0.8);
         }
         kinds.set(u.id, u.kind);
       }
+      trucks = Math.max(trucks, units.lineup.filter((u) => u.kind === 'armored-truck').length);
       pickups = Math.max(pickups, units.lineup.filter((u) => u.kind === 'ram-pickup').length);
+      expect(units.lineup.every((u) => u.kind !== 'ram-pickup' || u.role === 'chase')).toBe(true);
       most = Math.max(most, units.lineup.length);
     }
-    expect(pickups).toBe(1);
+    expect(trucks).toBe(1);
+    expect(pickups).toBe(2);
     expect(most).toBeLessThanOrEqual(mostCops(5));
     expect(mostCops(5)).toBe(16);
     expect(most).toBeGreaterThan(10);
-    expect(units.lineup.filter((u) => u.kind === 'heavy-suv').length).toBeGreaterThan(8);
+    expect(units.lineup.filter((u) => u.kind === 'heavy-suv').length).toBeGreaterThan(6);
   });
 });
 
@@ -679,15 +687,15 @@ describe('roadblocks and disabled units', () => {
     expect(back).toBeLessThan(off);
   });
 
-  it('sends the Ram Pickup to ram only: past the player it drives off, and never joins the chase', () => {
+  it('sends the Armored Truck to ram only: past the player it drives off, and never joins the chase', () => {
     const units = new Units(graph, seeded(3), [], sight);
     units.startChase(straight);
     let gone = 0;
     const was = new Map<number, Unit['role']>();
     for (let t = 0; t < 400; t += 1) {
-      run(units, { level: 5, where: (u) => (u.kind === 'ram-pickup' && u.roleTime > 2 ? [straight.p[0] - 30 * Math.cos(straight.heading), straight.p[1] - 30 * Math.sin(straight.heading)] : closeTo(straight)(u)), me: straight }, 1);
+      run(units, { level: 5, where: (u) => (u.kind === 'armored-truck' && u.roleTime > 2 ? [straight.p[0] - 30 * Math.cos(straight.heading), straight.p[1] - 30 * Math.sin(straight.heading)] : closeTo(straight)(u)), me: straight }, 1);
       for (const u of units.list) {
-        if (u.kind !== 'ram-pickup') continue;
+        if (u.kind !== 'armored-truck') continue;
         expect(u.role).not.toBe('chase');
         if (was.get(u.id) === 'ambush' && u.role === 'leave') gone++;
         was.set(u.id, u.role);

@@ -40,6 +40,7 @@ describe.each(COP_IDS)('%s', async (name) => {
   const far = await load(join(DIR, `${name}-far.glb`));
   full.updateMatrixWorld(true);
   far.updateMatrixWorld(true);
+  const truck = name === 'armored-truck'; // the big one: longer, taller, with tall antennas
 
   it('has a body with lamps and sirens split out, and four named wheels, with colors and shine', () => {
     for (const scene of [full, far]) {
@@ -58,8 +59,8 @@ describe.each(COP_IDS)('%s', async (name) => {
   it('is a real-sized car facing +z, on its wheels', () => {
     const box = new Box3().setFromObject(full);
     expect(box.max.z - box.min.z).toBeGreaterThan(4.2); // length (the Heavy SUV's ram bumper and spare included)
-    expect(box.max.z - box.min.z).toBeLessThan(5.7); // the Ram Pickup's the longest
-    expect(box.max.y - box.min.y).toBeLessThan(2.3); // height, light bar and antenna included
+    expect(box.max.z - box.min.z).toBeLessThan(truck ? 6.3 : 5.7); // the Ram Pickup's the longest of the others
+    expect(box.max.y - box.min.y).toBeLessThan(truck ? 3.7 : 2.3); // height, light bar and antenna included
     // Drawn as it sits at rest: the ground is where the springs have let the car down to.
     expect(box.min.y + restLift(COPS[name])).toBeCloseTo(0, 1); // tires on the ground
     const part = (n: string) => new Box3().setFromObject(full.getObjectByName(n)!);
@@ -98,15 +99,15 @@ describe.each(COP_IDS)('%s', async (name) => {
     expect(spec.colliderY - hy).toBeGreaterThan(body.min.y);
   });
 
-  it("stands about as tall as the player's cars", () => {
+  it("stands about as tall as the player's cars, but for the truck", () => {
     const spec = COPS[name];
     const ground = -restLift(spec);
     const top = new Box3().setFromObject(full).max.y - ground; // light bar and antenna included
     expect(top).toBeGreaterThan(1.35);
-    expect(top).toBeLessThan(2.05);
+    expect(top).toBeLessThan(truck ? 3.6 : 2.05);
     const roof = spec.colliderY + spec.halfExtents[1] - ground;
     expect(roof).toBeGreaterThan(1.2); // the Supercar's is 1.33
-    expect(roof).toBeLessThan(1.8); // the Hot Hatch's is 1.61
+    expect(roof).toBeLessThan(truck ? 2.4 : 1.8); // the Hot Hatch's is 1.61
   });
 
   it('in the game, flashes its light bar from glows on the roof, or keeps it steady', () => {
@@ -117,16 +118,16 @@ describe.each(COP_IDS)('%s', async (name) => {
       expect(blue).not.toBeNull();
       // Both halves blue on the cars with an all blue bar.
       expect(red!.material.emissive.getHexString() === blue!.material.emissive.getHexString()).toBe(COPS[name].blueSirens ?? false);
-      const roof = new Box3().setFromObject(scene).max.y;
+      const roof = Math.max(...['sirenRed', 'sirenBlue'].map((n) => new Box3().setFromObject(scene.getObjectByName(n)!).max.y));
       for (const lamp of [red, blue]) {
         if (!lamp) continue;
         expect(lamp.halos.length).toBeGreaterThan(0);
         for (const h of lamp.halos) expect(h.getWorldPosition(new Vector3()).y).toBeGreaterThan(roof - SIRENS.roofBand - 0.1);
       }
-      // The Highway Sedan and the Heavy SUV have blinkers in front and in the rear window too, on both sides; the Ram Pickup's rear ones are up on its roll bar.
+      // The Highway Sedan and the Heavy SUV have blinkers in front and in the rear window too, on both sides; the Ram Pickup's rear ones are up on its roll bar, the Armored Truck's on its roof cage.
       const extra = COPS[name].blueSirens ? 1 : 0;
       expect(Math.min(red!.front.length, blue!.front.length)).toBeGreaterThanOrEqual(extra);
-      expect(Math.min(red!.rear.length, blue!.rear.length)).toBe(name === 'ram-pickup' ? 0 : extra);
+      expect(Math.min(red!.rear.length, blue!.rear.length)).toBe(name === 'ram-pickup' || truck ? 0 : extra);
       updateSirens(model, { red: 1, blue: 0 }); // the red flash
       updateHalos(model, false, 0, 1); // seen from the front
       expect(red!.front.every((h) => h.visible && h.material.opacity > 0.5)).toBe(true);

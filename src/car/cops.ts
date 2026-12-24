@@ -1,5 +1,5 @@
 /**
- * The police cars of Kamote Mode: five models (public/models/cops, made by tools/cops)
+ * The police cars of Kamote Mode: seven models (public/models/cops, made by tools/cops)
  * and their handling. Sizes and wheel spots are measured from the model files
  * (tests/copModels.test.ts checks they still match); the tuning starts from the Sedan's
  * and follows each car's ratings (COP_RATINGS), so a faster, grippier or heavier car is
@@ -13,9 +13,10 @@
  *
  * Each model has a lighter `-far` version for cops far from the camera (COP_LOD), and a
  * roof light bar (car/sirens.ts): red and blue, or all blue on the Highway Sedan, the Heavy
- * SUV and the Ram Pickup.
+ * SUV, the Ram Pickup and the Armored Truck.
  *
- * The sedans are the light ones, that a player can shove out of the way; the SUVs and the pickup aren't.
+ * The hatchback and the sedans are the light ones, that a player can shove out of the way; the
+ * SUVs, the pickup and the truck aren't.
  *
  * The models are written at COP_SCALE of their designed size (tools/cops/build.py SCALE), so
  * they sit with the traffic and the player's cars; the sizes below are the designed ones,
@@ -27,31 +28,35 @@
  */
 import { GRAVITY, SEDAN, type CarSpec, type Tuning, type WheelSpec } from './spec';
 
-export type CopId = 'patrol-sedan' | 'highway-sedan' | 'light-suv' | 'heavy-suv' | 'ram-pickup';
+export type CopId = 'patrol-sedan' | 'patrol-hatch' | 'highway-sedan' | 'light-suv' | 'heavy-suv' | 'ram-pickup' | 'armored-truck';
 
-export const COP_IDS: CopId[] = ['patrol-sedan', 'highway-sedan', 'light-suv', 'heavy-suv', 'ram-pickup'];
+export const COP_IDS: CopId[] = ['patrol-sedan', 'patrol-hatch', 'highway-sedan', 'light-suv', 'heavy-suv', 'ram-pickup', 'armored-truck'];
 
-/** The SUVs and the pickup: the rammers, hitting harder than the sedans and harder to shove. */
+/** The SUVs, the pickup and the truck: hitting harder than the sedans and harder to shove. */
 export function isSuv(id: CopId): boolean {
-  return id === 'light-suv' || id === 'heavy-suv' || id === 'ram-pickup';
+  return id === 'light-suv' || id === 'heavy-suv' || id === 'ram-pickup' || id === 'armored-truck';
 }
 
 /** What each car is like, 1 to 5: top speed, grip in corners, and how hard it hits (its momentum). */
 export const COP_RATINGS: Record<CopId, { speed: number; grip: number; ramming: number }> = {
   'patrol-sedan': { speed: 2, grip: 3, ramming: 2 },
+  'patrol-hatch': { speed: 3, grip: 4, ramming: 1 },
   'highway-sedan': { speed: 5, grip: 5, ramming: 3 },
   'light-suv': { speed: 3, grip: 3, ramming: 4 },
   'heavy-suv': { speed: 4, grip: 2, ramming: 5 },
   'ram-pickup': { speed: 4, grip: 1, ramming: 5 },
+  'armored-truck': { speed: 3, grip: 1, ramming: 5 },
 };
 
 /** Names for the HUD and docs. */
 export const COP_NAMES: Record<CopId, string> = {
   'patrol-sedan': 'Patrol Sedan',
+  'patrol-hatch': 'EV Hatchback',
   'highway-sedan': 'Highway Sedan',
   'light-suv': 'Light SUV',
   'heavy-suv': 'Heavy SUV',
   'ram-pickup': 'Ram Pickup',
+  'armored-truck': 'Armored Truck',
 };
 
 /** The models' share of their designed size (tools/cops/build.py SCALE). */
@@ -60,13 +65,13 @@ export const COP_SCALE = 0.95;
 /** From this far from the camera (m), a cop is drawn with its lighter `-far` model. */
 export const COP_LOD = { far: 60 };
 
-/** Wheel centers from the model: track half width, front and rear axle (z). */
-function wheels(track: number, front: number, rear: number): WheelSpec[] {
+/** Wheel centers from the model: track half width, front and rear axle (z), and the rear's track where it isn't the front's. */
+function wheels(track: number, front: number, rear: number, rearTrack = track): WheelSpec[] {
   return [
     { name: 'wheelFL', x: track, z: front, front: true },
     { name: 'wheelFR', x: -track, z: front, front: true },
-    { name: 'wheelRL', x: track, z: rear, front: false },
-    { name: 'wheelRR', x: -track, z: rear, front: false },
+    { name: 'wheelRL', x: rearTrack, z: rear, front: false },
+    { name: 'wheelRR', x: -rearTrack, z: rear, front: false },
   ];
 }
 
@@ -112,6 +117,13 @@ export const COPS: Record<CopId, CarSpec> = {
     { mass: 1250, centerOfMassY: 0.45, wheelRadius: 0.349, wheels: wheels(0.8726, 1.3675, -1.3675) },
     { engineForce: 8800, topSpeed: 40, frictionSlip: 1.35, upshift: [8.5, 16, 23, 31.5] },
   ),
+  // Joins them at alert 2: a small electric car, light and quick through corners, and the easiest to shove.
+  'patrol-hatch': cop(
+    'patrol-hatch',
+    { halfWidth: 0.92, halfLength: 2.2, bottom: 0.36, top: 1.5 },
+    { mass: 1150, centerOfMassY: 0.44, wheelRadius: 0.335, wheels: wheels(0.845, 1.38, -1.46) },
+    { engineForce: 8600, topSpeed: 43, frictionSlip: 1.45, sideFriction: 1.08, steerRate: 2.4, upshift: [9, 17, 25, 34] },
+  ),
   // Alerts 3 and 4: the same body, but the fastest of them and the one that corners best.
   'highway-sedan': cop(
     'highway-sedan',
@@ -133,12 +145,19 @@ export const COPS: Record<CopId, CarSpec> = {
     { mass: 2350, centerOfMassY: 0.54, wheelRadius: 0.4, wheels: wheels(0.89, 1.4, -1.4), blueSirens: true },
     { engineForce: 15500, topSpeed: 47, frictionSlip: 1.2, maxSteer: 0.48, steerRate: 1.8, suspensionStiffness: 28, suspensionTravel: 0.24, downforce: 3.9, upshift: [8.5, 16, 25, 35] },
   ),
-  // Alert 5's rammer: a big pickup that only goes one way, fast.
+  // One of the chasers at alert 5 (cornering better there, as the Heavy SUV does): a big pickup that leans on you and won't be moved.
   'ram-pickup': cop(
     'ram-pickup',
     { halfWidth: 1.0, halfLength: 2.78, bottom: 0.52, top: 1.8 },
     { mass: 2900, centerOfMassY: 0.58, wheelRadius: 0.46, wheels: wheels(0.95, 1.68, -1.66), blueSirens: true },
     { engineForce: 18500, topSpeed: 47.5, frictionSlip: 1.15, maxSteer: 0.46, steerRate: 1.7, suspensionStiffness: 28, suspensionTravel: 0.26, downforce: 4.4, upshift: [8.5, 16, 25, 35] },
+  ),
+  // Alert 5's rammer: it only goes one way, fast, and wrecks your car if it meets you head on (kamote/takedowns.ts `TOTAL`).
+  'armored-truck': cop(
+    'armored-truck',
+    { halfWidth: 1.22, halfLength: 3.05, bottom: 0.52, top: 2.4 },
+    { mass: 3800, centerOfMassY: 0.68, wheelRadius: 0.58, wheels: wheels(1.06, 1.85, -1.85, 1.12), blueSirens: true },
+    { engineForce: 24000, topSpeed: 45.5, frictionSlip: 1.15, maxSteer: 0.42, steerRate: 1.5, suspensionStiffness: 28, suspensionTravel: 0.26, downforce: 5.4, upshift: [8.5, 16, 25, 35] },
   ),
 };
 

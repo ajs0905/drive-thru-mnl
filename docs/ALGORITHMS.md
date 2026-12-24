@@ -37,7 +37,7 @@ All in `src/traffic/`, plain TypeScript with no rendering, so it runs the same i
 - **Cubic Bézier curves** through every junction, paced by arc length.
 - **Lane changes in the spirit of MOBIL**, driven as quintic S-curves with the signal on; exits picked on entering a roundabout.
 - **Evasive steering**: your car projected to the moment it meets a traffic car decides which way that car dodges, checked for room and for anyone alongside or oncoming on that side.
-- Cost: about 0.1 to 0.15 ms per step for 24 to 40 cars, with no footprints overlapping in five simulated minutes (`npm run bench`).
+- Cost: about 0.12 to 0.27 ms per step for 36 to 64 cars, with no footprints overlapping in five simulated minutes (`npm run bench`).
 
 ## Police pursuit
 

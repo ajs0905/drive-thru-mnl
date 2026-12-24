@@ -25,12 +25,15 @@
  *   road ahead it's heavier, the SUVs much heavier (about its own weight coming at the
  *   player head on); parked at a roadblock, the light cars
  *   can be shoved aside and the heavy SUVs can't.
- * - **Totaled** (`TOTAL`): level 5's rammer, the pickup, wrecks the player's car if it hits it
+ * - **Totaled** (`TOTAL`): level 5's rammer, the Armored Truck, wrecks the player's car if it hits it
  *   with its nose at speed while charging: the chase is over (kamote/chase.ts `total`), shown
  *   in slow motion (`slowMotion`), from just before the hit. Glancing off only throws it about.
  */
 import type { CopId } from '../car/cops';
 import type { Point } from '../map/types';
+
+/** The one whose head-on hit ends the chase (`TOTAL`): only ever one of it, coming to ram and never chasing. */
+export const WRECKER: CopId = 'armored-truck';
 
 export const TAKEDOWN = {
   crash: { from: 12, roll: 0.25, most: 3 },
@@ -57,7 +60,7 @@ export const TAKEDOWN = {
 };
 
 /** Each cop car's HP. */
-export const COP_HP: Record<CopId, number> = { 'patrol-sedan': 165, 'highway-sedan': 200, 'light-suv': 285, 'heavy-suv': 390, 'ram-pickup': 560 };
+export const COP_HP: Record<CopId, number> = { 'patrol-sedan': 165, 'patrol-hatch': 145, 'highway-sedan': 200, 'light-suv': 285, 'heavy-suv': 390, 'ram-pickup': 480, 'armored-truck': 800 };
 
 /** What a cop hit, for its damage. */
 export type HitBy = 'player' | 'cop' | 'traffic' | 'wall';
@@ -79,15 +82,15 @@ export const SMOKE = { light: 0.5, heavy: 0.25 };
 export const WEIGHT = {
   base: 0.7,
   cruise: 0.75,
-  attack: { 'patrol-sedan': 1.4, 'highway-sedan': 1.5, 'light-suv': 1.8, 'heavy-suv': 2.5, 'ram-pickup': 3 } as Record<CopId, number>,
-  /** Coming at the player head on (new physics): about its own weight, so a hit at 60 km/h each stops you and throws you back 20 or so, not 50. The pickup wrecks the car anyway. */
-  headOn: { 'patrol-sedan': 1, 'highway-sedan': 1, 'light-suv': 0.95, 'heavy-suv': 0.95, 'ram-pickup': 3 } as Record<CopId, number>,
-  roadblock: { 'patrol-sedan': 0.8, 'highway-sedan': 0.85, 'light-suv': 1.4, 'heavy-suv': 3, 'ram-pickup': 3 } as Record<CopId, number>,
+  attack: { 'patrol-sedan': 1.4, 'patrol-hatch': 1.35, 'highway-sedan': 1.5, 'light-suv': 1.8, 'heavy-suv': 2.5, 'ram-pickup': 2.4, 'armored-truck': 2.4 } as Record<CopId, number>,
+  /** Coming at the player head on (new physics): about its own weight, so a hit at 60 km/h each stops you and throws you back 20 or so, not 50. The truck wrecks the car anyway. */
+  headOn: { 'patrol-sedan': 1, 'patrol-hatch': 1, 'highway-sedan': 1, 'light-suv': 0.95, 'heavy-suv': 0.95, 'ram-pickup': 0.9, 'armored-truck': 2.4 } as Record<CopId, number>,
+  roadblock: { 'patrol-sedan': 0.8, 'patrol-hatch': 0.8, 'highway-sedan': 0.85, 'light-suv': 1.4, 'heavy-suv': 3, 'ram-pickup': 3, 'armored-truck': 3 } as Record<CopId, number>,
   ease: 3,
 };
 
 /**
- * The pickup's hit that wrecks the player's car: at `closing` m/s between them or more (60 km/h),
+ * The Armored Truck's hit that wrecks the player's car: at `closing` m/s between them or more (60 km/h),
  * at least `overlap` m of their widths meeting, and the two facing each other by at least
  * `facing` (1: head on; its nose in the car's side is a hard hit, not a wreck). `soon`: it's looked for this long (s) before
  * the hit, for the slow motion. The wreck is thrown up (`lift`, m/s), round (`spin`) and over

@@ -1,5 +1,5 @@
 /**
- * Light roaming traffic: a couple of dozen cars at most, simulated only around the player,
+ * Roaming traffic: a few dozen cars (tiers.ts), simulated only around the player,
  * on the avenues and streets (not service roads: driveways and parking aisles), and only
  * on the biggest part of those that's strongly connected, so a car always has somewhere
  * to go next. Pure and seeded: the same seed and player path give the same traffic, so it

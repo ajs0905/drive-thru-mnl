@@ -3,8 +3,9 @@
     python3 tools/cops/build.py public/models/cops [car ...]
 
 Cars: patrol-sedan (Alerts 1 and 2), highway-sedan (Alerts 3 and 4), light-suv (the rammer at
-Alert 3), heavy-suv (the rammer at Alert 4, every chaser at 5) and ram-pickup (the rammer at
-Alert 5, pickup.py). Two bodies besides it: the Highway Sedan is the Patrol
+Alert 3), heavy-suv (the rammer at Alert 4, most chasers at 5), and three with bodies of their
+own: patrol-hatch (Alert 2, hatch.py), ram-pickup (a chaser at Alert 5, pickup.py) and
+armored-truck (the rammer at Alert 5, truck.py). Two bodies besides those: the Highway Sedan is the Patrol
 Sedan's with its own nose, push bumper and lights, the Heavy SUV the Light SUV's with a ram
 bumper, a spare wheel and bigger tires. Each is written twice: <car>.glb (full detail) and
 <car>-far.glb (the version for cops far away). Every name, seal and number on the cars is
@@ -24,7 +25,9 @@ from geom import (ball, make_deform, make_sculpt, snap, station, _ray_hits, swoo
                   prism, rect, ring, strip, text, tube_path, wheel_wells)
 from glbio import auto_smooth, hex_lin, write_glb  # noqa: E402
 from wheels import make_wheel  # noqa: E402
+import hatch  # noqa: E402
 import pickup  # noqa: E402
+import truck  # noqa: E402
 
 # Written at this share of the designed size (the cars looked too big next to the traffic).
 SCALE = 0.95
@@ -1092,6 +1095,8 @@ CARS = {
     'light-suv': suv,
     'heavy-suv': lambda outdir: suv(outdir, heavy=True),
     'ram-pickup': lambda outdir: pickup.build(sys.modules[__name__], outdir),
+    'patrol-hatch': lambda outdir: hatch.hatch(sys.modules[__name__], outdir),
+    'armored-truck': lambda outdir: truck.build(sys.modules[__name__], outdir),
 }
 
 if __name__ == '__main__':

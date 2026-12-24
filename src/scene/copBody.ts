@@ -21,7 +21,7 @@ import { endMove, PURSUIT_MOVES, type Tactic } from '../kamote/ai/moves';
 import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec, slung, turnGrip } from '../kamote/ai/pace';
 import { aheadSlot, huntTarget, PURSUIT, roadGuess, roadSlot, SEARCH, searchRing, spawnBehind, travelling, type Moving, type RoadSpot, type Spot } from '../kamote/pursuit';
 import { pitSpin, ramRoll, ramShove, shuntSpin, swipeShove } from '../kamote/tactics';
-import { COP_HP, copRoll, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, noseMeets, sideRoll, tiltStep, TOTAL, weighted, weightFor, WEIGHT, wrecks, type HitBy } from '../kamote/takedowns';
+import { COP_HP, copRoll, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, noseMeets, sideRoll, tiltStep, TOTAL, weighted, weightFor, WEIGHT, WRECKER, wrecks, type HitBy } from '../kamote/takedowns';
 import { PATROL, type Unit } from '../kamote/units';
 import { drivePassing, openGaps, PASSING, passRoadblock, roadblockAhead, ROADBLOCKS, sampleAcross, type ChaseRoadblock, type Gap } from '../kamote/roadblocks';
 import { copBody, notACar, separate, spotFree } from './clearSpot';
@@ -156,7 +156,7 @@ const newSim = (unit: Unit, vc: VehicleController | null, car: GameCar | null, c
   round: null as Dodge | null,
   /** Its PIT: how hard it's leaning on the player's car so far (0 to 1, copHits.ts `leanPit`). */
   lean: 0,
-  /** The pickup charging: whether its nose would wreck the player's car as they were both going a moment ago, and how long ago that was (physics steps). */
+  /** The Armored Truck charging: whether its nose would wreck the player's car as they were both going a moment ago, and how long ago that was (physics steps). */
   wrecking: false,
   wreckAge: 0,
 });
@@ -356,7 +356,7 @@ export class CopBody {
   }
 
   /**
-   * The pickup charging (takedowns.ts `TOTAL`): about to hit the player's car with its nose, the
+   * The Armored Truck charging (takedowns.ts `TOTAL`): about to hit the player's car with its nose, the
    * slow motion starts; hitting it, the chase is over and the wreck goes flying.
    */
   private wreckPlayer(cop: Moving, player: Moving) {
@@ -436,7 +436,7 @@ export class CopBody {
     const car = session.car;
     // The way the player is going (backing up: turned round), kamote/pursuit.ts `travelling`.
     const player = travelling({ p: [car.x, car.y] as [number, number], heading: car.heading, speed: car.speed });
-    if (unit.kind === 'ram-pickup') this.wreckPlayer(cop, player);
+    if (unit.kind === WRECKER) this.wreckPlayer(cop, player);
     let input: DriveInput = PARKED;
     /** Its car this step: its own off duty, at the chase's pace in one. */
     let driven = specFor(s.specs, spec, s.weight);

@@ -141,7 +141,7 @@ describe('the hit that wrecks the car', () => {
   const ram = (x: number, y: number, speed: number): Solid => ({ p: [x, y], heading: Math.PI, v: [-speed, 0], half: [0.95, 2.6] });
   const car = (speed: number, heading = 0): Solid => ({ p: [0, 0], heading, v: [speed * Math.cos(heading), speed * Math.sin(heading)], half: [0.9, 2.1] });
 
-  it('is the pickup meeting it nose on, at 60 km/h between them or more', () => {
+  it('is the truck meeting it nose on, at 60 km/h between them or more', () => {
     const m = noseMeets(ram(24.7, 0, 20), car(20));
     expect(m.in).toBeCloseTo(0.5, 6);
     expect(m.closing).toBeCloseTo(40, 6);

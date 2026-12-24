@@ -101,6 +101,9 @@ DESIGNS = {
                 cap='#2b2e32', concave=0.0, rotor='#5f6368', tread=True, lugs=False),
     'light-suv': dict(rim=0.64, kind='split', count=6, spread=0.20, w=(0.042, 0.022), color='#c3c8ce', lip='#d6dade',
                       cap='#2a2c30', concave=0.016, rotor='#7d8187'),
+    # the electric hatchback's: wide flat blades, a bright lip (an aero wheel, our own)
+    'aero': dict(rim=0.66, kind='wide', count=5, w=(0.06, 0.12), color='#2b2f34', lip='#c3c8ce',
+                 cap='#151617', concave=0.004, rotor='#7d8187', lugs=False),
     'highway': dict(rim=0.72, kind='split', count=6, spread=0.14, w=(0.034, 0.020), color='#17181a', lip='#26282b',
                         cap='#0f1011', concave=0.030, rotor='#8a8e94'),
 }

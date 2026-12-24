@@ -140,14 +140,14 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Draw calls / triangles | Low 73 to 77 / 250k, Medium 78 to 122 / 300k to 506k, High 84 to 124 / 328k to 537k | Driving from the start spot with traffic, 1280 x 720 |
 | City build in the browser | About 0.4 to 0.7 s | 428 to 695 ms on the two phones |
 | Physics | Fixed 60 Hz | 3k to 4k steps a second headless with the map's collision, on one CPU core |
-| Traffic | 24 / 32 / 40 cars by tier | About 0.1 to 0.15 ms per simulation step, no overlaps in five simulated minutes |
+| Traffic | 36 / 48 / 64 cars by tier | About 0.12 to 0.27 ms per simulation step, no overlaps in five simulated minutes |
 | Physics pools | Parked cars within 70 m, 28 knockable props within 35 m, 30 debris pieces | Only what's near the player is a body |
 
 **Tests and QA**
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1356 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1376 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 

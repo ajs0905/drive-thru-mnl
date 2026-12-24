@@ -1,4 +1,4 @@
-"""The Ram Pickup, the rammer at alert 5 (build.py has the shared parts, passed in as `B`).
+"""The Ram Pickup, a chaser at alert 5 (build.py has the shared parts, passed in as `B`).
 
 A big off-road pickup of our own design, all black with white text and all blue lights: an
 upright face with square lamps in one black band, a tall ram bumper in one piece round the
@@ -187,7 +187,9 @@ def build(B, outdir):
         body.add(tub(0.90, lod))
         # ---- sides
         group('text')
-        body.add(B.side_text(shell, 'POLICE', 0.02, 0.76, 0.23, TEXT))
+        body.add(B.side_text(shell, 'SWAT', 0.02, 0.76, 0.23, TEXT))
+        group('text-small')
+        body.add(B.side_text(shell, 'POLICE', 0.0, 1.035, 0.09, TEXT))
         if not lod:
             group('bed-unit')
             body.add(B.side_text(shell, NUMBER, -2.48, 1.10, 0.085, TEXT))
@@ -261,7 +263,8 @@ def build(B, outdir):
         if not lod:
             body.add(B.rear_seams(shell, [[(-0.66, 1.19), (-0.66, 0.74), (0.66, 0.74), (0.66, 1.19)]]))
             body.add(decal(shell, 'rear', rect(-0.13, 1.115, 0.13, 1.165), B.BLACK, 1, 2, thick=0.012))
-        body.add(decal(shell, 'rear', text('POLICE', 0, 0.94, 0.15), TEXT, 1, 3, maxlen=0.1))
+        body.add(decal(shell, 'rear', text('SWAT', 0, 0.98, 0.15), TEXT, 1, 3, maxlen=0.1))
+        body.add(decal(shell, 'rear', text('POLICE', 0, 0.87, 0.075), TEXT, 1, 3, maxlen=0.1))
         yb, zz = 0.72, B.rear_z(0, 0.70)
         body.add(bulk([[(x, yb - 0.20, zz + k + 0.10), (x, yb - 0.20, zz + k - 0.12), (x, yb - 0.03, zz + k - 0.17), (x, yb, zz + k - 0.15), (x, yb, zz + k + 0.10)]
                        for x, k in ((-1.03, 0.16), (-0.80, 0.02), (0, 0), (0.80, 0.02), (1.03, 0.16))], CHARCOAL))

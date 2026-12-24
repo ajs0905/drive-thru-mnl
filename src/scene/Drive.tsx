@@ -21,7 +21,7 @@
  * columns and gate posts in a third one (`posts`: the cops' feelers feel them, the camera
  * doesn't), their light posts, signs and gate arms knockable like the street furniture
  * (deckProps.ts), and the cars in their stalls pooled like the street's. For testing its
- * cars, `car` swaps the player's car (`?drive=` a cop or any player's car) and `lineup` parks the four cops
+ * cars, `car` swaps the player's car (`?drive=` a cop or any player's car) and `lineup` parks the cop cars
  * behind the start (`?cops`, CopLineup.tsx).
  *
  * The player's car is the one picked in the Showroom (`playerCar`, car/playerCars.ts).

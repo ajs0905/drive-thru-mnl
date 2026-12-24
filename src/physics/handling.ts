@@ -218,6 +218,21 @@ export const COP_HANDLING: Record<CopId, Handling> = {
     assists: COP_ASSISTS,
     drift: COP_DRIFT,
   }),
+  // Light and quick on its feet, its motor and battery low down.
+  'patrol-hatch': car(COPS['patrol-hatch'], {
+    cgHeight: 0.47,
+    cgZ: 0,
+    inertia: 1.1,
+    suspension: { ...SUSPENSION, rays: 3 },
+    steering: { ...STEERING, rate: 3.5 },
+    tires: { front: tire(1.13, 7, 0.8), rear: tire(1.15, 7, 0.8) },
+    engine: { torque: 235, idle: 900, peak: 4200, red: 6800, gears: [3.2, 2.1, 1.45, 1.1, 0.88], final: 3.9, reverse: 3.1, up: 6500, down: 2800, shift: 0.12, top: COPS['patrol-hatch'].tuning.topSpeed, reverseTop: 10 },
+    drive: { layout: 'fwd', front: 1 },
+    brakes: { force: 12500, front: 0.65, handbrake: 9500 },
+    aero: { drag: 0.4, downforce: 0.2 },
+    assists: COP_ASSISTS,
+    drift: COP_DRIFT,
+  }),
   // The fastest of them, and the one that corners best.
   'highway-sedan': car(COPS['highway-sedan'], {
     cgHeight: 0.5,
@@ -262,7 +277,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
     assists: { ...COP_ASSISTS, stability: 0.9 },
     drift: COP_DRIFT,
   }),
-  // The pickup: only goes one way, fast.
+  // Big and hard to move; at alert 5 on the sedans' tires (`COP_CHASERS`).
   'ram-pickup': car(COPS['ram-pickup'], {
     cgHeight: 0.78,
     cgZ: 0.15,
@@ -277,10 +292,26 @@ export const COP_HANDLING: Record<CopId, Handling> = {
     assists: { ...COP_ASSISTS, stability: 0.92 },
     drift: COP_DRIFT,
   }),
+  // The truck: only goes one way, fast.
+  'armored-truck': car(COPS['armored-truck'], {
+    cgHeight: 0.88,
+    cgZ: 0.05,
+    inertia: 1.2,
+    suspension: { ...SUV_SUSPENSION, antiRoll: [36000, 26000] },
+    steering: { ...STEERING, lock: 0.46, rate: 2.1 },
+    tires: { front: tire(1.0, 8, 0.8), rear: tire(1.03, 8, 0.8) },
+    engine: { torque: 1100, idle: 800, peak: 3600, red: 5600, gears: [3.4, 2.2, 1.5, 1.12, 0.9], final: 3.9, reverse: 3.2, up: 5300, down: 2200, shift: 0.24, top: COPS['armored-truck'].tuning.topSpeed, reverseTop: 8 },
+    drive: { layout: 'awd', front: 0.4 },
+    brakes: { force: 39000, front: 0.62, handbrake: 25000 },
+    aero: { drag: 0.85, downforce: 0.1 },
+    assists: { ...COP_ASSISTS, stability: 0.95 },
+    drift: COP_DRIFT,
+  }),
 };
 
-/** From level 5 the Heavy SUVs are the chasers: the Highway Sedan's tires and steering (kamote/ai/pace.ts `PACE.suvsFrom`). */
-export const COP_CHASER: Handling = { ...COP_HANDLING['heavy-suv'], tires: COP_HANDLING['highway-sedan'].tires, steering: COP_HANDLING['highway-sedan'].steering };
+const asChaser = (h: Handling): Handling => ({ ...h, tires: COP_HANDLING['highway-sedan'].tires, steering: COP_HANDLING['highway-sedan'].steering });
+/** From level 5 the Heavy SUVs and the pickups are the chasers: the Highway Sedan's tires and steering (kamote/ai/pace.ts `PACE.suvsFrom`). */
+export const COP_CHASERS: Partial<Record<CopId, Handling>> = { 'heavy-suv': asChaser(COP_HANDLING['heavy-suv']), 'ram-pickup': asChaser(COP_HANDLING['ram-pickup']) };
 
 /** Traffic on the test track: the plain sedan, calm. */
 export const TRAFFIC_HANDLING: Handling = car(SEDAN, {

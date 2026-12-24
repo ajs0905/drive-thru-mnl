@@ -13,7 +13,7 @@ import { PACE } from '../kamote/ai/pace';
 import { CAR_OPTIONS, CarModel, pullPerKg, type CarOptions } from './car';
 import { carOnBody } from './engines/rapier';
 import type { CopId } from '../car/cops';
-import { COP_CHASER, COP_HANDLING, PLAYER_HANDLING, type Handling } from './handling';
+import { COP_CHASERS, COP_HANDLING, PLAYER_HANDLING, type Handling } from './handling';
 import { unrotate, v3 } from './vec';
 import type { CarBody } from './world';
 
@@ -50,9 +50,9 @@ export function playerHandling(spec: CarSpec): Handling | null {
   return (PLAYER_HANDLING as Record<string, Handling>)[spec.id] ?? null;
 }
 
-/** A cop's handling (its chase pace and weight are on its own car model); a Heavy SUV as `chaser` at level 5 corners like the sedans. */
+/** A cop's handling (its chase pace and weight are on its own car model); a Heavy SUV or a pickup as `chaser` at level 5 corners like the sedans. */
 export function copHandling(kind: CopId, chaser = false): Handling {
-  return chaser && kind === 'heavy-suv' ? COP_CHASER : COP_HANDLING[kind];
+  return (chaser ? COP_CHASERS[kind] : undefined) ?? COP_HANDLING[kind];
 }
 
 /**

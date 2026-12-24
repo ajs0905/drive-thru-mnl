@@ -273,7 +273,7 @@ const CARDS: { title: string; body: ReactNode }[] = [
           </i>
         </span>
         <span>Slow down near a cop or get boxed in, and this bar fills up. Get away from the cops and it will drain back. A full bar means you're busted and will pay the fine.</span>
-        <span>In a MANHUNT, look out for the black pickup. If it hits you head on, your car is totaled and you pay the same fine.</span>
+        <span>In a MANHUNT, look out for the armored truck. If it hits you head on, your car is totaled and you pay the same fine.</span>
       </>
     ),
   },
