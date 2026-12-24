@@ -35,7 +35,7 @@ describe('the pace', () => {
   it("goes by the player's car: quicker cops for a quicker car, at every level", () => {
     for (const id of COP_IDS) {
       for (const level of [1, 2, 3, 4]) {
-        const tops = PLAYER_CAR_IDS.map((p) => pacedSpec(COPS[id], PLAYER_CARS[p], level).tuning.topSpeed);
+        const tops = [...PLAYER_CAR_IDS].sort((a, b) => PLAYER_CARS[a].tuning.topSpeed - PLAYER_CARS[b].tuning.topSpeed).map((p) => pacedSpec(COPS[id], PLAYER_CARS[p], level).tuning.topSpeed);
         expect(tops, `${id} at ${level}`).toEqual([...tops].sort((a, b) => a - b));
         // Next to the player it's a little quicker than them, never by much (the slowest car gets the closest to that).
         const super_ = pacedSpec(COPS[id], PLAYER_CARS.supercar, level).tuning.topSpeed / PLAYER_CARS.supercar.tuning.topSpeed;

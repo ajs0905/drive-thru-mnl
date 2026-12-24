@@ -1,27 +1,35 @@
 /**
- * The player's cars, the ones in the Showroom (game/cars.ts): three of IceMaan's free low
- * poly cars, converted by tools/cars/build.py (public/models/cars). Sizes and wheel spots
- * are measured from the model files (tests/playerModels.test.ts checks
- * they still match).
+ * The player's cars, the ones in the Showroom (game/cars.ts), all our own models
+ * (public/models/cars). Sizes and wheel spots are measured from the model files
+ * (tests/playerModels.test.ts checks they still match). Each is named after its plate, MNL
+ * and a number.
  *
  * Heights are in the car's frame, where the models are drawn as the cars sit at rest: the
  * springs give by `restLift` under the weight, so the ground is that far above the origin
- * (tools/cars/build.py SAG) and `wheelY` is the wheel radius (springs unloaded).
+ * and `wheelY` is the wheel radius (springs unloaded).
  *
- * The handling starts from the Sedan's (car/spec.ts, the test car the drive physics was
- * tuned on). Engine force is set against what the rear tires can take (drive force per rear
- * wheel over frictionSlip x a quarter of the weight, see car/cops.ts): under 1 pulls away
- * gently, about 1.1 is the Sedan's and the Supercar's hard launch. Brakes, reverse and the
- * handbrake scale with mass.
+ * How they drive is in physics/handling.ts. The numbers here (engine force, top speed, grip)
+ * are for the old ray-cast car (`?oldphysics`, car/vehicle.ts), and for the shares a chase's
+ * cops are paced by (kamote/ai/pace.ts). They start from the Sedan's (car/spec.ts, the test
+ * car the old physics was tuned on). Engine force is set against what the rear tires can
+ * take (drive force per rear wheel over frictionSlip x a quarter of the weight, see
+ * car/cops.ts): under 1 pulls away gently, about 1.1 is a hard launch. Brakes, reverse and
+ * the handbrake scale with mass.
  *
- * - Hot Hatch (the free starter, unupgraded): slower than the Sedan (119 km/h) and gentle
- *   off the line, but light and quick to turn.
- * - Compact Coupe: quicker (144 km/h), with a looser rear that swings out on the throttle.
- * - Supercar: the fastest, low and planted (187 km/h), a bit over a Highway Sedan's top speed.
+ * - `hot-hatch` (MNL 01, the free starter): light and quick to turn, not fast.
+ * - `jeepney` (MNL 14) and `fb-van` (MNL 13): slow, heavy and tall, slower than the starter.
+ * - `compact-coupe` (MNL 10): a rally sedan with all-wheel drive.
+ * - `sports-coupe` (MNL 06): light, with its power in the back wheels.
+ * - `muscle-car` (MNL 09): heavy and strong, with its power in the back wheels.
+ * - `supercar` (MNL 12): fast, low and planted.
+ * - `hypercar` (MNL 11): the fastest, with all-wheel drive.
+ *
+ * The starter, `compact-coupe` and `supercar` kept the ids of the cars they replaced, so a
+ * save that owned one of those owns the new one.
  */
 import { SEDAN, type CarSpec, type Tuning, type WheelSpec } from './spec';
 
-export type PlayerCarId = 'hot-hatch' | 'compact-coupe' | 'supercar';
+export type PlayerCarId = 'hot-hatch' | 'jeepney' | 'fb-van' | 'compact-coupe' | 'sports-coupe' | 'muscle-car' | 'supercar' | 'hypercar';
 
 /** Wheel centers from the model: track half widths and axles (z), front and rear. */
 function wheels(front: [number, number], rear: [number, number]): WheelSpec[] {
@@ -66,39 +74,99 @@ function player(
 export const PLAYER_CARS: Record<PlayerCarId, CarSpec> = {
   'hot-hatch': player(
     'hot-hatch',
-    { halfWidth: 0.91, halfLength: 2.13, bottom: 0.46, top: 1.07 },
+    { halfWidth: 0.85, halfLength: 1.87, bottom: 0.45, top: 1.06 },
     {
       mass: 1100,
-      cabin: { halfExtents: [0.79, 0.31, 1.55], y: 1.38, z: -0.47 },
+      cabin: { halfExtents: [0.7, 0.24, 1.33], y: 1.3, z: -0.37 },
       centerOfMassY: 0.5,
-      wheelRadius: 0.3312,
-      wheels: wheels([0.7806, 1.2701], [0.7842, -1.4097]),
+      wheelRadius: 0.325,
+      wheels: wheels([0.752, 1.2075], [0.768, -1.3525]),
     },
     { engineForce: 6400, topSpeed: 33, frictionSlip: 1.35, steerRate: 2.4, upshift: [7, 13, 19, 26] },
   ),
+  jeepney: player(
+    'jeepney',
+    { halfWidth: 0.96, halfLength: 2.87, bottom: 0.5, top: 1.36 },
+    {
+      mass: 2100,
+      cabin: { halfExtents: [0.86, 0.35, 2.04], y: 1.71, z: -0.68 },
+      centerOfMassY: 0.68,
+      wheelRadius: 0.37,
+      wheels: wheels([0.78, 2.1521], [0.85, -1.2799]),
+    },
+    { engineForce: 9000, topSpeed: 29, frictionSlip: 1.3, maxSteer: 0.5, steerRate: 1.8, upshift: [5, 10, 16, 23] },
+  ),
+  'fb-van': player(
+    'fb-van',
+    { halfWidth: 0.89, halfLength: 2.59, bottom: 0.48, top: 1.47 },
+    {
+      mass: 1500,
+      cabin: { halfExtents: [0.87, 0.38, 2.05], y: 1.85, z: -0.65 },
+      centerOfMassY: 0.62,
+      wheelRadius: 0.35,
+      wheels: wheels([0.752, 1.8621], [0.768, -1.2229]),
+    },
+    { engineForce: 7000, topSpeed: 31, frictionSlip: 1.3, steerRate: 2, upshift: [6, 11, 17, 24] },
+  ),
   'compact-coupe': player(
     'compact-coupe',
-    { halfWidth: 0.91, halfLength: 2.14, bottom: 0.46, top: 1.02 },
+    { halfWidth: 0.85, halfLength: 2.14, bottom: 0.46, top: 1.07 },
+    {
+      mass: 1400,
+      cabin: { halfExtents: [0.76, 0.23, 1.33], y: 1.3, z: -0.27 },
+      centerOfMassY: 0.5,
+      wheelRadius: 0.338,
+      wheels: wheels([0.762, 1.3135], [0.762, -1.3615]),
+    },
+    { engineForce: 9400, topSpeed: 40, frictionSlip: 1.4, sideFriction: 1.05, upshift: [8, 15, 23, 31] },
+  ),
+  'sports-coupe': player(
+    'sports-coupe',
+    { halfWidth: 0.85, halfLength: 1.99, bottom: 0.45, top: 0.98 },
     {
       mass: 1250,
-      cabin: { halfExtents: [0.77, 0.28, 1.45], y: 1.3, z: -0.49 },
-      centerOfMassY: 0.5,
-      wheelRadius: 0.3312,
-      wheels: wheels([0.7847, 1.3982], [0.7956, -1.3958]),
+      cabin: { halfExtents: [0.74, 0.2, 1.15], y: 1.17, z: -0.37 },
+      centerOfMassY: 0.48,
+      wheelRadius: 0.325,
+      wheels: wheels([0.754, 1.2734], [0.754, -1.3016]),
     },
-    { engineForce: 8100, topSpeed: 40, frictionSlip: 1.35, sustainGrip: 0.3, driftYaw: 2.0, driftPush: 6, upshift: [8, 15, 23, 31] },
+    { engineForce: 8700, topSpeed: 42, frictionSlip: 1.4, sideFriction: 1.05, steerRate: 2.4, upshift: [8, 16, 24, 33] },
+  ),
+  'muscle-car': player(
+    'muscle-car',
+    { halfWidth: 0.94, halfLength: 2.23, bottom: 0.46, top: 1.03 },
+    {
+      mass: 1650,
+      cabin: { halfExtents: [0.85, 0.22, 1.17], y: 1.25, z: -0.24 },
+      centerOfMassY: 0.5,
+      wheelRadius: 0.335,
+      wheels: wheels([0.8, 1.4046], [0.8, -1.3154]),
+    },
+    { engineForce: 12600, topSpeed: 46, frictionSlip: 1.45, sideFriction: 1.05, upshift: [9, 17, 26, 36] },
   ),
   supercar: player(
     'supercar',
-    { halfWidth: 0.93, halfLength: 2.21, bottom: 0.47, top: 0.95 },
+    { halfWidth: 0.92, halfLength: 2.08, bottom: 0.48, top: 0.92 },
     {
       mass: 1450,
-      cabin: { halfExtents: [0.79, 0.23, 1.47], y: 1.19, z: -0.18 },
-      centerOfMassY: 0.47,
-      wheelRadius: 0.345,
-      wheels: wheels([0.8052, 1.28], [0.7884, -1.4275]),
+      cabin: { halfExtents: [0.76, 0.2, 0.86], y: 1.12, z: 0.14 },
+      centerOfMassY: 0.46,
+      wheelRadius: 0.35,
+      wheels: wheels([0.788, 1.2905], [0.78, -1.4315]),
     },
     { engineForce: 12500, topSpeed: 52, frictionSlip: 1.6, sideFriction: 1.15, steerRate: 2.5, downforce: 3, upshift: [10, 19, 28, 37, 45] },
+  ),
+  hypercar: player(
+    'hypercar',
+    { halfWidth: 0.91, halfLength: 2.05, bottom: 0.47, top: 0.91 },
+    {
+      mass: 1350,
+      cabin: { halfExtents: [0.78, 0.19, 0.97], y: 1.1, z: -0.02 },
+      centerOfMassY: 0.45,
+      wheelRadius: 0.343,
+      wheels: wheels([0.778, 1.213], [0.786, -1.417]),
+    },
+    { engineForce: 13100, topSpeed: 55, frictionSlip: 1.75, sideFriction: 1.2, steerRate: 2.6, downforce: 3.5, upshift: [11, 21, 31, 41, 49] },
   ),
 };
 

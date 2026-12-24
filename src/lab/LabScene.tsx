@@ -11,7 +11,7 @@ import { CHASE, crashShake, damp, fadePunch, livelyFov, livelyPull, punchFor, ru
 import type { Drivable } from '../physics/drivable';
 import { rotate, v3 } from '../physics/vec';
 import { boxQuat } from '../physics/world';
-import { prepareCarModel, setBrakeLights, setReverseLights } from '../scene/carModel';
+import { poseCaliper, prepareCarModel, setBrakeLights, setReverseLights } from '../scene/carModel';
 import type { LabSession } from './session';
 import { PARKED_HALF, PROPS, TRACK_SIZE, type Track } from './track';
 
@@ -157,6 +157,7 @@ function CarView({ session, car, url, blue = false }: { session: LabSession; car
       if (!node) return;
       node.position.y = wheels[i].centerY;
       node.rotation.set(wheels[i].spin, wheels[i].steer, 0);
+      poseCaliper(model, w.name);
     });
     const t = car.telemetry();
     setBrakeLights(model, t.braking);
@@ -230,14 +231,6 @@ function Stepper({ session }: { session: LabSession }) {
   return null;
 }
 
-const MODEL: Record<string, string> = {
-  'hot-hatch': 'models/cars/hot-hatch.glb',
-  'compact-coupe': 'models/cars/compact-coupe.glb',
-  supercar: 'models/cars/supercar.glb',
-  'patrol-sedan': 'models/cops/patrol-sedan.glb',
-  'heavy-suv': 'models/cops/heavy-suv.glb',
-};
-
 export function LabScene({ session }: { session: LabSession }) {
   return (
     <>
@@ -249,8 +242,8 @@ export function LabScene({ session }: { session: LabSession }) {
       <Ground track={session.track} />
       <Fixed track={session.track} />
       <Loose session={session} />
-      <CarView session={session} car={session.player} url={`${BASE}${MODEL[session.settings.car] ?? session.player.handling.model}`} blue={!!session.player.handling.blueSirens} />
-      <CarView session={session} car={session.cop} url={`${BASE}${MODEL[session.settings.cop]}`} blue={session.settings.cop === 'heavy-suv'} />
+      <CarView session={session} car={session.player} url={`${BASE}${session.player.handling.model}`} blue={!!session.player.handling.blueSirens} />
+      <CarView session={session} car={session.cop} url={`${BASE}${session.cop.handling.model}`} blue={session.settings.cop === 'heavy-suv'} />
       {session.traffic.map((t, i) => (
         <CarView key={i} session={session} car={t.car} url={`${BASE}models/sedan.glb`} />
       ))}

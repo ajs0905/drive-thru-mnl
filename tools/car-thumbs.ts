@@ -3,7 +3,7 @@
  * PNG for the home screen, and bigger and from lower down for the Showroom, so neither
  * needs a second WebGL canvas (`npm run thumbs`).
  *
- * A tiny software renderer for the binary glTF files our model tools write (tools/cars,
+ * A tiny software renderer for the binary glTF files the game uses (the player's cars,
  * tools/cops: vertex colors and shine, indexed or not, parts placed by their nodes). Flat
  * Lambert shading with the game's sun direction, the same sky reflections as in the game
  * (scene/carShine.ts: clear coat on the paint, sky in the glass, bright rims), a soft
@@ -14,18 +14,15 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Color } from 'three';
+import { CARS } from '../src/game/cars';
 import { CAR_SHINE } from '../src/scene/carShine';
 import { STUDIO } from '../src/scene/looks';
 import { writePng } from './png';
 
 type V3 = [number, number, number];
 
-/** Which model each car in the Showroom uses (the player's cars, tools/cars/build.py). */
-const MODELS: Record<string, string> = {
-  'hot-hatch': 'public/models/cars/hot-hatch.glb',
-  'compact-coupe': 'public/models/cars/compact-coupe.glb',
-  supercar: 'public/models/cars/supercar.glb',
-};
+/** Which model each car in the Showroom uses. */
+const MODELS: Record<string, string> = Object.fromEntries(CARS.map((c) => [c.id, `public/models/cars/${c.id}.glb`]));
 
 interface View {
   /** The picture's size (px); it's drawn at 3x and filtered down. */

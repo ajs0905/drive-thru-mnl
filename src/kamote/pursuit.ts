@@ -191,6 +191,8 @@ export interface Moving {
   p: Point;
   heading: number;
   speed: number;
+  /** Half its length (m), where it's known: a PIT and a shunt go for its rear end (kamote/ai/moves.ts `PURSUIT_MOVES.half`). */
+  half?: number;
 }
 
 /**

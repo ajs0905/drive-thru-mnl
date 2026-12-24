@@ -32,7 +32,8 @@ export const TACTICS = {
  * - `pit`: no push at once: the cop has to lean on the car's side behind its middle (`behind`
  *   m) and keep at it. The pressure builds over `takes` s of that (quicker the harder it drives
  *   in, by `speed` m/s, and the heavier it is, within `weight`), pushing the tail out by up to
- *   `lean` m/s^2 (at least `at` m back), and is gone `fades` s after they part. Steering
+ *   `lean` m/s^2 (at least `at` m back; that's for a car that resists turning by `turn` m^2 for
+ *   its weight, less on a shorter one and more on a longer one, within `size`), and is gone `fades` s after they part. Steering
  *   against it takes up to `fight` of that away. A tap is a nudge the tires hold; only at full pressure do the car's assists let it go round (`loose` s).
  * - `swipe`, `ram`: sideways, `share` of the way from the middle to where it touches (a door,
  *   not a corner: it's shoved more than turned); a ram rolls it too.
@@ -44,7 +45,7 @@ export const TACTICS = {
  *   letting go for `loose` s. No push of its own.
  */
 export const PUSH = {
-  pit: { lean: [6, 7, 8, 9, 9.5], takes: [1.1, 0.98, 0.88, 0.8, 0.75], fades: 0.35, fight: 0.75, behind: -0.4, at: -1.3, loose: [0.2, 0.25, 0.3, 0.35, 0.38], speed: 3, weight: [0.75, 1.35] as [number, number] },
+  pit: { lean: [6, 7, 8, 9, 9.5], takes: [1.1, 0.98, 0.88, 0.8, 0.75], fades: 0.35, fight: 0.75, behind: -0.4, at: -1.3, loose: [0.2, 0.25, 0.3, 0.35, 0.38], speed: 3, weight: [0.75, 1.35] as [number, number], turn: 2.1, size: [0.75, 1.5] as [number, number] },
   swipe: { push: [1, 1.4, 1.8, 2.2, 2.4], share: 0.35 },
   ram: { push: [2.4, 2.8, 3.2, 3.8, 4], roll: [1.6, 2, 2.6, 3.2, 3.4], share: 0.35 },
   shunt: { push: [0.6, 1, 1.4, 1.8, 2], at: -1.8 },

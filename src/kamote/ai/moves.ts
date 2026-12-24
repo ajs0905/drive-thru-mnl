@@ -26,6 +26,8 @@ export type MoveName = 'shunt' | 'pit' | 'swipe' | 'ram' | 'pin' | 'intercept';
  */
 export const PURSUIT_MOVES = {
   same: 0.8,
+  /** Half the length (m) of the car the PIT's and the shunt's spots were set on: a longer one's rear end is that much further back. */
+  half: 2.13,
   shunt: { along: [-14, -3] as [number, number], side: [0, 2] as [number, number], speed: 8, for: 1.6, push: 4 },
   pit: { along: [-9.5, -1] as [number, number], side: [0.3, 5] as [number, number], speed: 8, for: 3.6, push: 2.5, corner: 0.35, beside: -3.8, clear: 2.2, reach: 6 },
   swipe: { along: [-4.5, 4] as [number, number], side: [1.2, 6.5] as [number, number], speed: 6, for: 1.3, push: 1.5 },

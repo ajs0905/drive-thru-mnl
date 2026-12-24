@@ -21,6 +21,8 @@
  * Looking back (held, `viewDirection`): the same view turned round, in front of the car
  * looking back past it at what's behind, at once and back at once when let go.
  */
+import type { CarSpec } from './spec';
+
 export type Vec3 = [number, number, number];
 
 export interface ChaseView {
@@ -89,17 +91,40 @@ export const LOW_CEILING = { from: 1.2, probe: 3.1, margin: 0.5, distance: 5.4, 
  * The chase view `view` under a low ceiling (three.js y of its underside), `t` of the way
  * (0: the usual view, 1: all the way in). The car faces ground direction (fx, fz).
  */
-export function lowCeilingView(view: ChaseView, car: Vec3, fx: number, fz: number, ceiling: number, t: number): ChaseView {
+export function lowCeilingView(view: ChaseView, car: Vec3, fx: number, fz: number, ceiling: number, t: number, room: Room = NO_ROOM): ChaseView {
   const L = LOW_CEILING;
   const k = Math.max(0, Math.min(1, t));
   if (k === 0) return view;
   const len = Math.hypot(fx, fz) || 1;
   const [dx, dz] = [fx / len, fz / len];
   const mix = (a: Vec3, b: Vec3): Vec3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-  const position = mix(view.position, [car[0] - dx * L.distance, car[1] + L.height, car[2] - dz * L.distance]);
-  const lookAt = mix(view.lookAt, [car[0] + dx * CHASE.lookAhead, car[1] + L.lookHeight, car[2] + dz * CHASE.lookAhead]);
+  const low = roomier({ position: [car[0] - dx * L.distance, car[1] + L.height, car[2] - dz * L.distance], lookAt: [car[0] + dx * CHASE.lookAhead, car[1] + L.lookHeight, car[2] + dz * CHASE.lookAhead] }, dx, dz, room);
+  const position = mix(view.position, low.position);
+  const lookAt = mix(view.lookAt, low.lookAt);
   position[1] -= Math.max(0, position[1] - (ceiling - L.margin)) * k;
   return { position, lookAt };
+}
+
+/** More room for a long or tall car: the camera this much further back, and higher (m). */
+export interface Room {
+  back: number;
+  up: number;
+}
+const NO_ROOM: Room = { back: 0, up: 0 };
+
+/** The room a car needs: a van or a jeepney is longer and taller than the cars the view was set on (half length and roof, m), and would fill it. */
+export const ROOMY = { half: 2.25, roof: 1.55, back: 1.4, look: 0.45 };
+export function roomFor(car: Pick<CarSpec, 'halfExtents' | 'colliderY' | 'cabin'>): Room {
+  const roof = car.cabin ? car.cabin.y + car.cabin.halfExtents[1] : car.colliderY + car.halfExtents[1];
+  return { back: Math.max(0, car.halfExtents[2] - ROOMY.half) * ROOMY.back, up: Math.max(0, roof - ROOMY.roof) };
+}
+
+/** `view` with that room, facing ground direction (fx, fz); it looks a little higher too. */
+export function roomier(view: ChaseView, fx: number, fz: number, room: Room): ChaseView {
+  if (room.back === 0 && room.up === 0) return view;
+  const len = Math.hypot(fx, fz) || 1;
+  const [[x, y, z], [lx, ly, lz]] = [view.position, view.lookAt];
+  return { position: [x - (fx / len) * room.back, y + room.up, z - (fz / len) * room.back], lookAt: [lx, ly + room.up * ROOMY.look, lz] };
 }
 
 /**

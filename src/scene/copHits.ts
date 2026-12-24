@@ -91,7 +91,9 @@ export function leanPit(world: RAPIER.World, cop: RAPIER.RigidBody, player: RAPI
   // The nose goes toward the cop as the tail goes away from it: steering away from the cop holds it.
   const held = 1 - P.fight * Math.min(1, Math.max(0, -side * steer));
   const now = Math.min(1, pressure + (dt / pushAt(P.takes, level)) * weight * held * Math.min(1.5, 0.7 + into / P.speed));
-  pushCar(player, Math.min(touch.along, P.at), 0, -side * pushAt(P.lean, level) * now * weight * held * dt);
+  // The same turn on a short car as on a long one.
+  const size = Math.min(P.size[1], Math.max(P.size[0], player.principalInertia().y / player.mass() / P.turn));
+  pushCar(player, Math.min(touch.along, P.at), 0, -side * pushAt(P.lean, level) * now * weight * held * size * dt);
   if (now >= 1) knockedAbout(player, pushAt(P.loose, level));
   return now;
 }

@@ -7,6 +7,7 @@
 import { Canvas } from '@react-three/fiber';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { KEY_BINDINGS } from '../car/controls';
+import { CARS as CARS_FOR_SALE } from '../game/cars';
 import { CAR_OPTIONS, type CarOptions, type Setup, type Tweaks } from '../physics/car';
 import type { DriveLayout } from '../physics/handling';
 import { TouchControls } from '../ui/TouchControls';
@@ -18,9 +19,7 @@ import './lab.css';
 const TOUCH = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 
 const CARS: [string, string][] = [
-  ['hot-hatch', 'Hot Hatch'],
-  ['compact-coupe', 'Compact Coupe'],
-  ['supercar', 'Supercar'],
+  ...CARS_FOR_SALE.map((c): [string, string] => [c.id, c.name]),
   ['patrol-sedan', 'Patrol Sedan'],
   ['heavy-suv', 'Heavy SUV'],
 ];

@@ -60,6 +60,8 @@ export interface CarModel {
   /** The body (with its lamps), posed separately from the wheels for pitch and roll. */
   body: Object3D;
   wheels: Record<WheelName, Object3D>;
+  /** The brake calipers, on the cars that have them: they go up and down and steer with their wheel, without spinning (`poseCaliper`). */
+  calipers: Partial<Record<WheelName, Object3D>>;
   lamps: { head: MeshLambertMaterial; tail: MeshLambertMaterial; reverse: MeshBasicMaterial; running: MeshLambertMaterial | null };
   halos: { head: Sprite[]; tail: Sprite[]; reverse: Sprite[] };
   /** How far into a flash the lamps are (0..1), x on the car's left and y on its right (car/sirens.ts `lampFlash`); for the reverse lights, how lit each is. */
@@ -200,16 +202,20 @@ export function prepareCarModel(scene: Object3D, studio = false, blueSirens = fa
   };
   const sirens = { red: sirenLamp('sirenRed', sirenRed, redHalo), blue: sirenLamp('sirenBlue', sirenBlue, blueHalo) };
   const wheels = {} as Record<WheelName, Object3D>;
+  const calipers: CarModel['calipers'] = {};
   for (const name of WHEEL_NAMES) {
     const wheel = root.getObjectByName(name);
     if (!wheel) throw new Error(`car model has no ${name}`);
     wheel.rotation.order = 'YXZ'; // steer around the vertical, then spin around the axle
     wheels[name] = wheel;
+    const caliper = root.getObjectByName(name.replace('wheel', 'caliper'));
+    if (caliper) calipers[name] = caliper;
   }
   return {
     root,
     body,
     wheels,
+    calipers,
     lamps: { head, tail, reverse, running },
     halos,
     flash,
@@ -264,6 +270,14 @@ export function setLampFlash(model: CarModel, flash: LampFlash, reversing: boole
   if (reversing) return;
   model.flash.reverse.set(flash.white[0], flash.white[1]);
   if (model.reverseLens) model.reverseLens.visible = Math.max(flash.white[0], flash.white[1]) >= 0.5;
+}
+
+/** Puts a wheel's brake caliper, if it has one, where its wheel is: the same height and steering, no spin. */
+export function poseCaliper(model: CarModel, name: WheelName) {
+  const caliper = model.calipers[name];
+  if (!caliper) return;
+  caliper.position.y = model.wheels[name].position.y;
+  caliper.rotation.y = model.wheels[name].rotation.y;
 }
 
 /** Brake lights on or off. */

@@ -116,7 +116,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Main chunk | 467 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
 | Drive chunks | 895 KB gzipped | The drive (65 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
 | Map file (`bgc.json`) | 3.35 MB, 806 KB gzipped | Rebuilt byte for byte in CI |
-| First visit | About 2.4 MB compressed | Scripts, map, models and the menu picture; return visits re-download only what changed |
+| First visit | About 3.4 MB compressed | Scripts, map, models, the cars' pictures and the menu picture; return visits re-download only what changed |
 | Pipeline | 18 steps, under 15 s | Node + TypeScript, run by the developer, never by players |
 
 **World data**
@@ -147,7 +147,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1376 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1433 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 
@@ -255,7 +255,7 @@ Three.js via React Three Fiber, TypeScript and Vite; Rapier physics via `@react-
 - Code: **MIT License**, see [LICENSE](LICENSE)
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License (ODbL); the processed map in `public/data/` is a derived database under the same license
 - Polygon triangulation: [earcut](https://github.com/mapbox/earcut)
-- Cars: the Hot Hatch, Compact Coupe and Supercar you drive are free low poly cars by [IceMaan](https://icemaan.itch.io/) (CC0), converted with `tools/cars/build.py`; the six traffic and parked models are from the [Free Low Poly Vehicles Pack](https://rgsdev.itch.io/free-low-poly-vehicles-pack) by Rgsdev (CC0), converted with `tools/parked-cars-to-glb.ts`
+- Cars: the eight you drive are original models made for this game; the six traffic and parked models are from the [Free Low Poly Vehicles Pack](https://rgsdev.itch.io/free-low-poly-vehicles-pack) by Rgsdev (CC0), converted with `tools/parked-cars-to-glb.ts`
 - Traffic cone and concrete barrier: [City Kit Roads](https://kenney.nl/assets/city-kit-roads) by Kenney (CC0), baked with `tools/kenney-to-ts.ts`
 - Dumpster, work light, traffic light heads, planter and kiosk awning: [City Kit Roads](https://kenney.nl/assets/city-kit-roads), [City Kit Suburban](https://kenney.nl/assets/city-kit-suburban) and [City Kit Commercial](https://kenney.nl/assets/city-kit-commercial) by Kenney (CC0), merged with the props built in code into `public/models/props.glb` by `tools/props-to-glb.ts`
 - Font: [Overpass](https://github.com/RedHatOfficial/Overpass) by The Overpass Project Authors (SIL Open Font License 1.1), bundled through [Fontsource](https://fontsource.org/fonts/overpass)

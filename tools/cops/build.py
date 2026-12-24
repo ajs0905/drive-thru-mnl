@@ -58,7 +58,7 @@ CHROME = '#c6cad0'
 STEEL = '#9aa0a8'
 
 BEZEL = '#1a1d24'  # lamp housings and the trim that ties them to the grille
-PLATE = '#e8e8e2'  # number plates, as on the player's cars (tools/cars/plates.py)
+PLATE = '#e8e8e2'  # number plates, as on the player's cars
 SMOKE = '#1b1216'  # tail lamp borders
 CLAD = '#1f2226'   # side skirts and cladding
 CHARCOAL = '#2c2f34'  # the steel bumpers
@@ -467,7 +467,7 @@ def assemble(name, spec, colorize, wheel_pos, wheel_kw, parts_fn, outdir):
             wn[id(m)] = auto_smooth(m.t, 40)
         parts[wname] = (m.t, m.c, m.s, wn[id(m)])
         tree.append((wname, p, []))
-    # Drawn as it sits at rest in the game: the springs give by SAG under the weight (like tools/cars/build.py).
+    # Drawn as it sits at rest in the game: the springs give by SAG under the weight (like the player's cars).
     sag = np.array([0, spec.get('sag', 0.0818), 0])
     wheel_names = set(wh)
     parts = {k: (v[0] * SCALE + (0 if k in wheel_names else sag),) + tuple(v[1:]) for k, v in parts.items()}

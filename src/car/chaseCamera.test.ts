@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, LIVELY, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, rumbleOffset, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection } from './chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, LIVELY, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, rumbleOffset, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, roomFor, roomier } from './chaseCamera';
+import { PLAYER_CARS } from './playerCars';
 
 describe('looking back', () => {
   it('turns the view round: in front of the car, looking back past it', () => {
@@ -220,5 +221,22 @@ describe('the livelier camera', () => {
     let t = 0;
     for (let i = 0; i < 120; i++) t = stepTilt(t, 30, 1 / 60);
     expect((t * 180) / Math.PI).toBeCloseTo(LIVELY.tilt.most, 1);
+  });
+});
+
+describe('room for the tall ones', () => {
+  it('leaves the view as it is behind a car, and goes back and up behind the van and the jeepney, over their roofs', () => {
+    for (const spec of Object.values(PLAYER_CARS)) {
+      const room = roomFor(spec);
+      const usual = chaseView([0, 0, 0], 0, 1, 10);
+      const view = roomier(usual, 0, 1, room);
+      const roof = spec.cabin!.y + spec.cabin!.halfExtents[1];
+      if (roof < 1.6) expect(view, spec.id).toEqual(usual);
+      else {
+        expect(view.position[1], spec.id).toBeGreaterThan(roof + 0.8);
+        // As far behind its back bumper as behind a car's, or nearly.
+        expect(-view.position[2] - spec.halfExtents[2], spec.id).toBeGreaterThan(-usual.position[2] - 2.25 - 0.01);
+      }
+    }
   });
 });

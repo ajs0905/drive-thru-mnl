@@ -1,8 +1,8 @@
 /**
- * The cars the player can drive and what they cost in pesos earned from runs. The Hot Hatch
- * is the free starter. The others are pre-tuned (no upgrades or paint), listed with their
- * pictures; a car that isn't `ready` is shown but locked. Their models and handling are in
- * car/playerCars.ts, under the same ids.
+ * The cars the player can drive and what they cost in pesos earned from runs, cheapest
+ * first: MNL 01 is the free starter. They go by their plates, MNL and a number. Listed with
+ * their pictures; a car that isn't `ready` is shown but locked. Their models are in
+ * car/playerCars.ts and how they drive in physics/handling.ts, under the same ids.
  */
 export interface CarDef {
   id: string;
@@ -17,9 +17,14 @@ export interface CarDef {
 }
 
 export const CARS: CarDef[] = [
-  { id: 'hot-hatch', name: 'Hot Hatch', price: 0, blurb: "A light, nimble hatchback that's easy to drive and quick to turn, a good car for learning the streets of the city.", ready: true, picture: 'models/cars/hot-hatch.png' },
-  { id: 'compact-coupe', name: 'Compact Coupe', price: 20000, blurb: 'A quicker coupe with its power in the back wheels, fast on the straights but ready to swing its tail out if you floor it in a turn.', ready: true, picture: 'models/cars/compact-coupe.png' },
-  { id: 'supercar', name: 'Supercar', price: 50000, blurb: 'The fastest car in the city, low and planted with grip to spare, quick enough to stay ahead of the fastest cops.', ready: true, picture: 'models/cars/supercar.png' },
+  { id: 'hot-hatch', name: 'MNL 01', price: 0, blurb: "A light hot hatch that's easy to drive and quick to turn, a good car for learning the streets of the city.", ready: true, picture: 'models/cars/hot-hatch.png' },
+  { id: 'jeepney', name: 'MNL 14', price: 5000, blurb: "A passenger jeepney, long, heavy and slower than the car you start with, but nothing else looks like it.", ready: true, picture: 'models/cars/jeepney.png' },
+  { id: 'fb-van', name: 'MNL 13', price: 12000, blurb: "A delivery van with a big box on the back, slow but handier than it looks.", ready: true, picture: 'models/cars/fb-van.png' },
+  { id: 'compact-coupe', name: 'MNL 10', price: 24000, blurb: "A rally sedan with all-wheel drive, quick off the line and steady out of a corner.", ready: true, picture: 'models/cars/compact-coupe.png' },
+  { id: 'sports-coupe', name: 'MNL 06', price: 45000, blurb: "A light sports coupe with its power in the back wheels, the liveliest one to throw into a turn.", ready: true, picture: 'models/cars/sports-coupe.png' },
+  { id: 'muscle-car', name: 'MNL 09', price: 66000, blurb: "A heavy muscle car with a big engine, made for long straights more than tight corners.", ready: true, picture: 'models/cars/muscle-car.png' },
+  { id: 'supercar', name: 'MNL 12', price: 92000, blurb: "A low, planted supercar with grip to spare, quick enough to leave most of the city behind.", ready: true, picture: 'models/cars/supercar.png' },
+  { id: 'hypercar', name: 'MNL 11', price: 120000, blurb: "The fastest car in the city, with all-wheel drive and the best grip and brakes of them all.", ready: true, picture: 'models/cars/hypercar.png' },
 ];
 
 export const CAR_IDS = new Set(CARS.map((c) => c.id));

@@ -16,7 +16,8 @@ const turn = (deg: number) => ((deg % 360) + 360) % 360;
 function Model({ id, angle }: { id: string; angle: number }) {
   const spec = playerSpec(id);
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}${spec.model}`);
-  const invalidate = useThree((s) => s.invalidate);
+  const { invalidate, camera } = useThree();
+  const [half, roof] = [spec.halfExtents[2], spec.cabin ? spec.cabin.y + spec.cabin.halfExtents[1] : 1.5];
   const model = useMemo(() => {
     const m = prepareCarModel(gltf.scene, true);
     // No lamp glows: they're made for the street.
@@ -24,11 +25,18 @@ function Model({ id, angle }: { id: string; angle: number }) {
     return m;
   }, [gltf]);
   useEffect(() => () => model.dispose(), [model]);
+  // Further back for a tall or long one, looking at its middle.
+  useEffect(() => {
+    const back = Math.max(1, roof / 1.75, half / 2.35);
+    camera.position.set(0, 1.5 * back, 8.6 * back);
+    camera.lookAt(0, Math.max(0.62, roof * 0.45), 0);
+    invalidate();
+  }, [camera, half, roof, invalidate]);
   useEffect(() => invalidate(), [angle, model, invalidate]);
   return (
     <group rotation-y={((angle - 48) * Math.PI) / 180}>
       <primitive object={model.root} />
-      <mesh rotation-x={-Math.PI / 2} position-y={0.005} scale={[1.15, 2.4, 1]}>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.005} scale={[spec.halfExtents[0] + 0.25, half + 0.27, 1]}>
         <circleGeometry args={[1, 40]} />
         <meshBasicMaterial color="#0e0f11" />
       </mesh>
@@ -69,7 +77,7 @@ export default function CarViewer({ car, onClose }: { car: CarDef; onClose: () =
           drag.current = null;
         }}
       >
-        <Canvas frameloop="demand" dpr={[1, 2]} resize={{ offsetSize: true }} camera={{ position: [0, 1.5, 8.6], fov: 20 }} onCreated={({ camera }) => camera.lookAt(0, 0.62, 0)}>
+        <Canvas frameloop="demand" dpr={[1, 2]} resize={{ offsetSize: true }} camera={{ position: [0, 1.5, 8.6], fov: 20 }}>
           <ambientLight intensity={1.5} />
           <directionalLight position={[3, 6, 5]} intensity={2.4} />
           <Suspense fallback={null}>

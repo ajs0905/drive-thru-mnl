@@ -48,7 +48,7 @@ After the car is put together it's shaped as one piece (`sculpt` in each car, `g
 the cabin's height, hollow doors under a sharp shoulder, sills tucked under, fenders swelling
 over the wheels, corners and nose pulled round, a raised hood. The livery and lamps are then
 laid back on the shaped body (`geom.snap`), cut finer only where it bends under them. The
-bodies are drawn as they sit on their springs (`sag`, like the player's cars in `tools/cars`).
+bodies are drawn as they sit on their springs (`sag`, like the player's cars).
 
 Needs Python 3 with numpy, scipy and Pillow (`python3 -m pip install numpy scipy pillow`).
 

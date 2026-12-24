@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { DriveInput } from '../car/controls';
 import { COPS, type CopId } from '../car/cops';
 import { PARKED_MODELS } from '../car/parked';
-import { PLAYER_CARS } from '../car/playerCars';
+import { PLAYER_CAR_IDS, PLAYER_CARS, type PlayerCarId } from '../car/playerCars';
 import { sideRoll, TAKEDOWN, WEIGHT, weightFor } from '../kamote/takedowns';
 import { copHandling, copPace, GameCar, playerHandling, steeringOf } from '../physics/playerCar';
 import { newDriver } from '../kamote/ai/driver';
@@ -44,7 +44,7 @@ function put(car: GameCar, x: number, z: number, yaw: number, kmh: number) {
 }
 
 const newBody = (world: RAPIER.World) => world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, GROUND, 0).setCcdEnabled(true).setCanSleep(false));
-const playerCar = (world: RAPIER.World) => new GameCar(RAPIER, world, newBody(world), playerHandling(PLAYER_CARS['hot-hatch'])!);
+const playerCar = (world: RAPIER.World, id: PlayerCarId = 'hot-hatch') => new GameCar(RAPIER, world, newBody(world), playerHandling(PLAYER_CARS[id])!);
 
 function copCar(world: RAPIER.World, kind: CopId, weight: number) {
   const car = new GameCar(RAPIER, world, newBody(world), copHandling(kind), WEIGHT.base);
@@ -144,18 +144,18 @@ describe("a cop's PIT", () => {
    * whether it had its grip back at the end. `tap`: it lets go after 8 steps of touching.
    * The player does nothing, steers against it, or only catches the slide after.
    */
-  function pit(level: number, me: Player, tap = false) {
+  function pit(level: number, me: Player, tap = false, id: PlayerCarId = 'hot-hatch') {
     const world = flat();
     const kind = 'highway-sedan';
-    const player = playerCar(world);
+    const player = playerCar(world, id);
     const cop = copCar(world, kind, weightFor(kind, 'attack'));
-    const paced = pacedSpec(COPS[kind], PLAYER_CARS['hot-hatch'], level);
-    cop.model.pace = copPace(paced, COPS[kind], PLAYER_CARS['hot-hatch'], copHandling(kind));
+    const paced = pacedSpec(COPS[kind], PLAYER_CARS[id], level);
+    cop.model.pace = copPace(paced, COPS[kind], PLAYER_CARS[id], copHandling(kind));
     put(player, 0, 0, 0, 60);
     put(cop, 2.6, -7, 0, 60);
     const d = newDriver();
     const out: DriveInput = { ...COAST };
-    const mapped = (b: RAPIER.RigidBody, car: GameCar) => ({ p: [b.translation().x, -b.translation().z] as [number, number], heading: yawOf(b) - Math.PI / 2, speed: car.speed() });
+    const mapped = (b: RAPIER.RigidBody, car: GameCar) => ({ p: [b.translation().x, -b.translation().z] as [number, number], heading: yawOf(b) - Math.PI / 2, speed: car.speed(), half: car === player ? PLAYER_CARS[id].halfExtents[2] : undefined });
     let [lean, most, turned, slid, touched, went, first] = [0, 0, 0, 0, 0, -1, -1];
     for (let i = 0; i < 300; i++) {
       const slip = slipOf(player.body);
@@ -203,6 +203,14 @@ describe("a cop's PIT", () => {
       expect(p.slid).toBeGreaterThan(40);
     }
     expect(high.after!).toBeLessThan(low.after!);
+  });
+
+  it.each(PLAYER_CAR_IDS)('finds the rear corner of every car, short or long, and turns it (%s)', (id) => {
+    const p = pit(3, 'nothing', false, id);
+    expect(p.after).toBeGreaterThan(0.45);
+    expect(p.after).toBeLessThan(1);
+    expect(p.slid).toBeGreaterThan(30);
+    expect(pit(3, 'against', false, id).after).toBeNull();
   });
 
   it.each([2, 3, 4])('is held off by steering against it (alert %i)', (level) => {

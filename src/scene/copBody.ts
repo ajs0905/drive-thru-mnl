@@ -435,7 +435,7 @@ export class CopBody {
     const cop = { p: [t.x, -t.z] as [number, number], heading, speed: this.speed() };
     const car = session.car;
     // The way the player is going (backing up: turned round), kamote/pursuit.ts `travelling`.
-    const player = travelling({ p: [car.x, car.y] as [number, number], heading: car.heading, speed: car.speed });
+    const player: Moving = travelling<Moving>({ p: [car.x, car.y], heading: car.heading, speed: car.speed, half: (session.spec ?? spec).halfExtents[2] });
     if (unit.kind === WRECKER) this.wreckPlayer(cop, player);
     let input: DriveInput = PARKED;
     /** Its car this step: its own off duty, at the chase's pace in one. */

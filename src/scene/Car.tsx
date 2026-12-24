@@ -26,7 +26,7 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { kick, STILL, stepBody } from '../car/bodyMotion';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, rumbleOffset, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, type Spring, type Vec3 } from '../car/chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, roomFor, roomier, rumbleOffset, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, type Spring, type Vec3 } from '../car/chaseCamera';
 import { GameCar, NEW_LIFT, playerHandling } from '../physics/playerCar';
 import { OLD_PHYSICS } from './physicsChoice';
 import { DECK } from '../geometry/parkingDecks';
@@ -39,7 +39,7 @@ import { crashRollStep, newCrashRoll, TAKEDOWN, WRECK_VIEW, wreckView } from '..
 import { KAMOTE } from '../kamote/violations';
 import { isCarBody, PARKED_BODY } from '../car/parked';
 import { setCarIndoor } from './carShine';
-import { blinkAfterReset, contactShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
+import { blinkAfterReset, contactShadow, placeShadow, placeSunShadow, poseBody, poseCaliper, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
 import { CarSurroundings } from './carSurroundings';
 import { WEATHER } from './weather';
 import { lampsOn } from './lightMaterials';
@@ -113,6 +113,7 @@ export function Car({
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}${spec.model}`);
   const model = useMemo(() => prepareCarModel(gltf.scene), [gltf]);
   const glow = useMemo(() => ({ red: 0, blue: 0 }), []);
+  const room = useMemo(() => roomFor(spec), [spec]);
   const shadow = useMemo(() => contactShadow(spec), [spec]);
   const sunShadow = useMemo(() => sunShadowMesh(), []);
   const around = useMemo(() => new CarSurroundings(), []);
@@ -323,6 +324,7 @@ export function Car({
         node.position.y = wheelHardPoint(spec, w)[1] - (vc.wheelSuspensionLength(i) ?? spec.tuning.suspensionRest);
         node.rotation.set(vc.wheelRotation(i) ?? 0, vc.wheelSteering(i) ?? 0, 0);
       }
+      poseCaliper(model, w.name);
     });
 
     // Blinking for a moment after a reset (not with reduced motion: a time before the reset shows the car).
@@ -382,6 +384,7 @@ export function Car({
     } else v.side = 0;
     // New physics: the livelier view, on a soft spring over the car's height, in a little at each upshift and on a crash.
     let cam = car ? livelyView([v.pos.x, v.height.y, v.pos.z], lx, lz, v.speed, v.pull - shiftIn(v.time - v.shiftAt) - v.punch) : chaseView([v.pos.x, v.pos.y, v.pos.z], lx, lz, v.speed, v.pull);
+    cam = roomier(cam, lx, lz, room);
     // Under a low ceiling (a parking deck's slab over the car or over where the camera would
     // be): in close and low, under it.
     const overhead = ceilings?.current;
@@ -406,7 +409,7 @@ export function Car({
     }
     if (ceiling < Infinity) v.ceiling = ceiling;
     v.low += ((ceiling < Infinity ? 1 : 0) - v.low) * (first ? 1 : damp(LOW_CEILING.rate, dt));
-    if (v.low > 0.001) cam = lowCeilingView(cam, [v.pos.x, v.pos.y, v.pos.z], lx, lz, v.ceiling, v.low);
+    if (v.low > 0.001) cam = lowCeilingView(cam, [v.pos.x, v.pos.y, v.pos.z], lx, lz, v.ceiling, v.low, room);
     // Under a deck the car takes the parking's light, not the sun's.
     setCarIndoor(model.shell, v.low);
     // Keep buildings and walls from coming between the car and the camera (thin posts and
@@ -425,7 +428,7 @@ export function Car({
     const [shx, shy] = shakeOffset(v.shake, state.clock.elapsedTime);
     const [rx, ry] = car ? rumbleOffset(v.speed, state.clock.elapsedTime) : [0, 0];
     const [sx, sy] = [shx + rx, shy + ry];
-    camera.position.set(from.x + dir.x * v.clip - dir.z * sx, from.y + dir.y * v.clip + sy + compressedLift(v.clip), from.z + dir.z * v.clip + dir.x * sx);
+    camera.position.set(from.x + dir.x * v.clip - dir.z * sx, from.y + dir.y * v.clip + sy + compressedLift(v.clip - room.back), from.z + dir.z * v.clip + dir.x * sx);
     camera.lookAt(...cam.lookAt);
     // Leaning slightly into turns (new physics, not looking back or in a wreck).
     if (v.tilt && !swing && !(s.keys.lookBack || (session?.touch.lookBack ?? false))) camera.rotateZ(-v.tilt);

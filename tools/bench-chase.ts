@@ -11,7 +11,7 @@ import { runChase, type ChaseStats } from './chaseSim';
 import { loadRapier } from './rapierNode';
 
 const [levels = '1,2,3,4,5', cars = 'hot-hatch,supercar', seeds = '2', seconds = '140', street = 'street', physics = 'new'] = process.argv.slice(2);
-const PACE: Record<PlayerCarId, number> = { 'hot-hatch': 24, 'compact-coupe': 28, supercar: 34 };
+const PACE: Record<PlayerCarId, number> = { 'hot-hatch': 24, jeepney: 20, 'fb-van': 21, 'compact-coupe': 28, 'sports-coupe': 29, 'muscle-car': 31, supercar: 34, hypercar: 36 };
 const map = JSON.parse(readFileSync('public/data/bgc.json', 'utf8')) as MapData;
 const rapier = await loadRapier();
 const show = (s: ChaseStats) =>

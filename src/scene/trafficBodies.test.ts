@@ -188,8 +188,8 @@ describe('traffic on the new car physics', () => {
     expect(highest).toBeLessThan(0.15);
   });
 
-  it('rocks from a hit in its side at 50 km/h, and goes over from one at 90', () => {
-    for (const [kmh, over] of [[50, false], [90, true]] as const) {
+  it('rocks from a hit in its side at 50 km/h, and goes over from one at 100', () => {
+    for (const [kmh, over] of [[50, false], [100, true]] as const) {
       const { player, bodies, step, a, car } = hatch('side', 0);
       aim(player, a, 0, 3.6, 0, kmh / 3.6);
       // Facing it.

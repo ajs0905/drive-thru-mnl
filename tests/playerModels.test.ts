@@ -1,5 +1,5 @@
 /**
- * The player's cars (public/models/cars, made by tools/cars/build.py) have what the game
+ * The player's cars (public/models/cars) have what the game
  * needs: a body with its lamps split out, four named wheels, vertex colors and shine, a real
  * size, and wheels and colliders where their specs (src/car/playerCars.ts) put them. Read straight from the files' glTF JSON (node translations and the accessors'
  * bounds), so no 3D loader is needed.
@@ -57,6 +57,9 @@ function read(path: string): Map<string, Part> {
   return parts;
 }
 
+/** The two that aren't cars: longer, taller, no calipers, and their reverse lights under the tail lights. */
+const TALL = ['jeepney', 'fb-van'];
+
 const world = (p: Part) => ({ min: p.min.map((v, k) => v + p.at[k]), max: p.max.map((v, k) => v + p.at[k]) });
 
 it('has a model and a spec for every car in the Showroom, and the same starter', () => {
@@ -76,6 +79,7 @@ describe.each(PLAYER_CAR_IDS)('%s', (id) => {
   };
   const body = world(part('body'));
   const wheels = ['wheelFL', 'wheelFR', 'wheelRL', 'wheelRR'];
+  const tall = TALL.includes(id);
 
   it('has a body with its lamps split out, and four named wheels, with colors and shine', () => {
     for (const name of ['body', 'headlights', 'taillights', 'reverselights', ...wheels]) {
@@ -91,12 +95,12 @@ describe.each(PLAYER_CAR_IDS)('%s', (id) => {
   const ground = -restLift(spec);
 
   it('is a real-sized car facing +z, on its wheels as it sits at rest', () => {
-    expect(body.max[2] - body.min[2]).toBeGreaterThan(4.1);
-    expect(body.max[2] - body.min[2]).toBeLessThan(4.6);
-    expect(body.max[1] - ground).toBeLessThan(1.7);
+    expect(body.max[2] - body.min[2]).toBeGreaterThan(tall ? 5 : 3.8);
+    expect(body.max[2] - body.min[2]).toBeLessThan(tall ? 6 : 4.7);
+    expect(body.max[1] - ground).toBeLessThan(tall ? 2.3 : 1.7);
     for (const w of wheels) expect(world(part(w)).min[1]).toBeCloseTo(ground, 2); // tires on the ground
-    expect(world(part('headlights')).min[2]).toBeGreaterThan(1.5);
-    expect(world(part('taillights')).max[2]).toBeLessThan(-1.5);
+    expect(world(part('headlights')).min[2]).toBeGreaterThan(1.3);
+    expect(world(part('taillights')).max[2]).toBeLessThan(-1.3);
   });
 
   it('has its wheels where the physics puts them, inside the body', () => {
@@ -118,38 +122,43 @@ describe.each(PLAYER_CAR_IDS)('%s', (id) => {
     expect(hz).toBeLessThan(body.max[2]);
     expect(spec.colliderY - hy - ground).toBeGreaterThan(spec.wheelRadius); // above the wheels' middle, clear of the road
     const cabin = spec.cabin!;
-    expect(cabin.y + cabin.halfExtents[1]).toBeGreaterThan(body.max[1] - 0.05);
+    expect(cabin.y + cabin.halfExtents[1]).toBeGreaterThan(body.max[1] - (tall ? 0.25 : 0.05)); // the jeepney's rack and the van's cap stand over the roof
     expect(cabin.y + cabin.halfExtents[1]).toBeLessThan(body.max[1] + 0.05);
     expect(cabin.y - cabin.halfExtents[1]).toBeLessThan(spec.colliderY + hy + 0.05); // no gap between the boxes
   });
 
-  it('has its reverse lights inside the tail lights, not beside them', () => {
+  it('has a brake caliper at each wheel, where the wheel is, but for the jeepney and the van', () => {
+    for (const w of wheels) {
+      const caliper = parts.get(w.replace('wheel', 'caliper'));
+      expect(!!caliper, w).toBe(!tall);
+      if (caliper) expect(caliper.at).toEqual(part(w).at);
+    }
+  });
+
+  it('has its reverse lights inside the tail lights, not beside them (under them on the jeepney and the van)', () => {
     const tail = world(part('taillights'));
     const reverse = world(part('reverselights'));
     expect(part('reverselights').parent).toBe('body');
     for (const k of [0, 1]) {
-      expect(reverse.min[k]).toBeGreaterThan(tail.min[k] - 0.02);
+      expect(reverse.min[k]).toBeGreaterThan(tail.min[k] - (tall && k === 1 ? 0.3 : 0.02));
       expect(reverse.max[k]).toBeLessThan(tail.max[k] + 0.02);
     }
-    expect(reverse.max[2]).toBeLessThan(-1.8);
+    expect(reverse.max[2]).toBeLessThan(-1.7);
     expect(reverse.min[2]).toBeGreaterThan(body.min[2] - 0.02);
   });
 
-  it('has a number plate at each end, in the middle and off the road (tools/cars/plates.py)', () => {
-    const white = part('body').colored([206, 206, 194]);
-    for (const way of [1, -1]) {
-      const plate = white.filter((p) => p[2] * way > 1.8);
-      const [xs, ys] = [plate.map((p) => p[0]), plate.map((p) => p[1])];
-      expect(Math.min(...xs)).toBeCloseTo(-0.23, 2);
-      expect(Math.max(...xs)).toBeCloseTo(0.23, 2);
-      expect(Math.min(...ys) - ground).toBeGreaterThan(0.25);
-      expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.15);
-    }
+  it('has a number plate at the back, in the middle and off the road', () => {
+    const plate = part('body').colored([206, 206, 194]).filter((p) => p[2] < body.min[2] + 0.45 && Math.abs(p[0]) < 0.3);
+    const [xs, ys] = [plate.map((p) => p[0]), plate.map((p) => p[1])];
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(0.37);
+    expect(Math.max(...xs) + Math.min(...xs)).toBeCloseTo(0, 2);
+    expect(Math.min(...ys) - ground).toBeGreaterThan(0.4);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.08);
   });
 
-  it('stays light enough for phones', () => {
+  it('stays light enough for phones (only the one being driven is loaded)', () => {
     const tris = [...parts.values()].reduce((n, p) => n + p.triangles, 0);
-    expect(tris).toBeLessThan(12_000);
-    expect(statSync(file).size).toBeLessThan(600 * 1024);
+    expect(tris).toBeLessThan(36_500);
+    expect(statSync(file).size).toBeLessThan(1.35 * 1024 * 1024);
   });
 });

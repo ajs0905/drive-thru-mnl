@@ -120,19 +120,21 @@ const strike: Action = {
     const { d, cop, player } = s;
     const ahead = Math.max(0, player.speed);
     const mode = d.move!;
+    /** How much further back the player's rear end is than on a usual car (m; a shorter one: the usual spots still meet its corner). */
+    const longer = Math.max(0, (player.half ?? M.half) - M.half);
     if (mode === 'pin') return { mode, aim: player.p, want: M.pin.push, set: true };
-    if (mode === 'pit' && s.along < M.pit.beside) {
+    if (mode === 'pit' && s.along < M.pit.beside - longer) {
       // Up beside the rear wheel first: from behind it would only bump the bumper. Out to the side before it closes in.
       const out = s.left * d.moveSide;
       return { mode, aim: spotBy(s, s.along + M.pit.reach, d.moveSide * M.pit.clear), want: ahead + (out < M.pit.clear - 0.4 ? 0 : M.pit.push), set: true };
     }
     // Then its nose into the rear corner on its side.
-    if (mode === 'pit') return { mode, aim: spotBy(s, -1.7, d.moveSide * M.pit.corner), want: ahead + M.pit.push, set: true };
+    if (mode === 'pit') return { mode, aim: spotBy(s, -1.7 - longer, d.moveSide * M.pit.corner), want: ahead + M.pit.push, set: true };
     if (mode === 'ram') return { mode, aim: spotBy(s, ahead * 0.15), want: ahead + M.ram.push, set: true };
     // Just into the side facing it: a swerve, not a T-bone.
     if (mode === 'swipe') return { mode, aim: spotBy(s, 0.3 + ahead * 0.1, d.moveSide * 0.8), want: ahead + M.swipe.push, set: true };
     // The back bumper's middle.
-    if (mode === 'shunt') return { mode, aim: spotBy(s, -2.2), want: ahead + M.shunt.push, set: true };
+    if (mode === 'shunt') return { mode, aim: spotBy(s, -2.2 - longer), want: ahead + M.shunt.push, set: true };
     // An intercept: where the player's front will be when it gets there.
     if (d.line) return { mode, aim: d.line, want: s.top, set: true };
     const closing = Math.max(10, cop.speed + Math.max(0, -Math.cos(cop.heading - player.heading)) * ahead);

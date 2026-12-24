@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../game/cars';
-import { PLAYER_CAR_IDS, PLAYER_CARS, playerCarById, playerSpec, STARTER } from './playerCars';
+import { PLAYER_CAR_IDS, PLAYER_CARS, playerCarById, playerSpec, STARTER, type PlayerCarId } from './playerCars';
 import { GRAVITY, SEDAN } from './spec';
 
 describe("the player's cars", () => {
@@ -14,21 +14,24 @@ describe("the player's cars", () => {
     for (const id of [null, '', 'sedan', 'highway-sedan', '__proto__']) expect(playerCarById(id)).toBeUndefined();
   });
 
+  /** Bought for fun: slower than the free one. */
+  const SLOW: PlayerCarId[] = ['jeepney', 'fb-van'];
   const ratio = (s: typeof SEDAN) => s.tuning.engineForce / 2 / ((s.tuning.frictionSlip * s.mass * GRAVITY) / 4);
 
-  it('gets faster and pulls harder as they get dearer, the starter below the Sedan', () => {
-    const byPrice = [...CARS].sort((a, b) => a.price - b.price).map((c) => PLAYER_CARS[c.id as keyof typeof PLAYER_CARS]);
+  it('gets faster and pulls harder as they get dearer, the starter below the Sedan, the jeepney and the van below that', () => {
+    const byPrice = CARS.filter((c) => !(SLOW as string[]).includes(c.id)).sort((a, b) => a.price - b.price).map((c) => PLAYER_CARS[c.id as keyof typeof PLAYER_CARS]);
     for (let i = 1; i < byPrice.length; i++) {
       expect(byPrice[i].tuning.topSpeed).toBeGreaterThan(byPrice[i - 1].tuning.topSpeed);
       expect(ratio(byPrice[i])).toBeGreaterThan(ratio(byPrice[i - 1]));
     }
     expect(PLAYER_CARS[STARTER].tuning.topSpeed).toBeLessThan(SEDAN.tuning.topSpeed);
     expect(ratio(PLAYER_CARS[STARTER])).toBeLessThan(ratio(SEDAN));
+    for (const id of SLOW) expect(PLAYER_CARS[id].tuning.topSpeed, id).toBeLessThan(PLAYER_CARS[STARTER].tuning.topSpeed);
   });
 
   it("keeps the engine within what the rear tires can take, so launches don't just spin the wheels", () => {
     for (const id of PLAYER_CAR_IDS) {
-      expect(ratio(PLAYER_CARS[id]), id).toBeGreaterThan(0.8);
+      expect(ratio(PLAYER_CARS[id]), id).toBeGreaterThan(SLOW.includes(id) ? 0.6 : 0.8);
       expect(ratio(PLAYER_CARS[id]), id).toBeLessThan(1.15);
     }
   });
