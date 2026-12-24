@@ -169,6 +169,17 @@ The extra time is spread over every pixel (haze from the sky's own colors, grade
 
 Headlight beams were the expensive light: drawn on a whole square they took Low at night to 76 ms, most of it on pixels beside the car with no light in them. On a fan the shape of the light they cost next to nothing.
 
+### Rain
+
+The same way, parked at night on 26th Street, dry and in the hardest rain:
+
+| | Dry | Downpour | Of that, the wet road alone |
+| --- | --- | --- | --- |
+| Low, ms per frame | 111 | 168 | 156 |
+| Medium, ms per frame | 342 | 553 | 441 |
+
+Again ratios, not real times: on a phone at High the first version, which cost more than this one, ran at 55 to 60 FPS. The road is where it goes: a mask for the puddles, ripples, and looking up the street in the last frame, on every pixel of ground. Low skips that look-up and draws one set of ripples, not two, and about half the drops. Copying the frame costs a software renderer far more than a GPU. Dry, none of it runs: the rain isn't drawn, no frame is copied, and the road's part is behind one test.
+
 ### Desktop with a GPU
 
 Run `npm run dev`, open the page with `?debug` at the end of the address, and read the overlay (FPS, draw calls, triangles, build time): top middle on the menu and while driving, bottom left in the map view (`?view=map`). On laptops with two GPUs, check that the browser runs on the dedicated one (`chrome://gpu`, or Windows Settings > Display > Graphics > browser > High performance).

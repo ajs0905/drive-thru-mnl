@@ -71,6 +71,8 @@ const DRIVE_CAR = PARAMS.get('drive');
 const COP_LINEUP = PARAMS.has('cops');
 /** For testing Kamote Mode's chase: `?chase` starts one a moment after driving starts (as Go live in KamoteCam does), `?chase=5` at that alert level. 0: none. */
 const AUTO_CHASE = PARAMS.has('chase') ? Math.max(1, Number(PARAMS.get('chase')) || 1) : 0;
+/** For testing: `?rain` rains from the start, `?rain=heavy` harder, `?rain=coming` with the clouds first (scene/weather.ts). */
+const FORCED_RAIN = PARAMS.get('rain');
 /** For testing and pictures: `?time=night` (or day, sunset, auto), whatever Settings says. */
 const FORCED_TIME = PARAMS.has('time') ? parseTime(PARAMS.get('time')) : null;
 /** Seconds of driving physics before the tablet is picked up by itself on the first drive: the car has landed and the camera has settled. */
@@ -737,7 +739,7 @@ export default function App() {
         >
           {/* The haze is the look's own (scene/look.ts); this turns it on for every material. */}
           <fog attach="fog" args={['#000000']} />
-          <DayCycle setting={FORCED_TIME ?? time} running={driving && !holdPhysics} />
+          <DayCycle setting={FORCED_TIME ?? time} running={driving && !holdPhysics} rain={FORCED_RAIN} flashes={!reduceFlashing} />
           {/* Lower the resolution when the frame rate drops, raise it again with headroom (not during a trip: the new size would hitch as the game comes back). */}
           <AdaptiveResolution factor={factor} onChange={setFactor} active={ALWAYS_RENDER || (driving && !holdPhysics && trip === null)} />
           {trip?.covered && <WhenSteady key={trip.n} onSteady={tripSteady} />}
@@ -768,6 +770,7 @@ export default function App() {
                 stalls={driveStalls}
                 deckProps={driveDeckProps}
                 speedBlur={settings.speedBlur}
+                fullRain={settings.clouds}
                 roadblocks={driveRoadblocks}
                 props={driveProps}
                 start={MAP_VIEW ? undefined : start}

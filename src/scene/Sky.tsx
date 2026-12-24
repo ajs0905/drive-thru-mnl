@@ -25,7 +25,29 @@ const CLOUDS = /* glsl */ `
     c = mix(c, cloud, cover * smoothstep(0.015, 0.2, d.y) * 0.85 * (1.0 - disc));
   }`;
 
+// A bolt from the clouds down to the skyline: a jagged line, a thinner branch off it, and the air lit round them.
+const KINK = /* glsl */ `
+// Straight runs from one random point to the next (-0.5 to 0.5).
+float kink(float at, float row) { return mix(lookHash(vec2(floor(at), row)), lookHash(vec2(floor(at) + 1.0, row)), fract(at)) - 0.5; }`;
+const BOLT = /* glsl */ `
+  if (${S.strike}.x > 0.0 && ${S.strike}.z > 0.0 && d.y > 0.0) {
+    float shape = ${S.strike}.z;
+    float across = mod(atan(d.x, -d.z) - ${S.strike}.y + 3.14159, 6.28318) - 3.14159;
+    #define JAG(y) (kink((y) * 9.0, shape) * 0.15 + kink((y) * 26.0, shape + 9.0) * 0.06 + kink((y) * 70.0, shape + 21.0) * 0.022)
+    float fork = 0.16 + 0.2 * lookHash(vec2(shape, 3.0));
+    float off = abs(across - JAG(d.y));
+    float drop = max(fork - d.y, 0.0);
+    float side = lookHash(vec2(shape, 5.0)) < 0.5 ? -1.0 : 1.0;
+    float limb = abs(across - JAG(fork) - side * drop * 0.75 - kink(d.y * 38.0, shape + 33.0) * 0.09 * smoothstep(0.0, 0.05, drop)) + step(drop, 0.0) + step(0.15, drop);
+    float px = 1.2 * fwidth(d.y) + 0.0004;
+    float line = (1.0 - smoothstep(0.0012, 0.0024 + px, off)) + 0.6 * (1.0 - smoothstep(0.0004, 0.0012 + px, limb));
+    float air = 0.4 * exp(-off * 34.0) + 0.16 * exp(-limb * 60.0);
+    float bright = smoothstep(0.0, 0.3, ${S.strike}.x) * (1.0 - smoothstep(0.42, 0.62, d.y));
+    c = mix(c, vec3(0.95, 0.96, 1.0), clamp(line + air, 0.0, 1.0) * bright);
+  }`;
+
 const fragment = (clouds: boolean) => /* glsl */ `${LOOK_FRAGMENT}
+${KINK}
 varying vec3 vDir;
 void main() {
   vec3 d = normalize(vDir);
@@ -42,6 +64,7 @@ void main() {
     c += vec3(0.15, 0.17, 0.275) * pow(m, 260.0) * ${S.stars};
   }
   ${clouds ? CLOUDS : ''}
+  ${BOLT}
   gl_FragColor = vec4(lookGrade(c), 1.0);
 }`;
 

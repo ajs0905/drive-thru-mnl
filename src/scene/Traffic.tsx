@@ -25,6 +25,8 @@ import { haloMaterial, TRAFFIC_LAMPS, trafficGeometries, trafficMaterial } from 
 import { CarSurroundings } from './carSurroundings';
 import { contactMaterial, OVER_LIGHTS, SHADOW_LIFT, shadowQuad, sunShadowMaterial } from './contactShadow';
 import { geometryFromArrays } from './meshUtils';
+import type { RoadSpray } from './spray';
+import { WEATHER } from './weather';
 import { beamFan, beamMaterial, CAR_LIGHT_LIFT, lampsOn } from './lightMaterials';
 import { LOOK as SKY_LOOK } from './look';
 import { stopAt } from './roadLights';
@@ -36,12 +38,14 @@ import type { DriveSession } from './driveSession';
 const HALO = { headSize: 0.55, head: 0.32, tailSize: [0.4, 0.8], tail: [0.18, 0.6], signalSize: 0.5, signal: 0.75, blink: 1.6 };
 /** Headlights on the road: color, how far they reach and how wide (m, half). */
 const BEAM = { color: new Color(0.36, 0.33, 0.27), reach: 8, wide: 6 };
+/** Within this (m) of the camera, traffic throws up water on a wet road (spray.ts). */
+const SPRAY_NEAR = 45;
 /** Cars nearer the camera than this (m) look for the walls round them (carSurroundings.ts). */
 const LOOK_ROUND = 130;
 /** How fast the front wheels follow the steering (per second), the brake lights fade, and when brake lights are on: slowing harder than `brakeFrom` (m/s²) or under `stopped` (m/s). */
 const LOOK = { steerRate: 10, brakeRate: 10, brakeFrom: -0.8, stopped: 0.3, maxSteer: 0.6 };
 
-export function Traffic({ game, map, count, near, car, session, walls, shades = false }: { game: GameSession; map: MapData; count: number; near: number; car: RefObject<RapierRigidBody | null>; session?: DriveSession; walls?: RefObject<RapierCollider | null>; shades?: boolean }) {
+export function Traffic({ game, map, count, near, car, session, walls, shades = false, spray }: { game: GameSession; map: MapData; count: number; near: number; car: RefObject<RapierRigidBody | null>; session?: DriveSession; walls?: RefObject<RapierCollider | null>; shades?: boolean; spray?: RoadSpray }) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}models/parked-cars.glb`);
   const { world, rapier } = useRapier();
   const sim = useMemo(
@@ -67,7 +71,7 @@ export function Traffic({ game, map, count, near, car, session, walls, shades = 
   );
 
   useBeforePhysicsStep((w) => stepTraffic(sim, bodies, w, rapier, car.current, session?.cops.values(), session?.copColliders));
-  useFrame(({ camera, clock }, dt) => draw(sim, bodies, built, camera.position, near, clock.elapsedTime, Math.min(dt, 0.1), { rapier, walls, shades }));
+  useFrame(({ camera, clock }, dt) => draw(sim, bodies, built, camera.position, near, clock.elapsedTime, Math.min(dt, 0.1), { rapier, walls, shades, spray }));
   return (
     <>
       {built.meshes.map((m, i) => (
@@ -190,6 +194,7 @@ interface City {
   rapier: Parameters<CarSurroundings['update']>[0];
   walls: RefObject<RapierCollider | null> | undefined;
   shades: boolean;
+  spray?: RoadSpray;
 }
 
 const up = new Vector3(0, 1, 0);
@@ -257,6 +262,7 @@ function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vect
     const brake = look.brake;
 
     const close = pos.distanceTo(camera) < near;
+    if (city.spray && WEATHER.wet > 0 && pos.distanceTo(camera) < SPRAY_NEAR) city.spray.car(a.id + 1000, pos.x, pos.y, pos.z, Math.cos(a.heading), -Math.sin(a.heading), PARKED_MODELS[a.model].size[0] / 2, Math.abs(rolling ?? a.v), dt);
     if (!close) {
       const [l, w, h] = PARKED_MODELS[a.model].size;
       local.compose(pos, lean, size.set(w, h, l));

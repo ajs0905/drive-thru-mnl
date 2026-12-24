@@ -1,6 +1,6 @@
 /**
  * The street lights at work: the lit lens under each head, its glow, the lit air under it and
- * its pool on the road. Four instanced draws for every light on the map, and none by day.
+ * its pool on the road. Four instanced draws for every light on the map (a fifth for its reflection when the road is wet), and none by day.
  * A light that's been knocked over goes out.
  */
 import { useFrame } from '@react-three/fiber';
@@ -8,8 +8,9 @@ import { useEffect, useMemo } from 'react';
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3, type Material } from 'three';
 import type { Dressing } from '../map/types';
 import type { MovedProps } from './Dressing';
-import { coneMaterial, glowMaterial, lampsOn, lightQuad, poolMaterial, ROAD_LIGHT_Y } from './lightMaterials';
+import { coneMaterial, glowMaterial, lampsOn, lightQuad, poolMaterial, ROAD_LIGHT_Y, streakMaterial } from './lightMaterials';
 import { LOOK } from './look';
+import { WEATHER } from './weather';
 import { LENS, streetLights } from './streetLights';
 
 /** The posts stand on the sidewalk (Dressing.tsx), the lens stands this far out of its head, and the glow's middle is this far under it (m). */
@@ -45,7 +46,9 @@ function build(pieces: Dressing[], moved?: MovedProps) {
     m.renderOrder = order;
     return m;
   };
-  const layers = [layer(strip, lensMaterial, 0), layer(quad, glowMaterial(), 2), layer(quad, coneMaterial(), 2), layer(quad, poolMaterial(), 2)];
+  const layers = [layer(strip, lensMaterial, 0), layer(quad, glowMaterial(), 2), layer(quad, coneMaterial(), 2), layer(quad, poolMaterial(), 2), layer(quad, streakMaterial(ROAD_LIGHT_Y), 2)];
+  const warm = new Color(0.4, 0.304, 0.184);
+  lights.forEach((_, i) => layers[4].setColorAt(i, warm));
   const [q, none, at, size, up] = [new Quaternion(), new Quaternion(), new Vector3(), new Vector3(), new Vector3(0, 1, 0)];
   const places = lights.map(({ piece, kind, x, z }) => {
     const L = LENS[kind];
@@ -57,6 +60,7 @@ function build(pieces: Dressing[], moved?: MovedProps) {
       new Matrix4().compose(at.set(x, under - GLOW, z), none, size.set(s, s, s)),
       new Matrix4().compose(at.set(x, under - DEEP, z), none, size.set(big ? 4.2 : 2.4, 1, 1)),
       new Matrix4().compose(at.set(x, ROAD_LIGHT_Y, z), none, size.set(L.pool, 1, L.pool)),
+      new Matrix4().compose(at.set(x, under - GLOW, z), none, size.set(2.6, 1, 1)),
     ];
   });
   const group = new Group();
@@ -97,6 +101,7 @@ function update(built: ReturnType<typeof build>, state: { built: typeof built | 
   const on = lampsOn();
   built.group.visible = on;
   if (!on) return;
+  built.layers[4].visible = WEATHER.wet > 0;
   const down = moved ? countDown(built.knock, moved) : 0;
   if (state.built !== built || state.down !== down) place(built, moved);
   if (state.look !== LOOK.version) built.lensMaterial.color.copy(OFF).lerp(ON, Math.min(1, LOOK.now.lamps * 1.4));

@@ -93,10 +93,13 @@ Settings (on the main menu and on the tablet) has three presets, and a row for e
 | Trees | Simple | Full | Full |
 | Traffic | 24 cars | 32 cars | 40 cars |
 | Speed blur | Off | On | On |
+| Rain | Lighter, puddles show the sky | Full, puddles show the street | Full, puddles show the street |
 | Cop cars drawn in full detail up to | 30 m | 50 m | 60 m |
 | Resolution | 60 to 100% | 75 to 125% | 100 to 125% |
 
-The resolution moves within its range with the frame rate. Traffic and the cop cars' detail come with the preset and don't have a row; there are as many cops on every setting. The Display tab has "Time of day" (Auto goes from day to sunset to night as you drive, about 16 minutes for a full round; Day, Sunset and Night hold it there), "Dark mode" for the tablet's apps and "Show FPS" (frame rate, draw calls and triangles while driving). On a device set to reduce motion, police light bars, headlights and tail lights glow steady instead of flashing, and the car doesn't blink after a reset.
+The resolution moves within its range with the frame rate. Traffic and the cop cars' detail come with the preset and don't have a row; there are as many cops on every setting. The Display tab has "Time of day" (Auto goes from day to sunset to night as you drive, about 16 minutes for a full round; Day, Sunset and Night hold it there), "Dark mode" for the tablet's apps and "Show FPS" (frame rate, draw calls and triangles while driving). On a device set to reduce motion, police light bars, headlights and tail lights glow steady instead of flashing, there's no lightning, and the car doesn't blink after a reset.
+
+Every 12 to 15 minutes of driving it rains for 2 or 3 minutes, at any time of day and sometimes hard, with lightning now and then. It's only looks: a wet road grips like a dry one. The parking buildings are dry inside, but not on the top deck.
 
 ## Options for testing
 
@@ -109,6 +112,7 @@ Added to the address, for development and bug reports:
 | `?view=map` | Free camera map view, the one map QA's links open |
 | `?cam=x,y,z,tx,ty,tz` | Put the camera at a spot looking at another (three.js coordinates); include it with bug screenshots |
 | `?time=day`, `?time=sunset`, `?time=night` | Hold a time of day, whatever the setting says |
+| `?rain`, `?rain=heavy`, `?rain=coming` | Rain from the start (a shower or a downpour), or with the clouds still on their way. It doesn't stop |
 | `?render=always` | Draw every frame, even when nothing changes |
 | `?drive=supercar` | Drive another car than the one picked, for testing (owned or not, nothing is bought): `hot-hatch`, `compact-coupe` or `supercar`, or a Kamote Mode cop car: `patrol-sedan`, `highway-sedan`, `light-suv`, `heavy-suv` or `ram-pickup` |
 | `?chase` | Start a Kamote Mode chase a moment after driving starts (as Go live in KamoteCam does): a patrol car comes after you from behind. `?chase=5` starts at that alert level (the manhunt without the 20 minutes) |

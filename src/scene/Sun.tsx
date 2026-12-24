@@ -14,9 +14,12 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { DirectionalLight, HemisphereLight, SRGBColorSpace, Vector3, type Camera } from 'three';
 import { LIGHT_DIR, LOOK } from './look';
+import { WEATHER } from './weather';
 import { normalBiasFor, shadowHalfSize, snapToTexel } from './shadowFrame';
 
 const SUN_DISTANCE = 2500;
+/** Lightning: how much it adds to the light from all round, by day and at night. No light of its own: shadows drawn again for a flash would stutter. */
+const FLASH = [1, 4.5];
 /** How far the light turns (the cosine of about 0.05 degrees) before its shadows are drawn again. */
 const TURNED = 0.9999996;
 
@@ -53,16 +56,16 @@ function useSun(shadowMap: number, shadowEvery: number) {
         light.shadow.normalBias = normalBiasFor(half, shadowMap);
       }
     };
-    /** The colors and strengths of the hour. */
+    /** The colors and strengths of the hour, and a flash of lightning on top. */
     const follow = () => {
+      fill.intensity = LOOK.now.fill * (1 + WEATHER.flash * (1 - WEATHER.inside) * (FLASH[0] + (FLASH[1] - FLASH[0]) * LOOK.now.night));
       if (shown.look === LOOK.version) return;
-      const { light: l, fill: strength, fillSky, fillGround } = LOOK.now;
+      const { light: l, fillSky, fillGround } = LOOK.now;
       light.color.setRGB(l.color[0], l.color[1], l.color[2], SRGBColorSpace);
       light.intensity = l.strength;
       light.shadow.intensity = l.shadows ? 1 : 0;
       fill.color.setRGB(fillSky[0], fillSky[1], fillSky[2], SRGBColorSpace);
       fill.groundColor.setRGB(fillGround[0], fillGround[1], fillGround[2], SRGBColorSpace);
-      fill.intensity = strength;
       shown.look = LOOK.version;
     };
     /**

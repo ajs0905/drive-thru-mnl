@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { direction, LOOKS, mixLooks, type LiveLook } from './looks';
+import { direction, LOOKS, mixLooks, rained, type LiveLook } from './looks';
 import { LIGHT_DIR, LOOK, LOOK_UNIFORM, setLook, STUDIO_UNIFORM } from './look';
 import { CYCLE, type TimeOfDay } from './timeOfDay';
 
@@ -46,6 +46,34 @@ describe('looks', () => {
 
   it('has every color as six hex digits', () => {
     for (const t of TIMES) for (const v of [...Object.values(LOOKS[t]), LOOKS[t].light.color]) if (typeof v === 'string') expect(v).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe('rain over a look', () => {
+  const all = TIMES.map((t) => mixLooks({ from: t, to: t, t: 0 }));
+
+  it('is the look itself without clouds, and gets there smoothly', () => {
+    for (const l of all) {
+      expect(rained(l, 0, 1)).toBe(l);
+      for (const heavy of [0, 1])
+        for (let c = 0; c < 1; c += 0.02) {
+          const [a, b] = [flat(rained(l, c, heavy)), flat(rained(l, c + 0.02, heavy))];
+          // Everything but the haze's distance (m) is around 1.
+          a.forEach((v, i) => expect(Math.abs(v - b[i])).toBeLessThan(v > 50 ? 12 : 0.07));
+        }
+    }
+  });
+
+  it('hides the sun and the stars, brings the haze closer and turns the lamps on by day too', () => {
+    for (const l of all) {
+      const [shower, downpour] = [rained(l, 1, 0), rained(l, 1, 1)];
+      expect(shower.disc + shower.stars).toBe(0);
+      expect(shower.light.strength).toBeLessThan(l.light.strength * 0.2);
+      expect(shower.haze).toBeLessThan(l.haze);
+      expect(downpour.haze).toBeLessThan(shower.haze);
+      expect(shower.lamps).toBeGreaterThanOrEqual(0.5);
+      for (const v of flat(downpour)) expect(Number.isFinite(v)).toBe(true);
+    }
   });
 });
 

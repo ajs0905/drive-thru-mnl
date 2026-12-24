@@ -39,7 +39,7 @@ import { copById } from '../car/cops';
 import { playerCarById, playerSpec } from '../car/playerCars';
 import { restLift, type CarSpec } from '../car/spec';
 import { buildCollision } from '../geometry/collision';
-import { decksOf } from '../geometry/parkingDecks';
+import { decksOf, underDeck } from '../geometry/parkingDecks';
 import type { Dressing, MapData, ParkedCar } from '../map/types';
 import { DECK_PROP_POOL, type PropItem } from './deckProps';
 import { PARKED_CARS } from './parkedBodies';
@@ -63,6 +63,7 @@ import { SignalLights } from './SignalLights';
 import { Traffic } from './Traffic';
 import { RunMarkers } from './RunMarkers';
 import { DrivePhysics } from './DrivePhysics';
+import { Rain } from './Rain';
 import { SpeedBlur } from './SpeedBlur';
 import type { GameSession } from '../game/session';
 
@@ -88,6 +89,7 @@ export default function Drive({
   stalls,
   deckProps,
   speedBlur = false,
+  fullRain = false,
   roadblocks,
   start,
   session,
@@ -111,6 +113,8 @@ export default function Drive({
   /** What can be knocked over in the parking decks (light posts, signs, gate arms), and where moved ones are (shared with the renderer). */
   deckProps?: { items: PropItem[]; poses: ParkedPoses };
   speedBlur?: boolean;
+  /** More rain, and the street in its puddles (Medium and High, Rain.tsx). */
+  fullRain?: boolean;
   /** The roadblocks' loose pieces and where moved ones are (shared with the renderer). */
   roadblocks?: { loose: LooseProp[]; poses: ParkedPoses };
   /** Where the car starts; nearest the camera's target if not given. */
@@ -165,6 +169,11 @@ export default function Drive({
   }
   const spawn = swap?.spawn ?? startSpawn;
 
+  // Inside a parking building (not on its open top deck): no rain there.
+  const indoors = useMemo(() => {
+    const decks = decksOf(map);
+    return (x: number, y: number, z: number) => underDeck(decks, [x, -z], y);
+  }, [map]);
   const solid = useMemo(() => buildCollision(map, { surfaceY: ROAD_Y, decks: decksOf(map) }), [map]);
   // The reset key's open-road search (car/resetSpot.ts). Building it takes about 100 ms
   // on a desktop, so it's done a moment after the drive starts rather than while loading
@@ -197,7 +206,7 @@ export default function Drive({
   // The player's and the cops' lights on the road.
   const roadLights = useMemo(() => new RoadLights(), []);
   useEffect(() => () => roadLights.dispose(), [roadLights]);
-  useFrame(() => roadLights.update());
+  useFrame((_, dt) => roadLights.update(dt));
 
   return (
     <DrivePhysics game={game} session={session} paused={paused}>
@@ -210,8 +219,9 @@ export default function Drive({
         {/* The parking decks' columns and posts. */}
         {solid.posts.indices.length > 0 && <TrimeshCollider ref={columns} args={[solid.posts.vertices, solid.posts.indices]} friction={0.5} restitution={0.1} />}
       </RigidBody>
-      <Car key={spec.id} spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ceilings={structures} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} />
+      <Car key={spec.id} spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ceilings={structures} indoors={indoors} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} />
       <primitive object={roadLights.group} />
+      <primitive object={roadLights.spray.mesh} />
       {lineup && (
         <Suspense fallback={null}>
           <CopLineup spawn={startSpawn} groundY={GROUND_Y} findReset={findReset} reduceFlashing={reduceFlashing} />
@@ -230,8 +240,10 @@ export default function Drive({
       {game && <ChaseRoadblocks game={game} spawn={spawnAt} />}
       {game && <RunMarkers game={game} />}
       {game && map.dressing && <SignalLights game={game} pieces={map.dressing} near={signalsNear} paused={paused} knock={props?.knock} knockPoses={props?.knockPoses} />}
-      {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} session={session} walls={walls} shades={shades} />}
+      {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} session={session} walls={walls} shades={shades} spray={roadLights.spray} />}
       {speedBlur && <SpeedBlur speed={speed} />}
+      {/* After the car, which places the camera. */}
+      <Rain full={fullRain} />
     </DrivePhysics>
   );
 }

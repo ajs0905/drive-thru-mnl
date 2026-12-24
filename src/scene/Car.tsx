@@ -41,6 +41,7 @@ import { isCarBody, PARKED_BODY } from '../car/parked';
 import { setCarIndoor } from './carShine';
 import { blinkAfterReset, contactShadow, placeShadow, placeSunShadow, poseBody, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
 import { CarSurroundings } from './carSurroundings';
+import { WEATHER } from './weather';
 import { lampsOn } from './lightMaterials';
 import { mergeKeys, type DriveSession } from './driveSession';
 import type { RoadLights } from './roadLights';
@@ -53,6 +54,9 @@ const NEW_LEAN = 0.8;
 
 /** No cops (a drive without a session). */
 const NO_COPS: ReadonlySet<number> = new Set();
+
+/** A deck or a flyover this far up (m) still keeps the rain off the car. */
+const RAIN_COVER = 16;
 
 /** Seconds upside down (or fallen off the world) before the car puts itself back on its wheels. */
 const STUCK_RESET = 2;
@@ -72,6 +76,7 @@ export function Car({
   onSpeed,
   cameraBlockers,
   ceilings,
+  indoors,
   session,
   paused = false,
   findReset,
@@ -88,6 +93,8 @@ export function Car({
   cameraBlockers?: RefObject<RapierCollider | null>;
   /** Decks and slabs overhead (the structures): under one close above, the camera comes in low; and keeps in front of them while it is. */
   ceilings?: RefObject<RapierCollider | null>;
+  /** Whether a spot (three.js space, the car's base) is inside a parking building: no rain there. */
+  indoors?: (x: number, y: number, z: number) => boolean;
   /** Shared with the HUD and the touch controls. */
   session?: DriveSession;
   /** The physics is stopped (loading, tablet, big map): the camera holds still too. */
@@ -388,6 +395,14 @@ export function Car({
         const up = world.castRay(new rapier.Ray({ x, y: v.pos.y + LOW_CEILING.from, z }, { x: 0, y: 1, z: 0 }), LOW_CEILING.probe, true, undefined, undefined, undefined, own, (c) => c.handle === overhead.handle);
         if (up) ceiling = Math.min(ceiling, v.pos.y + LOW_CEILING.from + up.timeOfImpact - DECK.slab);
       }
+    }
+    // And whether a flyover or a deck keeps the rain off.
+    if (WEATHER.cloud > 0 || WEATHER.wet > 0) {
+      const cover = overhead && world.castRay(new rapier.Ray({ x: v.pos.x, y: v.pos.y + LOW_CEILING.from, z: v.pos.z }, { x: 0, y: 1, z: 0 }), RAIN_COVER, true, undefined, undefined, undefined, own, (c) => c.handle === overhead.handle);
+      const inside = indoors?.(v.pos.x, v.pos.y, v.pos.z) ?? false;
+      WEATHER.roof += ((cover || inside ? 1 : 0) - WEATHER.roof) * damp(LOW_CEILING.rate, dt);
+      WEATHER.inside += ((inside ? 1 : 0) - WEATHER.inside) * damp(LOW_CEILING.rate * 2, dt);
+      if (WEATHER.inside < 0.02 || WEATHER.inside > 0.98) WEATHER.inside = Math.round(WEATHER.inside);
     }
     if (ceiling < Infinity) v.ceiling = ceiling;
     v.low += ((ceiling < Infinity ? 1 : 0) - v.low) * (first ? 1 : damp(LOW_CEILING.rate, dt));

@@ -14,7 +14,7 @@ import { Color, ShaderChunk, ShaderLib, Vector3, type Material, type WebGLProgra
 import { direction, mixLooks, STUDIO, SUNSET_BEARING, type LiveLook, type Look, type Rgb } from './looks';
 
 /** Where things are in the array (each is three numbers). */
-const AT = { sun: 0, glow: 1, hazeAway: 2, hazeSun: 3, skyAway: 4, skySun: 5, zenith: 6, cloudLit: 7, cloudDark: 8, haze: 9, sky: 10, windows: 11, lamps: 12, grade: 13, shade: 14, surface: 15, screen: 16, light: 17, lightColor: 18, fill: 19 };
+const AT = { sun: 0, glow: 1, hazeAway: 2, hazeSun: 3, skyAway: 4, skySun: 5, zenith: 6, cloudLit: 7, cloudDark: 8, haze: 9, sky: 10, windows: 11, lamps: 12, grade: 13, shade: 14, surface: 15, screen: 16, light: 17, lightColor: 18, fill: 19, weather: 20, strike: 21 };
 const COUNT = Object.keys(AT).length;
 
 const linear = new Color();
@@ -68,6 +68,16 @@ export function setLook(l: LiveLook) {
 }
 setLook(LOOK.now);
 
+/** The rain: how wet the road is, how hard it rains (0 to 1), and how much of it a roof over the camera keeps out. */
+export function setWeather(wet: number, rain: number, roof: number) {
+  data.set([wet, rain, roof], AT.weather * 3);
+}
+
+/** Lightning: its light (0 to 1), its bearing (radians) and its bolt's shape (0: none), weather.ts. */
+export function setStrike(flash: number, bearing: number, bolt: number) {
+  data.set([flash, bearing, bolt], AT.strike * 3);
+}
+
 /** Once a frame: the clouds' clock and the screen's size (pixels), for the darker corners. */
 export function tickLook(time: number, width: number, height: number) {
   data[AT.sky * 3 + 2] = time;
@@ -91,6 +101,11 @@ uniform vec3 look[${COUNT}];
 #define lookGlass ${at('surface')}.x
 #define lookSheen ${at('surface')}.y
 #define lookNight ${at('surface')}.z
+#define lookWet ${at('weather')}.x
+#define lookRain ${at('weather')}.y
+#define lookRoof ${at('weather')}.z
+#define lookFlash ${at('strike')}.x
+#define lookTime ${at('sky')}.z
 #define lookLightDir ${at('light')}
 #define lookLightColor ${at('lightColor')}
 #define lookFill ${at('fill')}
@@ -108,10 +123,17 @@ vec3 lookSky(vec3 d) {
   float y = max(d.y, 0.0);
   vec3 c = mix(mix(${at('hazeAway')}, ${at('hazeSun')}, s), mix(${at('skyAway')}, ${at('skySun')}, s), smoothstep(0.0, 0.28, y));
   c = mix(c, ${at('zenith')}, smoothstep(0.16, 0.85, y) * (1.0 - 0.35 * s));
+  if (lookFlash > 0.0) {
+    // Lightning: brightest round where it struck, and low over the city. All that reads the sky lights up with it.
+    float near = 0.5 + 0.5 * dot(normalize(d.xz + 1e-5), vec2(sin(${at('strike')}.y), -cos(${at('strike')}.y)));
+    c += (vec3(0.93, 0.95, 1.0) - c) * lookFlash * (0.34 + 0.5 * near * near * near) * (1.0 - 0.45 * y);
+  }
   float a = max(dot(d, ${at('sun')}), 0.0);
   if (a < 0.6) return c; // the glow round the sun is gone by here
   return c + ${at('glow')} * ${at('sky')}.y * (0.16 * pow(a, 10.0) + 0.3 * pow(a, 90.0));
 }
+// How wet the road is this far away (m): under a flyover or a deck with the car, it's dry round it.
+float lookWetAt(float far) { return lookWet * (1.0 - lookRoof * (1.0 - smoothstep(9.0, 16.0, far))); }
 // A screen color as light, before the tone mapping.
 vec3 lookLight(vec3 c) { c = min(c, vec3(0.98)); return c * c * (0.75 + 0.6 * c * c); }
 // How much of what's this far away (m) the haze covers.
@@ -134,7 +156,7 @@ vec3 lookGrade(vec3 c) {
 #endif
 `;
 /** The clouds' time, for the sky's own shader. */
-export const LOOK_SKY = { time: `${at('sky')}.z`, stars: `${at('sky')}.x`, disc: `${at('sky')}.y`, cover: `${at('haze')}.z`, sun: at('sun'), lit: at('cloudLit'), dark: at('cloudDark') };
+export const LOOK_SKY = { time: `${at('sky')}.z`, stars: `${at('sky')}.x`, disc: `${at('sky')}.y`, cover: `${at('haze')}.z`, strike: at('strike'), sun: at('sun'), lit: at('cloudLit'), dark: at('cloudDark') };
 
 // Every built-in material the game uses: the shared numbers, and the haze in place of the fog.
 for (const name of ['basic', 'lambert', 'sprite', 'points'] as const) (ShaderLib[name].uniforms as Record<string, unknown>).look = LOOK_UNIFORM;

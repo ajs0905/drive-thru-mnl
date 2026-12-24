@@ -9,7 +9,7 @@
  * They lie `ROAD_LIGHT_Y` over the ground: over the highest asphalt (cityGeometry.ts ROAD_Y).
  */
 import { AddEquation, BufferAttribute, BufferGeometry, CustomBlending, OneFactor, OneMinusSrcColorFactor, ShaderMaterial, type Side } from 'three';
-import { GROUND_NOISE, groundNoise } from './groundNoise';
+import { GROUND_NOISE, groundNoise, PUDDLES } from './groundNoise';
 import { BEAM_SIDE } from './carSurroundings';
 import { LOOK, LOOK_UNIFORM, LOOK_VERTEX } from './look';
 
@@ -83,7 +83,15 @@ varying vec3 vWorld;
 varying float vFar;
 ${varyings}
 // The road's grain under the light: anything broader would read as damp.
-float grain() { return 1.0 + (texture2D(groundNoise, vWorld.xz / ${GROUND_NOISE.grain.toFixed(1)}).g - 0.5) * 0.3; }
+${PUDDLES}
+float dryGrain() { return 1.0 + (texture2D(groundNoise, vWorld.xz / ${GROUND_NOISE.grain.toFixed(1)}).g - 0.5) * 0.3; }
+// Damp, a light sparkles in the grain; it slips off standing water, which mirrors instead.
+float grain() {
+  float wet = lookWetAt(vFar);
+  if (wet <= 0.0) return dryGrain();
+  float sparkle = pow(texture2D(groundNoise, vWorld.xz / ${GROUND_NOISE.grain.toFixed(1)}).g, 5.0) * (1.0 - smoothstep(5.0, 16.0, vFar)) * wet;
+  return dryGrain() * mix(1.0, mix(0.66, 0.34, lookPuddle(vWorld.xz, vFar)), wet) + sparkle * 0.3;
+}
 void main() {
   #include <logdepthbuf_fragment>
   float far = vFar;
@@ -150,7 +158,7 @@ export const coneMaterial = () =>
   if (distance(lamp, cameraPosition) > 160.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);`,
     `float across = vAt.x / mix(0.071, 1.0, vAt.y);
   float a = pow(max(0.0, 1.0 - across * across), 1.6) * pow(max(0.0, 1.0 - vAt.y), 1.3) * smoothstep(0.0, 0.03, vAt.y);
-  vec3 c = ${WARM} * 0.3 * pow(lookLamps, 1.5) * a * smoothstep(3.0, 10.0, far) * (1.0 - smoothstep(45.0, 160.0, far));`,
+  vec3 c = ${WARM} * 0.3 * pow(lookLamps, 1.5) * a * (1.0 + 0.9 * lookRain) * smoothstep(3.0, 10.0, far) * (1.0 - smoothstep(45.0, 160.0, far));`,
     2,
   );
 
@@ -195,7 +203,9 @@ export const tailMaterial = () =>
   float l = (vAt.x - 0.46) / spread, r = (vAt.x + 0.46) / spread;
   float a = (exp(-l * l * 2.6) + exp(-r * r * 2.6) + 0.35 * exp(-vAt.x * vAt.x * 3.0)) * (1.0 - smoothstep(0.62, 1.0, abs(vAt.x)));
   a *= smoothstep(0.0, 0.06, z) * pow(max(0.0, 1.0 - z), 2.3);
-  vec3 c = vTint * 0.45 * pow(lookLamps, 1.4) * a * grain();`,
+  // Wet, the lamps are mirrored: brighter, and in the puddles most of all.
+  float wet = mix(1.0, 1.3 + 1.1 * lookPuddle(vWorld.xz, far), lookWetAt(far));
+  vec3 c = vTint * 0.45 * pow(lookLamps, 1.4) * a * dryGrain() * wet;`,
   );
 
 /** A light bar's flash over the road round the car. */
@@ -205,5 +215,43 @@ export const washMaterial = () =>
     `float d = length(vAt);
   if (d > 1.0) discard;
   float a = 1.0 / (1.0 + d * d * 3.6);
-  vec3 c = vTint * pow(lookLamps, 0.7) * a * a * (1.0 - smoothstep(0.5, 1.0, d)) * grain();`,
+  vec3 c = vTint * pow(lookLamps, 0.7) * a * a * (1.0 - smoothstep(0.5, 1.0, d)) * dryGrain() * mix(1.0, 0.75 + 0.9 * lookPuddle(vWorld.xz, far), lookWetAt(far));`,
+  );
+
+/**
+ * A lamp mirrored in the wet road: a short soft streak on the ground, worked out per lamp from
+ * where the camera would see it. A street light's lies near its post's foot (rough wet asphalt
+ * smears a high light back toward it; at the true mirror point the lamps of both curbs lined up
+ * in the middle of the road). A car's own lamps stay joined to the car. `ground`: how high the road is.
+ */
+export const streakMaterial = (ground: number) =>
+  light(
+    `
+  vec3 lamp = place[3].xyz;
+  float ground = ${ground.toFixed(3)};
+  vec2 to = lamp.xz - cameraPosition.xz;
+  float dist = max(length(to), 0.01);
+  vec2 dir = to / dist;
+  float high = max(lamp.y - ground, 0.05), eye = max(cameraPosition.y - ground, 0.3);
+  float hit = dist * eye / (eye + high);
+  hit = mix(hit, dist * 0.86, smoothstep(2.2, 5.0, high));
+  float low = 1.0 - smoothstep(1.3, 2.2, high);
+  float from = mix(hit - min(hit * 0.34, 9.0), hit * 0.8, low), upto = mix(min(dist * 1.04, hit * 1.3), dist * 0.985, low);
+  float along = position.z * 0.5 + 0.5;
+  float wide = length(place[0].xyz) * (0.55 + 0.01 * hit);
+  vec2 p = cameraPosition.xz + dir * mix(from, upto, along) + vec2(-dir.y, dir.x) * position.x * wide;
+  vWorld = vec3(p.x, ground, p.y);
+  vAt = vec2(position.x, mix(from, upto, along) - hit);
+  vSpan = vec2(hit - from, mix(1.0, 1.9, low) * (upto - hit));
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+  if (dist > 95.0 || lookWet <= 0.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);`,
+    `float a = exp(-vAt.x * vAt.x * 4.5);
+  a *= pow(max(0.0, 1.0 - (vAt.y < 0.0 ? -vAt.y / max(vSpan.x, 0.1) : vAt.y / max(vSpan.y, 0.1))), 1.4);
+  float puddle = lookPuddle(vWorld.xz, far);
+  // Broken up by the grain; bright only where water stands.
+  a *= mix(dryGrain(), 0.6 + 0.8 * texture2D(groundNoise, vWorld.xz / 6.3 + vec2(0.0, lookTime * 0.03)).r, puddle);
+  a *= mix(0.3, 0.85, puddle);
+  vec3 c = vTint * a * lookWetAt(far) * (1.0 - smoothstep(22.0, 85.0, far));`,
+    2,
+    'varying vec2 vSpan;',
   );

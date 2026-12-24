@@ -64,6 +64,8 @@ export interface Look {
   contrast: number;
   shade: string;
   shadeAmount: number;
+  /** The color of a rain cloud over it. */
+  rainCloud: string;
 }
 
 /** The sunset's bearing (degrees): a real one for Manila from May to July, and close to straight down BGC's east to west streets. */
@@ -76,7 +78,7 @@ const DAY: Look = {
   cover: 0.5, stars: 0, haze: 620, hazePower: 1.25,
   fillSky: '#c3d3ea', fillGround: '#a89070', fill: 1.5, exposure: 0.9,
   windows: 0.1, windowLight: 0.5, shops: 0.35, lamps: 0, glass: 0.5, sheen: 0.2, night: 0, sunPatch: 0.6,
-  vignette: 0.16, saturation: 1.04, contrast: 1.03, shade: '#2a2340', shadeAmount: 0.1,
+  vignette: 0.16, saturation: 1.04, contrast: 1.03, shade: '#2a2340', shadeAmount: 0.1, rainCloud: '#8f9aa6',
 };
 const SUNSET: Look = {
   sunUp: 9, disc: 1, glow: '#ffe1a0',
@@ -85,7 +87,7 @@ const SUNSET: Look = {
   cover: 0.5, stars: 0, haze: 560, hazePower: 1.25,
   fillSky: '#b9a6cf', fillGround: '#8a6558', fill: 1.12, exposure: 0.9,
   windows: 0.3, windowLight: 0.6, shops: 0.55, lamps: 0.6, glass: 0.6, sheen: 0.28, night: 0, sunPatch: 0.72,
-  vignette: 0.22, saturation: 1.06, contrast: 1.03, shade: '#2b1742', shadeAmount: 0.22,
+  vignette: 0.22, saturation: 1.06, contrast: 1.03, shade: '#2b1742', shadeAmount: 0.22, rainCloud: '#8d7886',
 };
 const NIGHT: Look = {
   sunUp: -8, disc: 0, glow: '#ffe1a0',
@@ -94,7 +96,7 @@ const NIGHT: Look = {
   cover: 0.42, stars: 1, haze: 700, hazePower: 1.25,
   fillSky: '#9b98b0', fillGround: '#665560', fill: 0.92, exposure: 1,
   windows: 0.34, windowLight: 0.62, shops: 0.62, lamps: 1, glass: 0.4, sheen: 0.04, night: 1, sunPatch: 0,
-  vignette: 0.3, saturation: 0.96, contrast: 1.02, shade: '#1c1638', shadeAmount: 0.2,
+  vignette: 0.3, saturation: 0.96, contrast: 1.02, shade: '#1c1638', shadeAmount: 0.2, rainCloud: '#2f2c48',
 };
 export const LOOKS: Record<TimeOfDay, Look> = { day: DAY, sunset: SUNSET, night: NIGHT };
 
@@ -146,6 +148,33 @@ export function mixLooks({ from, to, t }: TimeBlend): LiveLook {
     shadows: near.shadows,
   };
   return out as LiveLook;
+}
+
+/**
+ * A look under rain clouds: `cloud` 0 (clear) to 1 (overcast), `heavy` 0 (a shower) to 1 (a
+ * downpour). Grayer and a little darker, no sun, closer haze, and the lamps on even by day.
+ */
+export function rained(l: LiveLook, cloud: number, heavy: number): LiveLook {
+  if (cloud <= 0) return l;
+  const mix = (a: Rgb, b: Rgb, k: number) => a.map((v, i) => lerp(v, b[i], k)) as Rgb;
+  const dark = l.night;
+  // The sunset keeps some of its color through the clouds.
+  const warm = Math.min(1, l.lamps / 0.6);
+  const cover = l.rainCloud.map((v) => v * (1 - 0.12 * heavy)) as Rgb;
+  const soft = (c: Rgb, k: number) => mix(c, cover, k * cloud);
+  const to = (a: number, b: number) => lerp(a, b, cloud);
+  return {
+    ...l,
+    disc: l.disc * Math.max(0, 1 - 1.6 * cloud), stars: l.stars * (1 - cloud), cover: to(l.cover, 1),
+    hazeAway: soft(l.hazeAway, 0.78), hazeSun: soft(l.hazeSun, lerp(0.86, 0.62, warm)), skyAway: soft(l.skyAway, 0.85), skySun: soft(l.skySun, lerp(0.88, 0.76, warm)),
+    zenith: soft(l.zenith, 0.75), cloudLit: soft(l.cloudLit, 0.8), cloudDark: soft(l.cloudDark, 0.8),
+    haze: to(l.haze, l.haze * lerp(0.52, 0.34, heavy)), hazePower: to(l.hazePower, 1.1),
+    light: { ...l.light, strength: l.light.strength * lerp(1, 0.1, cloud) },
+    fill: l.fill * lerp(1, lerp(1.05, 0.95, dark) * (1 - 0.1 * heavy), cloud), fillSky: soft(l.fillSky, 0.45), fillGround: soft(l.fillGround, 0.5),
+    windows: to(l.windows, Math.max(l.windows, 0.3)), windowLight: to(l.windowLight, Math.max(l.windowLight, 0.6)), shops: to(l.shops, Math.max(l.shops, 0.55)),
+    lamps: to(l.lamps, Math.max(l.lamps, 0.5)), sheen: l.sheen * (1 - cloud), sunPatch: l.sunPatch * (1 - cloud),
+    saturation: l.saturation * lerp(1, 0.94, cloud), vignette: l.vignette + 0.04 * cloud,
+  };
 }
 
 /** A bearing and height (degrees) as a direction in three.js space (x east, y up, z south). */

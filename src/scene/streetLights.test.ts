@@ -33,7 +33,7 @@ describe('light on the road', () => {
     const lights = new RoadLights();
     for (const [time, on] of [['day', false], ['sunset', true], ['night', true]] as const) {
       setLook(mixLooks({ from: time, to: time, t: 0 }));
-      lights.update();
+      lights.update(1 / 60);
       expect(lampsOn()).toBe(on);
       expect(lights.group.visible).toBe(on);
     }
