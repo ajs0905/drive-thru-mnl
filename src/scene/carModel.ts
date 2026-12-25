@@ -49,7 +49,7 @@ import {
   Vector3,
   type Object3D,
 } from 'three';
-import type { CarSpec, WheelName } from '../car/spec';
+import { restLift, type CarSpec, type WheelName } from '../car/spec';
 import { sirenSpots, type LampFlash, type SirenGlow } from '../car/sirens';
 import { contactMaterial, OVER_LIGHTS, SHADOW_LIFT, shadowQuad, sunShadowMaterial } from './contactShadow';
 import { LOOK } from './look';
@@ -164,8 +164,7 @@ export function prepareCarModel(scene: Object3D, studio = false, blueSirens = fa
   });
   const body = root.getObjectByName('body');
   if (!body) throw new Error('car model has no body');
-  const glow = haloTexture();
-  const flare = flareTexture();
+  const { glow, flare } = glowTextures();
   const haloMaterial = (color: string, map: DataTexture) => towardCamera(new SpriteMaterial({ map, color, blending: AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
   // A material each side, so each can flash on its own.
   const pair = (color: string, map: DataTexture) => [haloMaterial(color, map), haloMaterial(color, map)];
@@ -224,7 +223,6 @@ export function prepareCarModel(scene: Object3D, studio = false, blueSirens = fa
     shell: material,
     dispose: () => {
       [material, head, tail, reverse, running, ...tailHalo, ...headHalo, ...reverseHalo, sirenRed, sirenBlue, ...(redHalo ?? []), ...(blueHalo ?? [])].forEach((m) => m?.dispose());
-      [glow, flare].forEach((t) => t.dispose());
     },
   };
 }
@@ -270,6 +268,16 @@ export function setLampFlash(model: CarModel, flash: LampFlash, reversing: boole
   if (reversing) return;
   model.flash.reverse.set(flash.white[0], flash.white[1]);
   if (model.reverseLens) model.reverseLens.visible = Math.max(flash.white[0], flash.white[1]) >= 0.5;
+}
+
+/**
+ * The body down on its wheels, for a car on the new physics (`spec`; null leaves it): the
+ * models are drawn `restLift` over the road (the old physics hung its cars that much lower),
+ * but there a car's origin is on the road and its wheels are placed from it.
+ */
+export function sitOnRoad(model: CarModel, spec: CarSpec | null): CarModel {
+  if (spec) model.body.position.y += restLift(spec);
+  return model;
 }
 
 /** Puts a wheel's brake caliper, if it has one, where its wheel is: the same height and steering, no spin. */
@@ -350,6 +358,12 @@ function setHalo(sprite: Sprite, size: number, opacity: number, aspect = 1) {
 /** Pitch and roll of the body (radians; see car/bodyMotion.ts). */
 export function poseBody(model: CarModel, pitch: number, roll: number) {
   model.body.rotation.set(pitch, 0, roll);
+}
+
+/** The lamps' glow textures, made once for every car (a cop coming in mid-chase made its own, and sent them to the graphics card, four times over). */
+let textures: { glow: DataTexture; flare: DataTexture } | null = null;
+function glowTextures() {
+  return (textures ??= { glow: haloTexture(), flare: flareTexture() });
 }
 
 /** A soft round glow: white, fully opaque in the middle, fading to nothing at the edge. */

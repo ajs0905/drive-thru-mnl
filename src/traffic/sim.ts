@@ -343,6 +343,8 @@ export class TrafficSim {
       this.spawn(player);
     }
     const lanes = this.laneLists();
+    // Further off than this, a car isn't in front of another one (the look ahead, and as much again for its sides).
+    const near = TRAFFIC.lookAhead / 2 + 4;
     // Knocked cars are obstacles too, wherever the physics has put them.
     const blocks = this.blocks;
     blocks.length = 0;
@@ -388,17 +390,22 @@ export class TrafficSim {
         if (end < gap) [gap, lead] = [Math.max(0.1, end), 0];
       }
       // Any car physically in front in this lane's corridor, whatever edge it's on (merges, roads drawn close together, a car stopped in a junction).
+      const [hc, hs] = [Math.cos(a.heading), Math.sin(a.heading)];
       for (const o of this.agents) {
+        const dx = o.x - a.x;
+        const dy = o.y - a.y;
+        // Most are nowhere near: out before anything else (this looks at every pair of cars, every step).
+        if (dx > near || dx < -near || dy > near || dy < -near || o === a || o.knocked) continue;
         // Same way, or across the path and slow (stopped in a junction); not moving across or head-on (the junction rules handle those).
-        if (o === a || o.knocked || (Math.cos(o.heading - a.heading) < 0.5 && o.v > 2) || Math.cos(o.heading - a.heading) < -0.5) continue;
-        const [dx, dy] = [o.x - a.x, o.y - a.y];
-        const along = dx * Math.cos(a.heading) + dy * Math.sin(a.heading);
+        const facing = Math.cos(o.heading - a.heading);
+        if ((facing < 0.5 && o.v > 2) || facing < -0.5) continue;
+        const along = dx * hc + dy * hs;
         // Its center ahead of this car's front (one alongside or tangled up with it isn't "ahead": they can pull apart).
         if (along <= a.len / 2 || along > TRAFFIC.lookAhead / 2 || Math.abs(a.z - o.z) > 2) continue;
-        const across = -dx * Math.sin(a.heading) + dy * Math.cos(a.heading);
+        const across = -dx * hs + dy * hc;
         if (Math.abs(across) > (a.width + o.width) / 2 + 0.3) continue;
         const g = along - a.len / 2 - o.len / 2;
-        if (g < gap) [gap, lead] = [Math.max(0.1, g), Math.max(0, o.v * Math.cos(o.heading - a.heading))];
+        if (g < gap) [gap, lead] = [Math.max(0.1, g), Math.max(0, o.v * facing)];
       }
       // The player's car and knocked cars: follow them, or, stopped and with room on the left, ease over and go round.
       let shiftTo = 0;

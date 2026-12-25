@@ -96,8 +96,8 @@ describe.each(PLAYER_CAR_IDS)('%s', (id) => {
 
   it('is a real-sized car facing +z, on its wheels as it sits at rest', () => {
     expect(body.max[2] - body.min[2]).toBeGreaterThan(tall ? 5 : 3.8);
-    expect(body.max[2] - body.min[2]).toBeLessThan(tall ? 6 : 4.7);
-    expect(body.max[1] - ground).toBeLessThan(tall ? 2.3 : 1.7);
+    expect(body.max[2] - body.min[2]).toBeLessThan(tall ? 6.3 : 5);
+    expect(body.max[1] - ground).toBeLessThan(tall ? 2.4 : 1.7);
     for (const w of wheels) expect(world(part(w)).min[1]).toBeCloseTo(ground, 2); // tires on the ground
     expect(world(part('headlights')).min[2]).toBeGreaterThan(1.3);
     expect(world(part('taillights')).max[2]).toBeLessThan(-1.3);

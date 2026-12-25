@@ -32,7 +32,7 @@ function makeCar(speed = 0, solids?: Solids, id: keyof typeof PLAYER_CARS = 'hot
     if (solid.walls.indices.length) world.createCollider(RAPIER.ColliderDesc.trimesh(solid.walls.vertices, solid.walls.indices).setFriction(0.2).setRestitution(0.1));
     if (solid.structures.indices.length) world.createCollider(RAPIER.ColliderDesc.trimesh(solid.structures.vertices, solid.structures.indices).setFriction(1).setRestitution(0.1));
   }
-  const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, 0).setCcdEnabled(true).setCanSleep(false));
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, 0).setCanSleep(false));
   const car = new GameCar(RAPIER, world, body, playerHandling(PLAYER_CARS[id])!);
   const run = { world, body, car, maxTilt: 0, maxImpact: 0 };
   drive(run, {}, 1); // settle on the springs
@@ -174,7 +174,7 @@ function makeCop(player: keyof typeof PLAYER_CARS, level: number, weight: number
   world.timestep = DT;
   world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 0.5, 5000).setTranslation(0, -0.3, 0));
   const spec = COPS['patrol-sedan'];
-  const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, 0).setCcdEnabled(true).setCanSleep(false));
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, 0).setCanSleep(false));
   const car = new GameCar(RAPIER, world, body, copHandling('patrol-sedan'), WEIGHT.base);
   body.setAdditionalMass(spec.mass * Math.max(0, weight - WEIGHT.base), true);
   car.model.weight = weight;
@@ -212,9 +212,9 @@ describe('the cops on the new car model', () => {
       const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
       world.timestep = DT;
       world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 0.5, 5000).setTranslation(0, -0.3, 0));
-      const player = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, -12).setCcdEnabled(true).setCanSleep(false));
+      const player = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, -12).setCanSleep(false));
       const car = new GameCar(RAPIER, world, player, playerHandling(PLAYER_CARS['hot-hatch'])!);
-      const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, 0).setRotation({ x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }).setCcdEnabled(true).setCanSleep(false));
+      const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, 0).setRotation({ x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }).setCanSleep(false));
       const cop = new GameCar(RAPIER, world, body, copHandling('patrol-sedan'), WEIGHT.base);
       cop.model.weight = WEIGHT.base;
       const still: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };

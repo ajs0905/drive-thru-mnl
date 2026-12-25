@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FrameClock } from './frameClock';
+import { FrameClock, LONGEST } from './frameClock';
 
 /** A performance.now() the test moves by hand (ms). */
 function fakeNow(start = 1000) {
@@ -33,12 +33,12 @@ describe('FrameClock', () => {
     const tick = fakeNow();
     const clock = new FrameClock();
     clock.start();
-    tick(100);
+    tick(50);
     clock.stop();
-    expect(clock.elapsedTime).toBeCloseTo(0.1, 9);
+    expect(clock.elapsedTime).toBeCloseTo(0.05, 9);
     tick(5000);
     expect(clock.getDelta()).toBe(0);
-    expect(clock.getElapsedTime()).toBeCloseTo(0.1, 9);
+    expect(clock.getElapsedTime()).toBeCloseTo(0.05, 9);
     expect(clock.running).toBe(false);
   });
 
@@ -65,11 +65,13 @@ describe('FrameClock', () => {
     expect(clock.getDelta()).toBeCloseTo(0.01, 9);
   });
 
-  it('getDelta after a long pause gives the whole gap (the game drops it itself on resume)', () => {
+  it('a slow frame, or a long pause, counts as LONGEST at most, so the physics never has more than four steps to catch up on', () => {
     const tick = fakeNow();
     const clock = new FrameClock();
     clock.getDelta();
     tick(3000);
-    expect(clock.getDelta()).toBeCloseTo(3, 9);
+    expect(clock.getDelta()).toBeCloseTo(LONGEST, 9);
+    expect(clock.elapsedTime).toBeCloseTo(LONGEST, 9);
+    expect(LONGEST * 60).toBeCloseTo(4, 9);
   });
 });

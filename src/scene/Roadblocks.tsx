@@ -13,6 +13,7 @@ import { yawForHeading } from '../car/spawn';
 import { KENNEY_BARRIER, KENNEY_CONE } from '../geometry/kenneyShapes';
 import { barricadeShape, drumShape, signShape, type ShapeArrays } from '../geometry/roadblockShapes';
 import { ROADBLOCK, type RoadblockKind, type RoadblockProp } from '../geometry/roadblocks';
+import { showInstances } from './instances';
 import type { ParkedPoses } from './parkedPoses';
 import { ROADBLOCK_Y } from './roadblockBodies';
 import { createSignTexture } from './roadblockSign';
@@ -119,8 +120,5 @@ function fill(meshes: Record<RoadblockKind, InstancedMesh>, props: RoadblockProp
     else m4.compose(v3.set(p.p[0], p.y ?? ROADBLOCK_Y, -p.p[1]), q.setFromAxisAngle(up, yawForHeading(p.rot)), size);
     meshes[p.kind].setMatrixAt(counts[p.kind]++, m4);
   }
-  for (const k of KINDS) {
-    meshes[k].count = counts[k];
-    meshes[k].instanceMatrix.needsUpdate = true;
-  }
+  for (const k of KINDS) showInstances(meshes[k], counts[k]);
 }

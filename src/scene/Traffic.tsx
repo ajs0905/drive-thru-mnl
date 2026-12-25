@@ -21,6 +21,7 @@ import { parkedCarShape } from '../geometry/parkedCarShape';
 import type { GameSession } from '../game/session';
 import type { MapData } from '../map/types';
 import { parkingRoom, TrafficSim, type Agent } from '../traffic/sim';
+import { colorAll, showInstances } from './instances';
 import { haloMaterial, TRAFFIC_LAMPS, trafficGeometries, trafficMaterial } from './carPaint';
 import { CarSurroundings } from './carSurroundings';
 import { contactMaterial, OVER_LIGHTS, SHADOW_LIFT, shadowQuad, sunShadowMaterial } from './contactShadow';
@@ -131,6 +132,9 @@ function buildTraffic(scene: Object3D, count: number) {
   const far = instanced(farBox, material, count);
   far.receiveShadow = true;
   const wheels = instanced(models.wheel, material, count * 4);
+  for (const m of meshes) colorAll(m, count);
+  colorAll(far, count);
+  colorAll(wheels, count * 4);
   const shadowGeometry = shadowQuad();
   const blobMaterial = contactMaterial();
   const blobs = instanced(shadowGeometry, blobMaterial, count);
@@ -334,21 +338,13 @@ function draw(sim: TrafficSim, bodies: TrafficBodies, built: Built, camera: Vect
     }
   }
   for (const id of built.looks.keys()) if (!seen.has(id)) built.looks.delete(id);
-  built.meshes.forEach((m, i) => {
-    m.count = counts[i];
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    m.geometry.getAttribute('brake').needsUpdate = true;
-  });
-  show(built.far, far);
-  if (built.far.instanceColor) built.far.instanceColor.needsUpdate = true;
-  built.far.geometry.getAttribute('brake').needsUpdate = true;
-  show(built.wheels, wheels);
-  show(built.halos, halos);
-  show(built.beams, beams);
-  show(built.blobs, blobs);
-  show(built.sunShadows, shadows);
-  if (built.halos.instanceColor) built.halos.instanceColor.needsUpdate = true;
+  built.meshes.forEach((m, i) => showInstances(m, counts[i], BRAKE));
+  showInstances(built.far, far, BRAKE);
+  showInstances(built.wheels, wheels);
+  showInstances(built.halos, halos);
+  showInstances(built.beams, beams);
+  showInstances(built.blobs, blobs);
+  showInstances(built.sunShadows, shadows);
 }
 
 /** How much a lamp faces the camera (0 to 1): headlights forward, tail lights back (`forward` holds the car's direction). */
@@ -357,10 +353,8 @@ function facingOf(lamp: Vector3, camera: Vector3, tail: boolean): number {
   return Math.max(0, Math.min(1, (toCamera.dot(forward) * (tail ? -1 : 1) - 0.05) * 2.2));
 }
 
-function show(m: InstancedMesh, count: number) {
-  m.count = count;
-  m.instanceMatrix.needsUpdate = true;
-}
+/** The bodies' brake lights, per car. */
+const BRAKE = ['brake'];
 
 function lookOf(looks: Map<number, Look>, a: Agent): Look {
   let look = looks.get(a.id);

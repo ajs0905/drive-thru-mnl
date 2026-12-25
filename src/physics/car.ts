@@ -51,6 +51,8 @@ export interface Chassis {
   applyTorqueImpulse(torque: Vec3): void;
   /** The nearest thing the wheels stand on (fixed things only, never another car or a loose prop) along a ray, or null: `distance` to the ground. */
   castDown(from: Vec3, dir: Vec3, length: number): WheelHit | null;
+  /** Is there nothing of the same kind on the straight line between two points? */
+  clear(from: Vec3, to: Vec3): boolean;
 }
 
 /** Each car's lean: more grip and help, as it comes, or looser and drifty. */
@@ -199,6 +201,16 @@ const TIRE_RAYS_BY_COUNT: Record<number, number[]> = { 1: [0], 3: [0, -0.7, 0.7]
  * the handbrake under `below` m/s it only slows. Rolling resistance: `roll` of the weight.
  */
 export const STOPPING = { coast: 8, reverse: 10, least: 0.05, most: 0.45, below: 3, hold: 0.15, roll: 0.02, turning: 0.8 };
+
+/**
+ * Even ground: one ray down from each wheel's middle, and one line along each side of the car
+ * `over` m above where they meet the ground, from behind the back tire to where the front one
+ * will be after the step. Nothing on the line, and no wheel's ground more than `step` m off
+ * where it was, and the round tire stands right under its middle: no need to feel its shape
+ * (`TIRE_RAYS`, more of them the faster it goes). Otherwise its shape is felt, and for `keep` s
+ * after, so a tire coming down off a curb still rests on it.
+ */
+export const EVEN = { over: 0.02, step: 0.015, keep: 0.25 };
 
 /** What a wheel is doing, for drawing it and the readouts. */
 export interface WheelState {
@@ -366,6 +378,31 @@ export class CarModel {
   /** Each wheel's contact point's height (world y) at the last step, or null off the ground. */
   readonly contactY: (number | null)[] = [];
 
+  /** Feeling the tires' shape for this much longer (s, `EVEN`), and how far down the ground was under each wheel's middle at the last step (m; null: none in reach). */
+  private rough = 0;
+  private under: (number | null)[] = [];
+
+  /** Is the ground the car stands on even, from behind its back tires to where the front ones will be after this step (`EVEN`)? `under`: what's under each wheel's middle. */
+  private isEven(ch: Chassis, mounts: Vec3[], under: (WheelHit | null)[], up: Vec3, fwd: Vec3, ahead: number): boolean {
+    const r = this.h.wheelRadius;
+    if (under.some((u, i) => !u || u.normal.y < 0.9 || this.under[i] == null || Math.abs(u.distance - this.under[i]!) > EVEN.step)) return false;
+    for (const left of [true, false]) {
+      let [front, back] = [-1, -1];
+      this.h.wheels.forEach((w, i) => {
+        if (w.x > 0 !== left) return;
+        if (w.front) front = i;
+        else back = i;
+      });
+      if (front < 0 || back < 0) return false;
+      // Just over the ground, where the two rays met it.
+      const [f, b] = [front, back].map((i) => add(mounts[i], scale(up, r - under[i]!.distance + EVEN.over)));
+      const line = normalize(sub(f, b));
+      const [on, behind] = [0.9 * r + Math.max(0, ahead), 0.9 * r + Math.max(0, -ahead)];
+      if (dot(line, fwd) < 0.9 || !ch.clear(add(b, scale(line, -behind)), add(f, scale(line, on)))) return false;
+    }
+    return true;
+  }
+
   /** The last step's length (s), and the body's speed along its up then: the wheels are worked out before the engine moves the body, so drawn on the moved body they're this far behind (`drawnCenterY`). */
   lastDt = 0;
   lastRise = 0;
@@ -397,6 +434,8 @@ export class CarModel {
     this.onGround = 0;
     this.lastVel = null;
     this.lastSpin = null;
+    this.rough = 0;
+    this.under = [];
   }
 
   /** One step: reads the body, works out every force and pushes the body. Call before the engine steps its world. */
@@ -521,30 +560,38 @@ export class CarModel {
     // How far each wheel's center is from its mount (m): the round tire over the ground under it (`TIRE_RAYS`).
     const centers: number[] = [];
     const down = scale(up, -1);
+    const ahead = along * dt;
+    const reach = sus.free + 2 * r + 0.05;
+    for (let i = 0; i < n; i++) mounts.push(add(pos, rotate(rot, this.mount(i))));
+    const under = mounts.map((m) => ch.castDown(add(m, scale(up, r)), down, reach));
+    if (this.isEven(ch, mounts, under, up, fwd, ahead)) this.rough = Math.max(0, this.rough - dt);
+    else this.rough = EVEN.keep;
+    this.under = under.map((u) => u?.distance ?? null);
     for (let i = 0; i < n; i++) {
-      const m = add(pos, rotate(rot, this.mount(i)));
-      mounts.push(m);
-      let hit: WheelHit | null = null;
-      let center = Infinity;
-      // Moving, also the tire's shape where it will be after this step, so a curb lifts the wheel before it's drawn inside it.
-      const ahead = along * dt;
-      const points = (TIRE_RAYS_BY_COUNT[sus.rays] ?? TIRE_RAYS).map((k) => k * r);
-      // Fast, along the way there too (a curb narrower than one step still lifts it).
-      const rays = points.map((x) => [x, x]);
-      if (Math.abs(ahead) > 0.1 * r) {
-        const n = Math.ceil(Math.abs(ahead) / 0.25);
-        for (let j = 1; j <= n; j++) for (const x of points) if (x * ahead >= 0) rays.push([x + (ahead * j) / n, x]);
-      }
-      for (const [dx, onTire] of rays) {
-        // From a little above the mount, so ground already up in the wheel (a bottomed-out landing) is still found.
-        const from = add(add(m, scale(fwd, dx)), scale(up, r));
-        const ray = ch.castDown(from, down, sus.free + 2 * r + 0.05);
-        if (!ray) continue;
-        // Under the tire's round shape (`onTire`: where the ray meets it, from the wheel's middle).
-        const c = ray.distance - r - Math.sqrt(r * r - onTire * onTire);
-        if (c < center) {
-          center = c;
-          hit = ray.normal.y > 0.5 ? ray : { distance: ray.distance, normal: up };
+      const m = mounts[i];
+      let hit: WheelHit | null = under[i];
+      let center = hit ? hit.distance - 2 * r : Infinity;
+      if (hit && hit.normal.y <= 0.5) hit = { distance: hit.distance, normal: up };
+      if (this.rough > 0) {
+        // Moving, also the tire's shape where it will be after this step, so a curb lifts the wheel before it's drawn inside it.
+        const points = (TIRE_RAYS_BY_COUNT[sus.rays] ?? TIRE_RAYS).map((k) => k * r);
+        // Fast, along the way there too (a curb narrower than one step still lifts it).
+        const rays = points.filter((x) => x !== 0).map((x) => [x, x]);
+        if (Math.abs(ahead) > 0.1 * r) {
+          const steps = Math.ceil(Math.abs(ahead) / 0.25);
+          for (let j = 1; j <= steps; j++) for (const x of points) if (x * ahead >= 0) rays.push([x + (ahead * j) / steps, x]);
+        }
+        for (const [dx, onTire] of rays) {
+          // From a little above the mount, so ground already up in the wheel (a bottomed-out landing) is still found.
+          const from = add(add(m, scale(fwd, dx)), scale(up, r));
+          const ray = ch.castDown(from, down, reach);
+          if (!ray) continue;
+          // Under the tire's round shape (`onTire`: where the ray meets it, from the wheel's middle).
+          const c = ray.distance - r - Math.sqrt(r * r - onTire * onTire);
+          if (c < center) {
+            center = c;
+            hit = ray.normal.y > 0.5 ? ray : { distance: ray.distance, normal: up };
+          }
         }
       }
       const on = hit !== null && center <= sus.free;

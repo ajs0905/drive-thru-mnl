@@ -23,7 +23,7 @@ function world() {
 
 /** A car-sized box (the player's car, a parked car) on the ground at `z`, facing +z. */
 function carBox(w: RAPIER.World, z: number, userData?: string) {
-  const b = w.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.25, z).setCcdEnabled(true));
+  const b = w.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.25, z));
   w.createCollider(RAPIER.ColliderDesc.cuboid(0.92, 0.55, 2.2).setTranslation(0, 0.55, 0).setMass(1100).setFriction(0.3), b);
   if (userData) b.userData = userData;
   return b;

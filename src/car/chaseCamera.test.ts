@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, LIVELY, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, rumbleOffset, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, roomFor, roomier } from './chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, LIVELY, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, roomFor, roomier } from './chaseCamera';
 import { PLAYER_CARS } from './playerCars';
 
 describe('looking back', () => {
@@ -188,13 +188,9 @@ describe('the livelier camera', () => {
     expect(shiftIn(LIVELY.shift.time)).toBe(0);
   });
 
-  it('widens more toward top speed, and only rumbles when fast', () => {
+  it('widens more toward top speed', () => {
     expect(livelyFov(0)).toBe(speedFov(0));
     expect(livelyFov(38)).toBeGreaterThan(speedFov(38) + 3);
-    expect(rumbleOffset(10, 1.3)).toEqual([0, 0]);
-    const [x, y] = rumbleOffset(45, 1.3);
-    expect(Math.hypot(x, y)).toBeLessThan(LIVELY.rumble.size * 1.5);
-    expect(Math.hypot(x, y)).toBeGreaterThan(0);
   });
 
   it('follows the car down a landing with a small dip, then settles', () => {
@@ -231,11 +227,11 @@ describe('room for the tall ones', () => {
       const usual = chaseView([0, 0, 0], 0, 1, 10);
       const view = roomier(usual, 0, 1, room);
       const roof = spec.cabin!.y + spec.cabin!.halfExtents[1];
-      if (roof < 1.6) expect(view, spec.id).toEqual(usual);
+      if (roof < 1.65) expect(view, spec.id).toEqual(usual);
       else {
         expect(view.position[1], spec.id).toBeGreaterThan(roof + 0.8);
         // As far behind its back bumper as behind a car's, or nearly.
-        expect(-view.position[2] - spec.halfExtents[2], spec.id).toBeGreaterThan(-usual.position[2] - 2.25 - 0.01);
+        expect(-view.position[2] - spec.halfExtents[2], spec.id).toBeGreaterThan(-usual.position[2] - 2.45 - 0.01);
       }
     }
   });

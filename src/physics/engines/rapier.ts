@@ -62,7 +62,6 @@ export function rapierWorld(R: Rapier): PhysWorld {
           .setRotation(boxQuat(yaw))
           .setLinearDamping(0)
           .setAngularDamping(0.05)
-          .setCcdEnabled(true)
           .setCanSleep(false),
       );
       return carOnBody(R, world, b, def).body;
@@ -77,8 +76,14 @@ export function rapierWorld(R: Rapier): PhysWorld {
   };
 }
 
-/** A car meets what it's about to run into this far ahead of it at most (m, by how fast the two close in): at 90 km/h it goes 42 cm in a step, so without it it's that deep inside before anything pushes back. */
-const PREDICT = 1;
+/**
+ * A car meets what it's about to run into this far ahead of it at most (m, by how fast the
+ * two close in): at 90 km/h it goes 42 cm in a step, so without it it's that deep inside
+ * before anything pushes back. It also keeps the fastest cop (a good 400 km/h catching up)
+ * from passing through a wall, so no car on the new physics has Rapier's own continuous
+ * collision detection on: that took 85% of the engine's time in a chase.
+ */
+const PREDICT = 2.5;
 
 /**
  * A car's body boxes (handling.ts `bodyBoxes`; the first carries the car's mass, the others
@@ -115,6 +120,11 @@ export function carOnBody(R: Rapier, world: RAPIER.World, b: RAPIER.RigidBody, d
         ray.dir = dir;
         const hit = world.castRayAndGetNormal(ray, len, true, flags);
         return hit ? { distance: hit.timeOfImpact, normal: hit.normal } : null;
+      },
+      clear(from: Vec3, to: Vec3): boolean {
+        ray.origin = from;
+        ray.dir = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
+        return world.castRay(ray, 1, true, flags) === null;
       },
     },
   };

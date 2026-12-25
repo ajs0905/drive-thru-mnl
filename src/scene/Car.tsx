@@ -26,7 +26,7 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { kick, STILL, stepBody } from '../car/bodyMotion';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, roomFor, roomier, rumbleOffset, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, type Spring, type Vec3 } from '../car/chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, roomFor, roomier, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, type Spring, type Vec3 } from '../car/chaseCamera';
 import { GameCar, NEW_LIFT, playerHandling } from '../physics/playerCar';
 import { OLD_PHYSICS } from './physicsChoice';
 import { DECK } from '../geometry/parkingDecks';
@@ -39,7 +39,7 @@ import { crashRollStep, newCrashRoll, TAKEDOWN, WRECK_VIEW, wreckView } from '..
 import { KAMOTE } from '../kamote/violations';
 import { isCarBody, PARKED_BODY } from '../car/parked';
 import { setCarIndoor } from './carShine';
-import { blinkAfterReset, contactShadow, placeShadow, placeSunShadow, poseBody, poseCaliper, prepareCarModel, setBrakeLights, setReverseLights, sunShadowMesh, updateHalos, updateSirens } from './carModel';
+import { blinkAfterReset, contactShadow, placeShadow, placeSunShadow, poseBody, poseCaliper, prepareCarModel, setBrakeLights, setReverseLights, sitOnRoad, sunShadowMesh, updateHalos, updateSirens } from './carModel';
 import { CarSurroundings } from './carSurroundings';
 import { WEATHER } from './weather';
 import { lampsOn } from './lightMaterials';
@@ -111,7 +111,8 @@ export function Car({
   shades?: boolean;
 }) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}${spec.model}`);
-  const model = useMemo(() => prepareCarModel(gltf.scene), [gltf]);
+  const handling = useMemo(() => (OLD_PHYSICS ? null : playerHandling(spec)), [spec]);
+  const model = useMemo(() => sitOnRoad(prepareCarModel(gltf.scene), handling ? spec : null), [gltf, spec, handling]);
   const glow = useMemo(() => ({ red: 0, blue: 0 }), []);
   const room = useMemo(() => roomFor(spec), [spec]);
   const shadow = useMemo(() => contactShadow(spec), [spec]);
@@ -133,7 +134,6 @@ export function Car({
   const own = useRef<RapierRigidBody>(null);
   const body = bodyRef ?? own;
   const { world, rapier } = useRapier();
-  const handling = useMemo(() => (OLD_PHYSICS ? null : playerHandling(spec)), [spec]);
   const sim = useRef({ vc: null as VehicleController | null, car: null as GameCar | null, drive: newDriveState(), keys: { ...NO_KEYS }, held: { ...NO_KEYS }, reset: false, stuck: 0, time: 0, lastReset: -Infinity, roll: newCrashRoll(), carImpacts: 0, before: [0, 0] as [number, number], good: { x: spawn.position[0], y: spawn.position[1], z: spawn.position[2], heading: 0 } });
   const view = useRef({
     dir: [0, 1] as [number, number],
@@ -425,9 +425,7 @@ export function Car({
     const hit = world.castRay(new rapier.Ray(from, dir), full, true, undefined, undefined, undefined, own, blockers ? (c) => c.handle === blockers.handle || c.handle === decks?.handle : undefined);
     v.clip = clipDistance(Math.min(v.clip, full), hit ? hit.timeOfImpact : null, full, dt);
     const camera = state.camera as PerspectiveCamera;
-    const [shx, shy] = shakeOffset(v.shake, state.clock.elapsedTime);
-    const [rx, ry] = car ? rumbleOffset(v.speed, state.clock.elapsedTime) : [0, 0];
-    const [sx, sy] = [shx + rx, shy + ry];
+    const [sx, sy] = shakeOffset(v.shake, state.clock.elapsedTime);
     camera.position.set(from.x + dir.x * v.clip - dir.z * sx, from.y + dir.y * v.clip + sy + compressedLift(v.clip - room.back), from.z + dir.z * v.clip + dir.x * sx);
     camera.lookAt(...cam.lookAt);
     // Leaning slightly into turns (new physics, not looking back or in a wreck).
@@ -488,7 +486,7 @@ export function Car({
         position={spawn.position}
         rotation={[0, spawn.yaw, 0]}
         canSleep={false}
-        ccd
+        ccd={!handling}
         angularDamping={handling ? 0.05 : spec.tuning.angularDamping}
         linearDamping={handling ? 0 : spec.tuning.linearDamping}
       >

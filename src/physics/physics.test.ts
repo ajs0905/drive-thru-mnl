@@ -186,6 +186,29 @@ describe('the car model', () => {
     w.dispose();
   });
 
+  it('feels even ground with a ray a wheel and a line a side at any speed, and the tires\' whole shape once there is something on it', () => {
+    const w = world(v);
+    w.addFixed({ center: v3(0.6, 0.075, 60), half: v3(1.6, 0.075, 0.25), friction: 0.8 });
+    const c = car(w, v, PLAYER_HANDLING.hypercar, 190 / 3.6);
+    const rays = { n: 0 };
+    const body = c.body as unknown as { castDown: (...a: unknown[]) => unknown; clear: (...a: unknown[]) => unknown };
+    for (const k of ['castDown', 'clear'] as const) {
+      const cast = body[k].bind(body);
+      body[k] = (...a) => (rays.n++, cast(...a));
+    }
+    const steps: { z: number; n: number }[] = [];
+    drive(w, c, 2, () => input(1), CAR_OPTIONS, () => {
+      steps.push({ z: c.body.position().z, n: rays.n });
+      rays.n = 0;
+    });
+    // (The first quarter of a second it's still finding out.)
+    const even = steps.filter((s, i) => i > 20 && (s.z < 55 || s.z > 98));
+    expect(even.length).toBeGreaterThan(40);
+    expect(Math.max(...even.map((s) => s.n))).toBeLessThanOrEqual(6);
+    expect(Math.max(...steps.filter((s) => s.z > 55 && s.z < 65).map((s) => s.n))).toBeGreaterThan(30);
+    w.dispose();
+  });
+
   it('keeps props on the ground and out from under the car', () => {
     const w = world(v);
     const c = car(w, v, PLAYER_HANDLING['hot-hatch'], 100 / 3.6);

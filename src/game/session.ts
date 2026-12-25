@@ -316,8 +316,13 @@ export class GameSession {
     return true;
   }
 
+  /** Builds what the first chase needs (the cops' roads and force), while the drive is still loading: left to the moment a cop sees the player, it stopped the game for up to a second on a phone. */
+  prepareChase() {
+    if (this.map) void [this.copRouter, this.units, this.hideouts];
+  }
+
   /**
-   * The cops' roads (built on the first chase): one-ways both ways, the wrong way costing
+   * The cops' roads (built on first use, `prepareChase`): one-ways both ways, the wrong way costing
    * `PURSUIT.againstOneWay` times as long; and into the parking decks, up their ramps.
    */
   private get copRouter(): Router {

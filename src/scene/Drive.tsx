@@ -65,6 +65,7 @@ import { RunMarkers } from './RunMarkers';
 import { DrivePhysics } from './DrivePhysics';
 import { Rain } from './Rain';
 import { SpeedBlur } from './SpeedBlur';
+import { WarmUp } from './WarmUp';
 import type { GameSession } from '../game/session';
 
 /**
@@ -175,15 +176,14 @@ export default function Drive({
     return (x: number, y: number, z: number) => underDeck(decks, [x, -z], y);
   }, [map]);
   const solid = useMemo(() => buildCollision(map, { surfaceY: ROAD_Y, decks: decksOf(map) }), [map]);
-  // The reset key's open-road search (car/resetSpot.ts). Building it takes about 100 ms
-  // on a desktop, so it's done a moment after the drive starts rather than while loading
-  // (or right away, if the reset key comes first).
+  // The reset key's open-road search (car/resetSpot.ts): building it takes about 100 ms on a desktop.
   const finder = useMemo(() => ({ find: null as ReturnType<typeof resetSpotFinder> | null }), []);
   const avoid = useMemo(() => (roadblocks?.loose ?? []).map((r) => r.p), [roadblocks]);
+  // And the cops' roads, both under the loading screen: later they'd stop the game for a moment.
   useEffect(() => {
-    const t = setTimeout(() => (finder.find ??= resetSpotFinder(map, avoid, curbFinder(map, avoid))), 2000);
-    return () => clearTimeout(t);
-  }, [map, finder, avoid]);
+    finder.find ??= resetSpotFinder(map, avoid, curbFinder(map, avoid));
+    game?.prepareChase();
+  }, [map, finder, avoid, game]);
   const findReset = useMemo(
     () =>
       (x: number, y: number, z: number, heading: number, free?: (pose: ResetPose) => boolean): ResetPose | null => {
@@ -242,6 +242,9 @@ export default function Drive({
       {game && map.dressing && <SignalLights game={game} pieces={map.dressing} near={signalsNear} paused={paused} knock={props?.knock} knockPoses={props?.knockPoses} />}
       {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} session={session} walls={walls} shades={shades} spray={roadLights.spray} />}
       {speedBlur && <SpeedBlur speed={speed} />}
+      <Suspense fallback={null}>
+        <WarmUp />
+      </Suspense>
       {/* After the car, which places the camera. */}
       <Rain full={fullRain} />
     </DrivePhysics>

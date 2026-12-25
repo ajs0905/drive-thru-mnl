@@ -4,13 +4,24 @@
  * chase. Re-renders only when the live units change (a unit joins, leaves, wakes or
  * sleeps); each car reads its unit's role and slot every frame.
  */
-import { Suspense, useSyncExternalStore, type RefObject } from 'react';
+import { useLoader } from '@react-three/fiber';
+import { Suspense, useEffect, useSyncExternalStore, type RefObject } from 'react';
 import type { RapierCollider, RapierRigidBody } from '@react-three/rapier';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { COPS, type CopId } from '../car/cops';
 import type { FindReset } from '../car/vehicle';
 import type { GameSession } from '../game/session';
+import { LINEUP, lineupAt } from '../kamote/units';
 import { CopCar } from './CopCar';
 import type { DriveSession } from './driveSession';
 import type { RoadLights } from './roadLights';
+
+/** Fetches a level's cop cars (both their models), so they're here before the first one comes. */
+function fetchCops(level: number) {
+  const { chaser, also, rammer } = lineupAt(level);
+  const kinds = [chaser, also?.kind, rammer].filter((k): k is CopId => Boolean(k));
+  for (const k of kinds) useLoader.preload(GLTFLoader, [COPS[k].model, COPS[k].farModel!].map((m) => `${import.meta.env.BASE_URL}${m}`));
+}
 
 export function Cops({
   game,
@@ -42,6 +53,12 @@ export function Cops({
   near: number;
 }) {
   useSyncExternalStore(game.subscribe, () => (game.ready ? game.units.version : -1));
+  // The cars of this alert level and the next one (1 and 2 as the drive starts).
+  const level = useSyncExternalStore(game.subscribe, () => game.chase?.level ?? 1);
+  useEffect(() => {
+    fetchCops(level);
+    if (level < LINEUP.length) fetchCops(level + 1);
+  }, [level]);
   if (!game.ready) return null;
   return (
     <>

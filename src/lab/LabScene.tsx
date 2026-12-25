@@ -7,11 +7,14 @@ import { useFrame, useLoader } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { BoxGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, Group, Mesh, MeshLambertMaterial, SRGBColorSpace, type Object3D, type PerspectiveCamera } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { CHASE, crashShake, damp, fadePunch, livelyFov, livelyPull, punchFor, rumbleOffset, shakeOffset, shiftIn, stepBounce, stepTilt, turnToward, viewDirection, livelyView, type Spring } from '../car/chaseCamera';
+import { copById } from '../car/cops';
+import { playerCarById } from '../car/playerCars';
+import { SEDAN } from '../car/spec';
+import { CHASE, crashShake, damp, fadePunch, livelyFov, livelyPull, punchFor, shakeOffset, shiftIn, stepBounce, stepTilt, turnToward, viewDirection, livelyView, type Spring } from '../car/chaseCamera';
 import type { Drivable } from '../physics/drivable';
 import { rotate, v3 } from '../physics/vec';
 import { boxQuat } from '../physics/world';
-import { poseCaliper, prepareCarModel, setBrakeLights, setReverseLights } from '../scene/carModel';
+import { poseCaliper, prepareCarModel, setBrakeLights, setReverseLights, sitOnRoad } from '../scene/carModel';
 import type { LabSession } from './session';
 import { PARKED_HALF, PROPS, TRACK_SIZE, type Track } from './track';
 
@@ -139,11 +142,12 @@ function Loose({ session }: { session: LabSession }) {
 /** A car on its model: its body's pose, its wheels, its lamps. */
 function CarView({ session, car, url, blue = false }: { session: LabSession; car: Drivable; url: string; blue?: boolean }) {
   const gltf = useLoader(GLTFLoader, url);
+  const id = car.handling.id;
   const model = useMemo(() => {
-    const m = prepareCarModel(gltf.scene, true, blue);
+    const m = sitOnRoad(prepareCarModel(gltf.scene, true, blue), playerCarById(id) ?? copById(id) ?? SEDAN);
     for (const halo of [...m.halos.head, ...m.halos.tail, ...m.halos.reverse]) halo.visible = false;
     return m;
-  }, [gltf, blue]);
+  }, [gltf, blue, id]);
   useEffect(() => () => model.dispose(), [model]);
   useFrame(() => {
     if (session.ended) return;
@@ -170,7 +174,7 @@ function CarView({ session, car, url, blue = false }: { session: LabSession; car
  * The game's chase camera (car/Car.tsx, car/chaseCamera.ts): its position worked out from
  * where the car is now (it never falls behind at speed), its direction trailing the car's,
  * look-back turned round at once; plus the livelier touches (`LIVELY`): more pull on the gas
- * and brakes, a dip in at each upshift, a wider view and a faint rumble at speed, a soft
+ * and brakes, a dip in at each upshift, a wider view at speed, a soft
  * spring on the car's height, a punch in on crashes, and a slight lean in corners; at its
  * own distance (`livelyView`).
  */
@@ -211,8 +215,7 @@ function ChaseCamera({ session }: { session: LabSession }) {
     const [lx, lz] = viewDirection(c.dir, session.lookBack);
     const view = livelyView([p.x, c.height.y, p.z], lx, lz, c.speed, c.pull - shiftIn(time - c.shiftAt) - c.punch);
     const [sx, sy] = shakeOffset(c.shake, time);
-    const [rx, ry] = rumbleOffset(c.speed, time);
-    camera.position.set(view.position[0] - lz * (sx + rx), view.position[1] + sy + ry, view.position[2] + lx * (sx + rx));
+    camera.position.set(view.position[0] - lz * sx, view.position[1] + sy, view.position[2] + lx * sx);
     camera.lookAt(...view.lookAt);
     // Lean slightly into the turn with the car's sideways pull (not while looking back).
     if (!session.lookBack) camera.rotateZ(-c.tilt);

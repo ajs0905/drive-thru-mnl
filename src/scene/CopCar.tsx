@@ -76,7 +76,7 @@ import { type FindReset, type ResetPose } from '../car/vehicle';
 import type { GameSession } from '../game/session';
 import { COP_HP, smokeStage } from '../kamote/takedowns';
 import { type Unit } from '../kamote/units';
-import { contactShadow, placeShadow, placeSunShadow, prepareCarModel, setBrakeLights, setLampFlash, setReverseLights, sunShadowMesh, updateHalos, updateSirens, type CarModel } from './carModel';
+import { contactShadow, placeShadow, placeSunShadow, prepareCarModel, setBrakeLights, setLampFlash, setReverseLights, sitOnRoad, sunShadowMesh, updateHalos, updateSirens, type CarModel } from './carModel';
 import { CarSurroundings } from './carSurroundings';
 import { lampsOn } from './lightMaterials';
 import { setCarIndoor } from './carShine';
@@ -128,8 +128,7 @@ export function CopCar({
   const spec = COPS[unit.kind];
   const [nearGltf, farGltf] = useLoader(GLTFLoader, [spec.model, spec.farModel ?? spec.model].map((m) => `${import.meta.env.BASE_URL}${m}`));
   const { models, lod } = useMemo(() => {
-    const near = prepareCarModel(nearGltf.scene, false, spec.blueSirens);
-    const far = prepareCarModel(farGltf.scene, false, spec.blueSirens);
+    const [near, far] = [nearGltf, farGltf].map((g) => sitOnRoad(prepareCarModel(g.scene, false, spec.blueSirens), OLD_PHYSICS ? null : spec));
     const l = new LOD();
     l.addLevel(near.root, 0);
     l.addLevel(far.root, nearest);
@@ -241,7 +240,7 @@ export function CopCar({
 
   return (
     <>
-      <RigidBody ref={body} colliders={false} position={[start.x, start.y + 0.3, start.z]} rotation={[0, start.yaw, 0]} canSleep={false} ccd angularDamping={OLD_PHYSICS ? spec.tuning.angularDamping : 0.05} linearDamping={OLD_PHYSICS ? spec.tuning.linearDamping : 0}>
+      <RigidBody ref={body} colliders={false} position={[start.x, start.y + 0.3, start.z]} rotation={[0, start.yaw, 0]} canSleep={false} ccd={OLD_PHYSICS} angularDamping={OLD_PHYSICS ? spec.tuning.angularDamping : 0.05} linearDamping={OLD_PHYSICS ? spec.tuning.linearDamping : 0}>
         <primitive object={lod} />
       </RigidBody>
       <primitive object={shadow} />

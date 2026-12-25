@@ -17,6 +17,7 @@ import { Color, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, 
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CODE_MODELS, DRESSING, DRESSING_TINTS } from '../geometry/dressing';
 import type { Dressing as Piece } from '../map/types';
+import { showInstances } from './instances';
 import type { ParkedPoses } from './parkedPoses';
 import { signModels } from './signModels';
 
@@ -152,10 +153,8 @@ function fill(kinds: Kind[], focus: Vector3, reaches: Record<Kind['reach'], numb
       k.mesh.setColorAt(n, k.colors[i]);
       n++;
     }
-    k.mesh.count = n;
+    showInstances(k.mesh, n);
     k.mesh.visible = n > 0;
-    k.mesh.instanceMatrix.needsUpdate = true;
-    if (k.mesh.instanceColor) k.mesh.instanceColor.needsUpdate = true;
     // Worked out again from what's in it, for frustum culling.
     k.mesh.boundingSphere = null;
   }

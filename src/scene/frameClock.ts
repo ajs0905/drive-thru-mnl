@@ -6,9 +6,15 @@
  *
  * Same fields and methods as THREE.Clock (what Fiber and the game read and write: getDelta,
  * elapsedTime, start, stop, oldTime), the same behavior: starts on the first getDelta when
- * `autoStart`, counts nothing while stopped.
+ * `autoStart`, counts nothing while stopped. But a frame counts `LONGEST` at most: the
+ * physics catches up on all of it in one go, so after a slow frame the next one was slower
+ * still, down to a few frames a second on a phone. Slower than that, the game slows down a
+ * little instead.
  */
 import { Timer } from 'three';
+
+/** The most time (s) a frame counts: four physics steps. */
+export const LONGEST = 1 / 15;
 
 export class FrameClock {
   /** Start on the first getDelta() (THREE.Clock's default). */
@@ -56,7 +62,7 @@ export class FrameClock {
     }
     if (!this.running) return 0;
     this.timer.update();
-    const delta = this.timer.getDelta();
+    const delta = Math.min(LONGEST, this.timer.getDelta());
     this.oldTime = performance.now();
     this.elapsedTime += delta;
     return delta;

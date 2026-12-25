@@ -654,11 +654,12 @@ function floorGrid(deck: ParkingDeck) {
   for (let i = 0; i < nu; i++) {
     for (let j = 0; j < nv; j++) {
       const [u, v] = [uOf(i), vOf(j)];
-      const p = deckAt(f, u, v);
-      if (!pointInRing(p, deck.ring) || distanceToRing(p, deck.ring) < 1.6) continue;
       if (stalls.some((s) => Math.abs(u - s.u) < DECK.stall / 2 + 0.8 && Math.abs(v - s.v) < DECK.stallDepth / 2 + 0.8)) continue;
       if (columns.some(([cu, cv]) => Math.hypot(u - cu, v - cv) < 1.4)) continue;
       if (ramp && Math.abs(u) < DECK.rampRun + 0.5 && v > Math.min(ramp.v0, ramp.v1) - 1 && v < Math.max(ramp.v0, ramp.v1) + 1) continue;
+      // The walls last: the slowest to check.
+      const p = deckAt(f, u, v);
+      if (!pointInRing(p, deck.ring) || distanceToRing(p, deck.ring) < 1.6) continue;
       open[i * nv + j] = 1;
     }
   }

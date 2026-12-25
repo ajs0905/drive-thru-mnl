@@ -17,6 +17,7 @@ import { ARMS, DRESSING } from '../geometry/dressing';
 import type { GameSession } from '../game/session';
 import type { Dressing } from '../map/types';
 import type { Lamp, Signals } from '../traffic/signals';
+import { showInstances } from './instances';
 import { haloMaterial } from './carPaint';
 import type { ParkedPoses } from './parkedPoses';
 
@@ -162,10 +163,6 @@ function drawLights(built: Built, signals: Signals, camera: Vector3, near: numbe
     built.halos.setMatrixAt(k, m.compose(p, none, size.set(LIGHTS.halo, LIGHTS.halo, LIGHTS.halo)));
     built.halos.setColorAt(k++, glow.copy(HALO[lit]).multiplyScalar(LIGHTS.glow * facing));
   }
-  built.discs.count = n;
-  built.discs.instanceMatrix.needsUpdate = true;
-  if (built.discs.instanceColor) built.discs.instanceColor.needsUpdate = true;
-  built.halos.count = k;
-  built.halos.instanceMatrix.needsUpdate = true;
-  if (built.halos.instanceColor) built.halos.instanceColor.needsUpdate = true;
+  showInstances(built.discs, n);
+  showInstances(built.halos, k);
   }

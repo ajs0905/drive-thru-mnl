@@ -300,7 +300,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
       if (!u.live || bodies.has(u.id)) continue;
       const start = CopBody.start(u, undefined, GROUND_Y);
       const { tuning } = COPS[u.kind];
-      const body = world.createRigidBody(rapier.RigidBodyDesc.dynamic().setTranslation(start.x, start.y + 0.3, start.z).setAngularDamping(tuning.angularDamping).setLinearDamping(tuning.linearDamping).setCcdEnabled(true).setCanSleep(false));
+      const body = world.createRigidBody(rapier.RigidBodyDesc.dynamic().setTranslation(start.x, start.y + 0.3, start.z).setAngularDamping(tuning.angularDamping).setLinearDamping(tuning.linearDamping).setCcdEnabled(!!run.oldPhysics).setCanSleep(false));
       bodies.set(u.id, { cop: new CopBody(u, body, start, { world, rapier, game, session, groundY: GROUND_Y, blockers, player, oldPhysics: run.oldPhysics }), body, track: [], nowhere: 0, onWall: false, hit: new Map() });
     }
 

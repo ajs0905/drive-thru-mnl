@@ -125,6 +125,7 @@ function faceColor(t: Tri, n: V3, toCam: V3): V3 {
   const nv = Math.max(0, dot(n, toCam));
   const r: V3 = [2 * nv * n[0] - toCam[0], 2 * nv * n[1] - toCam[1], 2 * nv * n[2] - toCam[2]];
   const sky = r[1] > 0 ? mix(HORIZON, ZENITH, r[1] ** 0.6) : mix(HORIZON, GROUND, Math.min(1, -r[1] * 5));
+  if (t.shine > 2.5) for (const i of [0, 1, 2]) sky[i] *= Math.min(1, t.color[i] * 2.2 + 0.05);
   const fresnel = (1 - nv) ** 4;
   // Less of the sky than in the game, and a softer glint: a picture on a card has no street around it to reflect.
   c = mix(c, sky, 0.55 * Math.min(1, k.base + k.grazing * fresnel));

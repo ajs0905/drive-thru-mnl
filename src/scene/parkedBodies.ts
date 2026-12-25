@@ -23,7 +23,6 @@ export function createParkedCar(rapier: typeof RAPIER, world: RAPIER.World, car:
     rapier.RigidBodyDesc.dynamic()
       .setTranslation(car.p[0], groundY, -car.p[1])
       .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
-      .setCcdEnabled(true)
       .setCanSleep(true),
   );
   body.userData = PARKED_BODY;

@@ -45,7 +45,7 @@ export const TACTICS = {
  *   letting go for `loose` s. No push of its own.
  */
 export const PUSH = {
-  pit: { lean: [6, 7, 8, 9, 9.5], takes: [1.1, 0.98, 0.88, 0.8, 0.75], fades: 0.35, fight: 0.75, behind: -0.4, at: -1.3, loose: [0.2, 0.25, 0.3, 0.35, 0.38], speed: 3, weight: [0.75, 1.35] as [number, number], turn: 2.1, size: [0.75, 1.5] as [number, number] },
+  pit: { lean: [6, 7, 8, 9, 9.5], takes: [1.1, 0.98, 0.88, 0.8, 0.75], fades: 0.35, fight: 0.75, behind: -0.4, at: -1.3, loose: [0.2, 0.25, 0.3, 0.35, 0.38], speed: 3, weight: [0.75, 1.35] as [number, number], turn: 2.25, size: [0.75, 1.3] as [number, number] },
   swipe: { push: [1, 1.4, 1.8, 2.2, 2.4], share: 0.35 },
   ram: { push: [2.4, 2.8, 3.2, 3.8, 4], roll: [1.6, 2, 2.6, 3.2, 3.4], share: 0.35 },
   shunt: { push: [0.6, 1, 1.4, 1.8, 2], at: -1.8 },

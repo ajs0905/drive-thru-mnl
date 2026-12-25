@@ -113,7 +113,7 @@ export interface Room {
 const NO_ROOM: Room = { back: 0, up: 0 };
 
 /** The room a car needs: a van or a jeepney is longer and taller than the cars the view was set on (half length and roof, m), and would fill it. */
-export const ROOMY = { half: 2.25, roof: 1.55, back: 1.4, look: 0.45 };
+export const ROOMY = { half: 2.45, roof: 1.65, back: 1.4, look: 0.45 };
 export function roomFor(car: Pick<CarSpec, 'halfExtents' | 'colliderY' | 'cabin'>): Room {
   const roof = car.cabin ? car.cabin.y + car.cabin.halfExtents[1] : car.colliderY + car.halfExtents[1];
   return { back: Math.max(0, car.halfExtents[2] - ROOMY.half) * ROOMY.back, up: Math.max(0, roof - ROOMY.roof) };
@@ -220,8 +220,8 @@ export function turnToward(cur: [number, number], goal: [number, number], t: num
  *
  * - **Gas, brake and gears**: hangs back a little on the gas and dips in on the brakes
  *   (`pull`), and comes in a little at each upshift, then eases back (`shift`).
- * - **Speed**: the view widens more toward top speed (`fovPerSpeed`) and a faint rumble
- *   grows with speed (`rumble`).
+ * - **Speed**: the view widens more toward top speed (`fovPerSpeed`). (It had a faint rumble
+ *   too, until the player took it for a fault: in a fast car it shook, and went on after slowing down.)
  * - **Bumps and hits**: it follows the car's height on a soft spring (`bounce`), so it rides
  *   over curbs and dips a little on a landing; a crash punches it in (`punch`) as well as
  *   shaking it.
@@ -243,7 +243,6 @@ export const LIVELY = {
   pull: { perAccel: 0.06, back: 0.25, in: 0.5 },
   shift: { in: 0.15, time: 0.6 },
   fovPerSpeed: 0.3,
-  rumble: { from: 15, full: 45, size: 0.025 },
   bounce: { hz: 2.2, damping: 0.55 },
   punch: { in: 0.9, decay: 6, from: 3 },
   /** Kept small: more leaning made the player worry about motion sickness. */
@@ -268,14 +267,6 @@ export function shiftIn(t: number): number {
 /** Field of view (degrees) at a speed, widening more than `speedFov`. */
 export function livelyFov(speed: number): number {
   return CHASE.fov + Math.min(Math.abs(speed), CHASE.maxSpeed) * LIVELY.fovPerSpeed;
-}
-
-/** The rumble's offset (m: sideways, up) at a speed (m/s) and a time (s): nothing slow, a faint shiver fast. */
-export function rumbleOffset(speed: number, time: number): [number, number] {
-  const r = LIVELY.rumble;
-  const a = r.size * Math.max(0, Math.min(1, (Math.abs(speed) - r.from) / (r.full - r.from)));
-  if (a === 0) return [0, 0];
-  return [a * (0.6 * Math.sin(time * 37) + 0.4 * Math.sin(time * 23 + 0.9)), a * (0.6 * Math.sin(time * 31 + 0.4) + 0.4 * Math.sin(time * 47))];
 }
 
 /** A soft spring following a height: where it is and how fast it moves. */

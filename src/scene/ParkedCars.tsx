@@ -20,6 +20,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PARKED_MODELS, PARKED_PAINTS } from '../car/parked';
 import { parkedCarShape } from '../geometry/parkedCarShape';
 import type { ParkedCar } from '../map/types';
+import { colorAll, showInstances } from './instances';
 import { paintMaterial, parkedGeometries } from './carPaint';
 import { setCarIndoor } from './carShine';
 import { contactMaterial, SHADOW_LIFT, shadowQuad } from './contactShadow';
@@ -70,6 +71,7 @@ export function ParkedCars({
     blobs.renderOrder = 1;
     const paints = PARKED_PAINTS.map((p) => new Color(p.hex));
     for (const m of [...nearMeshes, farMesh]) {
+      colorAll(m, m.count);
       m.count = 0;
       m.frustumCulled = false; // only cars around the focus are ever in it
       m.receiveShadow = true;
@@ -219,14 +221,7 @@ function fill(
       }
     }
   }
-  built.nearMeshes.forEach((m, v) => {
-    m.count = counts[v];
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-  });
-  built.blobs.count = blobCount;
-  built.blobs.instanceMatrix.needsUpdate = true;
-  built.farMesh.count = farCount;
-  built.farMesh.instanceMatrix.needsUpdate = true;
-  if (built.farMesh.instanceColor) built.farMesh.instanceColor.needsUpdate = true;
+  built.nearMeshes.forEach((m, v) => showInstances(m, counts[v]));
+  showInstances(built.blobs, blobCount);
+  showInstances(built.farMesh, farCount);
 }

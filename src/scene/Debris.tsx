@@ -6,6 +6,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { BoxGeometry, Color, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import { showInstances } from './instances';
 import { BREAK, type DebrisStore } from './breakaway';
 
 export function Debris({ store }: { store: DebrisStore }) {
@@ -50,7 +51,5 @@ function drawParts(mesh: InstancedMesh, store: DebrisStore) {
     mesh.setMatrixAt(i, m.compose(v.set(pose.x, pose.y, pose.z), q.set(pose.qx, pose.qy, pose.qz, pose.qw), s.set(size[0], size[1], size[2])));
     mesh.setColorAt(i, c.set(color));
   }
-  mesh.count = n;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  showInstances(mesh, n);
 }

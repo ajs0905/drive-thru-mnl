@@ -63,7 +63,7 @@ export function createSim(rapier: Rapier, map: Parameters<typeof buildCollision>
       .setRotation({ x: 0, y: Math.sin(start.yaw / 2), z: 0, w: Math.cos(start.yaw / 2) })
       .setAngularDamping(t.angularDamping)
       .setLinearDamping(t.linearDamping)
-      .setCcdEnabled(true)
+      .setCcdEnabled(!!oldPhysics || !playerHandling(spec))
       .setCanSleep(false),
   );
   const handling = oldPhysics ? null : playerHandling(spec);

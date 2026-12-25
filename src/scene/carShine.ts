@@ -11,7 +11,7 @@
  *   Lambert let dark paints go black), under a clear coat that mirrors the street a little
  *   face on and a lot at a glance (Fresnel), with a small sharp sun glint where the sun reaches.
  * - Glass is mostly reflection: dark windows that show the sky on top and the street below.
- * - Metal (rims) reflects a lot, with a softer glint.
+ * - Metal (rims) reflects a lot in its own color (black rims stay black), with a softer glint.
  *
  * Under a parking deck (Kamote Mode) a car is lit by the parking's lights, not the sun:
  * `setCarIndoor` takes it `CAR_INDOOR.dim` darker, with a garage ceiling's reflection in
@@ -64,6 +64,8 @@ function shineChunk(): string {
     float outdoor = 1.0 - carIndoor;
     if (vShine < 1.5) outgoingLight += diffuseColor.rgb * lookFill * ${num(p.fill)} * (0.55 + 0.45 * shineN.y) * outdoor;
     else if (vShine < 2.5) outgoingLight *= 0.6;
+    // Metal mirrors in its own color: silver rims the street, black ones hardly any of it.
+    if (vShine > 2.5) mirrored *= min(vec3(1.0), diffuseColor.rgb * 2.2 + 0.05);
     float glance = 1.0 - clamp(dot(shineN, shineV), 0.0, 1.0);
     glance *= glance;
     outgoingLight = mix(outgoingLight, mirrored, clamp(${pick('base')} + ${pick('grazing')} * glance * glance, 0.0, 1.0));

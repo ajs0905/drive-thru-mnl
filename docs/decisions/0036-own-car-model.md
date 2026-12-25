@@ -20,7 +20,8 @@ Compared on a test track (`?lab`), driven by hand: our own model on Rapier, the 
 
 ## Consequences
 
+- The cars have no continuous collision detection of Rapier's since 2026-12-25: the predictive contacts do its work, and it took 85% of the engine's time in a chase.
 - Feel is ours to tune, in plain numbers, and tests can hold it: corner grip, drift angles, how far a PIT turns, which hits roll a car.
-- It costs more than the ray-cast vehicle: about 0.2 ms a step for the player's car (nine feelers under each tire, so it rides over curbs) and 0.05 to 0.1 for a cop. PERFORMANCE.md has the numbers.
+- It costs more than the ray-cast vehicle: about 0.2 ms a step for the player's car (nine feelers under each tire, so it rides over curbs; since 2026-12-25 only where the ground isn't even) and 0.05 to 0.1 for a cop. PERFORMANCE.md has the numbers.
 - A test that fakes one hit on flat ground isn't enough. Rolling a cop worked square into its doors and hardly ever in a real chase, where hits come at an angle; the tests now drive into cops in a real chase too.
 - `?oldphysics` keeps the ray-cast vehicle to compare with. It goes once nobody needs it.
