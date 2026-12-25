@@ -92,7 +92,7 @@ const DRIFT_SIGN = 1;
  * The drift, as the reference rebuild has it (no angle limit, nothing pushing the car back):
  * it starts over `from` m/s on the handbrake or with the car sliding past `slide` rad, and
  * goes on while the handbrake is held or the slide times the gas stays over `slide`. Its
- * amount builds `rise` a second and fades `fall`. While drifting, the car turning deeper is
+ * amount builds `rise` a second and fades by the car's own `Feel.fade` (handling.ts). While drifting, the car turning deeper is
  * damped at `damp` a second times `DEEPER` of the angle (more at speed, up to `fastDamp`
  * times from `calm` to `fast` m/s), so a drift settles at an angle instead of spinning, and
  * the rear's grip is `REAR` of how hard it's steered into the slide, how fast it turns and
@@ -103,19 +103,13 @@ export const DRIFT = {
   end: 5,
   slide: 0.21,
   rise: 8,
-  fall: 2,
   damp: 5,
   fastDamp: 5,
-  /** Ours (the player found the copied drift too slippery): this share of the reference's rear grip loss in a drift, down to `looseFast` at speed (from `calm` to `fast` m/s); and the handbrake leaves the rear at least `handbrakeFast` of its grip at speed. */
-  loose: 0.6,
-  looseFast: 0.25,
-  handbrakeFast: 0.65,
+  /** Ours (the player found the copied drift too slippery): each car has its own share of the reference's rear grip loss, less from `calm` to `fast` m/s, and keeps some grip on the handbrake at speed (handling.ts `Feel`, with how a drift fades, straightens and settles). */
   calm: 18,
   fast: 42,
   /** The handbrake going straight under `from` slows the car this much more (m/s^2), less the more it steers (as in car/controls.ts). */
   handbrakeDrag: 4,
-  /** Ours, as the live game: with the steering let go the car straightens up (yaw a second per radian of slide), in about a second. */
-  straighten: 2.5,
   /** Ours (the player: speeding up in a drift is for a drift mode): out of drift mode the drive drops to this share at a full drift, and none once it would speed the car up. */
   drive: 0.6,
 };
@@ -154,8 +148,8 @@ const GRIP_BY_SPEED: [number, number][] = [
   [55, 1.3],
 ];
 
-/** While cornering, drive counts up to this many times its force in a tire's grip budget (braking once): on the gas a tire has less left for the corner. */
-export const POWER_SHARE = 1.5;
+/** The tail stepping out on the gas (handling.ts `Feel.tail`): all of it up to `full` m/s, none from `none`, and none left of it once it slides `most` rad (short of `DRIFT.slide`), so it never turns into a drift by itself. */
+export const TAIL = { full: 20, none: 45, most: 0.17 };
 
 /** In the air the car falls this much faster than gravity (m/s^2), and a landing takes this share of its pitch and roll out. */
 export const AIR = { fall: 3, landing: 0.5 };
@@ -672,11 +666,13 @@ export class CarModel {
     // Sideways only: a chaser's cornering, and holding a dodge.
     const turnGrip = this.pace.turn * (1 + PLANTED.grip * this.planted);
     // The gas's extra weight in the grip budget, none in a drift (there the gas keeps the speed).
-    const power = 1 + (POWER_SHARE - 1) * (1 - this.amount);
+    const power = 1 + (h.feel.gas - 1) * (1 - this.amount);
+    // The tail stepping out on the gas.
+    const out = h.feel.tail * (this.reversing ? 0 : gas) * Math.min(1, Math.abs(input.steer)) * clamp((TAIL.none - flat) / (TAIL.none - TAIL.full), 0, 1) * clamp((flat - 4) / 4, 0, 1) * clamp(1 - Math.abs(bodySlip) / TAIL.most, 0, 1) * (1 - this.amount);
     // The rear's grip in a drift: less the harder it's steered into the slide, the faster it turns and the deeper it is.
     const into = input.steer * bodySlip > 0 ? Math.abs(input.steer) : 0;
     const fast = clamp((flat - DRIFT.calm) / (DRIFT.fast - DRIFT.calm), 0, 1);
-    const driftGrip = 1 - (1 - table(REAR, (into * 4 + (Math.abs(yawRate) + Math.abs(bodySlip)) * 0.5) * this.amount)) * lerp(DRIFT.loose, DRIFT.looseFast, fast) * clamp(tw.driftHelp * setup.drift, 0, 1.5);
+    const driftGrip = 1 - (1 - table(REAR, (into * 4 + (Math.abs(yawRate) + Math.abs(bodySlip)) * 0.5) * this.amount)) * lerp(h.feel.loose[0], h.feel.loose[1], fast) * clamp(tw.driftHelp * setup.drift, 0, 1.5);
     // Yaw control: out of a drift, the rear grips more the more the car slides (not on the handbrake).
     const yawGrip = input.handbrake ? 1 : 1 + Math.min(0.35, (flat / 30) * Math.abs(bodySlip) * h.assists.yawControl * assist * hold) * (1 - this.amount);
     for (let i = 0; i < n; i++) {
@@ -712,7 +708,7 @@ export class CarModel {
       const slip = Math.atan2(vLat, Math.max(Math.abs(vLong), 2.5));
       let latMu = 1;
       // The rear's grip in a drift (the handbrake takes it, it comes back once let go).
-      if (!wh.front) latMu *= Math.min(1 - (1 - this.grip) * clamp(tw.driftHelp * setup.drift, 0, 1.5), driftGrip) * yawGrip;
+      if (!wh.front) latMu *= Math.min(1 - (1 - this.grip) * clamp(tw.driftHelp * setup.drift, 0, 1.5), driftGrip) * yawGrip * (1 - out);
       let lateral = -Math.sign(slip) * lateralShare(curve, slip) * limit * latMu * turnGrip;
       // Never more than it takes to stop the wheel's sideways motion this step (steady at low speed).
       const mSide = 1 / (1 / M + dot(side, cross(invI(cross(arm, side)), arm)));
@@ -789,14 +785,14 @@ export class CarModel {
       const k = clamp(tw.driftHelp * setup.drift, 0, 2) * this.amount;
       // Turning deeper into the slide is damped, more the deeper it is and the faster: the drift settles at an angle instead of spinning (no limit, nothing pushing back).
       const fastness = clamp((flat - DRIFT.calm) / (DRIFT.fast - DRIFT.calm), 0, 1);
-      if (flat > 4 && touching > 1 && Math.sign(yawRate) === -DRIFT_SIGN * Math.sign(bodySlip)) ch.applyTorqueImpulse(scale(up, -yawRate * DRIFT.damp * this.amount * graph(DEEPER, Math.abs(bodySlip)) * lerp(1, DRIFT.fastDamp, fastness) * izz * dt));
+      if (flat > 4 && touching > 1 && Math.sign(yawRate) === -DRIFT_SIGN * Math.sign(bodySlip)) ch.applyTorqueImpulse(scale(up, -yawRate * DRIFT.damp * h.feel.settle * this.amount * graph(DEEPER, Math.abs(bodySlip)) * lerp(1, DRIFT.fastDamp, fastness) * izz * dt));
       // The steering let go: it straightens up, as in the live game.
-      if (flat > 4 && Math.abs(input.steer) < 0.1) ch.applyTorqueImpulse(scale(up, DRIFT_SIGN * bodySlip * DRIFT.straighten * this.amount * izz * dt));
+      if (flat > 4 && Math.abs(input.steer) < 0.1) ch.applyTorqueImpulse(scale(up, DRIFT_SIGN * bodySlip * h.feel.straighten * this.amount * izz * dt));
       // Drift mode: the throttle keeps its speed. Otherwise the drift bleeds speed off.
       if (opts.driftMode && gas > 0.1 && sp > 2) ch.applyImpulse(scale(normalize(vFlat), h.drift.keep * k * gas * M * dt), com);
     } else if (anyOn && along > 4 && h.assists.stability > 0) {
       // The turn the front wheels ask for, at most what the tires can hold; or the turn-in help's.
-      let wanted = clamp((along * Math.tan(steerAngle)) / this.ax.base, -(1.2 * 9.81) / Math.max(along, 5), (1.2 * 9.81) / Math.max(along, 5));
+      let wanted = clamp((along * Math.tan(steerAngle)) / this.ax.base, -(h.feel.corner * 9.81) / Math.max(along, 5), (h.feel.corner * 9.81) / Math.max(along, 5));
       if (Math.abs(turnIn) > Math.abs(wanted)) wanted = turnIn;
       const extra = yawRate - wanted;
       // Only take out spin the car didn't ask for.
@@ -850,11 +846,11 @@ export class CarModel {
       this.drifting = flat > DRIFT.from && (input.handbrake || (this.pace.top === null && this.hitFor <= 0 && Math.abs(slip) > DRIFT.slide && Math.abs(input.steer) >= 0.1));
       if (this.drifting && this.amount === 0) this.entry = flat;
     } else this.drifting = flat > DRIFT.end && (input.handbrake || (Math.abs(slip) * gas > DRIFT.slide && Math.abs(input.steer) >= 0.1));
-    this.amount = clamp(this.amount + (this.drifting ? DRIFT.rise : -DRIFT.fall) * dt, 0, 1);
+    this.amount = clamp(this.amount + (this.drifting ? DRIFT.rise : -this.h.feel.fade) * dt, 0, 1);
     // Out of drift mode it never speeds back up: the drive stops at the slowest it's been in this drift.
     if (this.amount > 0) this.entry = Math.min(this.entry, flat + 0.5);
     // The handbrake at drift speed takes the rear's grip; let go, it comes back at `recover` a second.
-    if (input.handbrake && flat > DRIFT.from) this.grip = lerp(d.rearGrip, DRIFT.handbrakeFast, clamp((flat - DRIFT.calm) / (DRIFT.fast - DRIFT.calm), 0, 1));
+    if (input.handbrake && flat > DRIFT.from) this.grip = lerp(d.rearGrip, this.h.feel.handbrakeFast, clamp((flat - DRIFT.calm) / (DRIFT.fast - DRIFT.calm), 0, 1));
     else this.grip = Math.min(1, this.grip + d.recover * dt);
   }
 

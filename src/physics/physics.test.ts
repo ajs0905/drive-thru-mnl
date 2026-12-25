@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DriveInput } from '../car/controls';
+import type { PlayerCarId } from '../car/playerCars';
 import { CAR_OPTIONS, torqueShare, type CarOptions } from './car';
 import { modelCar, type Drivable } from './drivable';
 import { rapierWorld } from './engines/rapier';
@@ -132,6 +133,56 @@ describe('the car model', () => {
       expect(com.z).toBeCloseTo(h.cgZ, 2);
     });
     w.dispose();
+  });
+
+  /** One car alone on a flat road, from `kmh`: its biggest slide (degrees), when it last slid (s), its biggest lean (degrees) and its speed at the end over the start. */
+  function look(id: PlayerCarId, kmh: number, seconds: number, i: (t: number) => DriveInput) {
+    const w = world('rapier');
+    const c = car(w, 'rapier', PLAYER_HANDLING[id], kmh / 3.6);
+    // Into its gear.
+    drive(w, c, 0.7, () => input(0.5));
+    const from = along(c);
+    const out = { slide: 0, until: 0, lean: 0, kept: 0 };
+    drive(w, c, seconds, i, CAR_OPTIONS, (t) => {
+      const v = c.body.linvel();
+      const r = c.body.rotation();
+      const left = rotate(r, v3(1, 0, 0));
+      const slide = Math.abs((Math.atan2(dot(v, left), Math.max(1, along(c))) * 180) / Math.PI);
+      out.slide = Math.max(out.slide, slide);
+      if (slide > 4) out.until = t;
+      out.lean = Math.max(out.lean, Math.abs((Math.asin(left.y) * 180) / Math.PI));
+    });
+    out.kept = along(c) / from;
+    return out;
+  }
+
+  it('slides each car its own way on a tap of the handbrake: the supercars a little, MNL 06 the most and the longest', () => {
+    const tap = (id: PlayerCarId) => look(id, 100, 5, (t) => (t < 0.25 ? input(1, 0, 1, true) : t < 0.8 ? input(1, 0, 1) : input(1)));
+    const [playful, quick, planted] = [tap('sports-coupe'), tap('supercar'), tap('hypercar')];
+    for (const s of [quick, planted]) {
+      expect(s.slide).toBeLessThan(playful.slide * 0.65);
+      expect(s.until).toBeLessThan(playful.until * 0.8);
+      expect(s.kept).toBeGreaterThan(playful.kept);
+    }
+    expect(playful.slide).toBeLessThan(45);
+  });
+
+  it("steps MNL 09's tail out on the gas in a corner, never into a drift, and holds MNL 10 and the supercars", () => {
+    const corner = (id: PlayerCarId) => look(id, 55, 4, () => input(1, 0, 1));
+    const tail = corner('muscle-car').slide;
+    expect(tail).toBeGreaterThan(6);
+    expect(tail).toBeLessThan(12);
+    for (const id of ['compact-coupe', 'supercar', 'hypercar'] as const) expect(corner(id).slide).toBeLessThan(tail - 1.5);
+    // And MNL 10 pulls on through it where the Hot Hatch slows down.
+    expect(corner('compact-coupe').kept).toBeGreaterThan(corner('hot-hatch').kept + 0.1);
+  });
+
+  it('leans the van and the jeepney the most, and keeps them on their wheels whipped left and right', () => {
+    const whip = (id: PlayerCarId) => look(id, 85, 4, (t) => input(1, 0, Math.floor(t / 0.6) % 2 ? 1 : -1)).lean;
+    for (const id of ['fb-van', 'jeepney'] as const) {
+      expect(whip(id)).toBeGreaterThan(whip('hypercar') * 2.5);
+      expect(whip(id)).toBeLessThan(8);
+    }
   });
 
   it('only slows on the handbrake under 40 km/h, with no drift', () => {

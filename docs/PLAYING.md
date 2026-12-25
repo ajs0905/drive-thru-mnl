@@ -72,18 +72,18 @@ Patrol cars cruise the streets around you and a few more wait parked on side str
 
 ## Cars
 
-Eight cars, named after their plates. MNL 01, a hot hatch, is yours from the start: light, nimble and easy to drive, though not fast. Save up for the others in the Showroom on the tablet:
+Eight cars, named after their plates. MNL 01, a hot hatch, is yours from the start: light, quick to answer and easy to drive, though not fast. Save up for the others in the Showroom on the tablet:
 
 | Car | Price | What it is | Drive | Top speed |
 | --- | --- | --- | --- | --- |
 | MNL 01 | Free | Hot hatch | Front | 121 km/h |
-| MNL 14 | ₱5,000 | Jeepney: long, heavy, slower than MNL 01 | Rear | 105 km/h |
-| MNL 13 | ₱12,000 | Delivery van, slow but handier than it looks | Rear | 110 km/h |
-| MNL 10 | ₱24,000 | Rally sedan, quick off the line and steady out of a corner | All | 145 km/h |
-| MNL 06 | ₱45,000 | Light sports coupe, the liveliest in a turn | Rear | 152 km/h |
-| MNL 09 | ₱66,000 | Muscle car, strong on the straights, heavier in the turns | Rear | 166 km/h |
-| MNL 12 | ₱92,000 | Supercar, low and planted | Rear | 180 km/h |
-| MNL 11 | ₱120,000 | The fastest, with the best grip and brakes | All | 194 km/h |
+| MNL 14 | ₱5,000 | Jeepney: long, heavy, slow to turn, leans in the corners, slower than MNL 01 | Rear | 105 km/h |
+| MNL 13 | ₱12,000 | Delivery van, slow and leaning, but handier than it looks | Rear | 110 km/h |
+| MNL 10 | ₱24,000 | Rally sedan, quick off the line, grips and pulls hard out of a corner | All | 145 km/h |
+| MNL 06 | ₱45,000 | Light sports coupe, the playful one: the longest, deepest handbrake slides | Rear | 152 km/h |
+| MNL 09 | ₱66,000 | Muscle car, strong on the straights, heavy in the turns, its tail steps out a little on the gas | Rear | 166 km/h |
+| MNL 12 | ₱92,000 | Supercar, low and planted: sharp to turn, short slides | Rear | 180 km/h |
+| MNL 11 | ₱120,000 | The fastest, with the best grip and brakes, and the shortest slides | All | 194 km/h |
 
 Buying a car makes it the one you drive; DRIVE switches back to one you own. Picking a car mid-drive swaps it in where you are. A save from before these cars keeps what it had: the Hot Hatch is now MNL 01, the Compact Coupe MNL 10 and the Supercar MNL 12. The Sedan before them is gone from the lineup: it drives MNL 01, with the wallet and everything else kept.
 
