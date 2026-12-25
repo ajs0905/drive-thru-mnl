@@ -61,17 +61,17 @@ export function copHandling(kind: CopId, chaser = false): Handling {
  * of the player's car on the new model, so a cop is as much faster than the car really driven.
  * The pull's share of its own engine (`pullPerKg`), and grip for it.
  */
-export function copPace(driven: CarSpec, own: CarSpec, player: CarSpec | null, cop: Handling): CarModel['pace'] {
+export function copPace(driven: CarSpec, own: CarSpec, player: CarSpec | null, cop: Handling, smooth = 0): CarModel['pace'] {
   const pull = driven.tuning.engineForce / driven.mass;
   const theirs = player ? playerHandling(player) : null;
   if (!player || !theirs) {
     const power = pull / (own.tuning.engineForce / own.mass);
-    return { top: driven.tuning.topSpeed, power, grip: Math.max(1, power / 1.1), turn: 1 };
+    return { top: driven.tuning.topSpeed, power, grip: Math.max(1, power / 1.1), turn: 1, smooth };
   }
   const share = pull / (player.tuning.engineForce / player.mass);
   const power = Math.max(PACE.least, (share * pullPerKg(theirs)) / pullPerKg(cop));
   const top = Math.max(PACE.least * cop.engine.top, (driven.tuning.topSpeed / player.tuning.topSpeed) * theirs.engine.top);
-  return { top, power, grip: Math.max(1, power / 1.1), turn: 1 };
+  return { top, power, grip: Math.max(1, power / 1.1), turn: 1, smooth };
 }
 
 /** A wheel to draw, car frame: its center's height, spin and steer (rad). */
@@ -80,6 +80,8 @@ export interface DrawnWheel {
   spin: number;
   steer: number;
 }
+
+const NONE = v3(0, 0, 0);
 
 export class GameCar {
   readonly model: CarModel;
@@ -111,9 +113,10 @@ export class GameCar {
     const s = this.drive;
     const v = this.body.linvel();
     const rot = this.body.rotation();
-    // Crashes, as car/vehicle.ts counts them: a speed change faster than any braking.
+    // Crashes, as car/vehicle.ts counts them: a speed change faster than any braking. A cop in a chase pulls and turns harder than that, so its own tires' part of it doesn't count.
     if (s.lastVel) {
-      const dv = Math.hypot(v.x - s.lastVel.x, v.z - s.lastVel.z);
+      const own = this.model.pace.top === null ? NONE : this.model.own;
+      const dv = Math.hypot(v.x - s.lastVel.x - own.x, v.z - s.lastVel.z - own.z);
       const hit = dv / dt > IMPACT_ACCEL;
       const left = unrotate(rot, v3((v.x - s.lastVel.x) / dt, (v.y - s.lastVel.y) / dt, (v.z - s.lastVel.z) / dt)).x;
       if (hit && s.crashing) {

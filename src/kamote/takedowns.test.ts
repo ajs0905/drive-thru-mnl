@@ -152,6 +152,9 @@ describe('the hit that wrecks the car', () => {
 
   it('is not one that only glances off, or that has gone by', () => {
     expect(wrecks(noseMeets(ram(10, 1.7, 20), car(20)))).toBe(false);
+    // Half a meter of their noses: only a graze at 70 km/h, a wreck at 230.
+    expect(wrecks(noseMeets(ram(10, 1.35, 10), car(9)))).toBe(false);
+    expect(wrecks(noseMeets(ram(10, 1.35, 30), car(34)))).toBe(true);
     expect(wrecks(noseMeets(ram(-10, 0, 20), car(20)))).toBe(false);
   });
 

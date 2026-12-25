@@ -18,7 +18,7 @@ import { DODGE, dodge, type Dodge, type Obstacle } from '../kamote/ai/dodge';
 import { FEELER_ANGLE, FEELER_NEAR, feelerReach, newDriver, planFrom, setRoute, steerTo, takeRoute, wantsRoute, type Feelers } from '../kamote/ai/driver';
 import { CROWD, type Neighbour } from '../kamote/ai/crowd';
 import { endMove, PURSUIT_MOVES, type Tactic } from '../kamote/ai/moves';
-import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec, slung, turnGrip } from '../kamote/ai/pace';
+import { catchingUp, catchUp, catchUpDistance, crashedFor, PACE, pacedSpec, rushing, slung, surge, turnGrip } from '../kamote/ai/pace';
 import { aheadSlot, huntTarget, PURSUIT, roadGuess, roadSlot, SEARCH, searchRing, spawnBehind, travelling, type Moving, type RoadSpot, type Spot } from '../kamote/pursuit';
 import { pitSpin, ramRoll, ramShove, shuntSpin, swipeShove } from '../kamote/tactics';
 import { COP_HP, copRoll, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, noseMeets, sideRoll, tiltStep, TOTAL, weighted, weightFor, WEIGHT, WRECKER, wrecks, type HitBy } from '../kamote/takedowns';
@@ -297,7 +297,7 @@ export class CopBody {
       m.h = copHandling(this.unit.kind, alert >= PACE.suvsFrom);
       m.weight = s.weight;
       const chasing = this.unit.role === 'chase' || this.unit.role === 'ambush';
-      m.pace = { ...copPace(driven, spec, this.session.spec, s.car.handling), turn: chasing ? turnGrip(alert) : 1 };
+      m.pace = { ...copPace(driven, spec, this.session.spec, s.car.handling, chasing ? surge(s.more) : 0), turn: chasing ? turnGrip(alert, s.more) : 1 };
       m.planted = s.driver.dodging > 0 ? 1 : 0;
       s.car.step(input, dt);
     } else if (s.vc) stepVehicle(s.vc, body, driven, s.drive, input, dt, false);
@@ -310,7 +310,7 @@ export class CopBody {
   }
 
   /** Its car at the chase's pace (kamote/ai/pace.ts), `more` of it catching up, at its weight now: by twentieths, made once each. */
-  private paced(level: number, more: number): CarSpec {
+  private paced(level: number, more: number, rush = 0): CarSpec {
     const { s, spec, session } = this;
     const player = session.spec ?? spec;
     if (s.pacedFor !== player) {
@@ -319,9 +319,10 @@ export class CopBody {
     }
     const m = Math.round(more * 20);
     const w = Math.round(s.weight * 20);
-    const key = `${level}:${m}:${w}`;
+    const x = Math.round(rush * 10);
+    const key = `${level}:${m}:${w}:${x}`;
     let out = s.specs.get(key);
-    if (!out) s.specs.set(key, (out = weighted(pacedSpec(spec, player, level, m / 20), w / 20)));
+    if (!out) s.specs.set(key, (out = weighted(pacedSpec(spec, player, level, m / 20, x / 10), w / 20)));
     return out;
   }
 
@@ -356,18 +357,18 @@ export class CopBody {
   }
 
   /**
-   * The Armored Truck charging (takedowns.ts `TOTAL`): about to hit the player's car with its nose, the
+   * The Armored Truck (takedowns.ts `TOTAL`): about to hit the player's car with its nose, the
    * slow motion starts; hitting it, the chase is over and the wreck goes flying.
    */
   private wreckPlayer(cop: Moving, player: Moving) {
     const { s, unit, game, body } = this;
     const pb = this.player?.current;
-    const charging = (unit.role === 'ambush' || unit.charge > 0) && !game.director.sparing;
-    if (!pb || !charging || !game.chasing) {
+    // Whatever it's doing (one driving off after it missed wrecks them just the same), but not while they're still getting over a hit.
+    if (!pb || unit.role === 'disabled' || game.director.sparing || !game.chasing) {
       s.wrecking = false;
       return;
     }
-    if (touchingBody(this.world, s.collider, pb)) {
+    if ((s.car?.colliders ?? [s.collider]).some((c) => touchingBody(this.world, c, pb))) {
       // By how they met, from just before the crash changed their speeds.
       if (!s.wrecking || s.wreckAge > 3) return;
       s.wrecking = false;
@@ -485,7 +486,7 @@ export class CopBody {
         // Its part says what it may do now; an ambusher charges in whatever the rest are doing (not at a player getting over a hit). One still catching up, too fast to strike fairly, doesn't.
         const { part } = unit;
         const charging = (unit.role === 'ambush' || unit.charge > 0) && !game.director.sparing;
-        const tactic: Tactic = { level: alert, suv, move: catchingUp(s.more) ? null : part.move, ahead: part.ahead, charge: charging, place: part.slot === 'behind' ? part.queue : 0, calm: !part.in, trail: s.seen || chase?.seen ? game.director.trail : null, room: game.director.room };
+        const tactic: Tactic = { level: alert, suv, move: catchingUp(s.more) ? null : part.move, ahead: part.ahead, charge: charging, more: s.more, place: part.slot === 'behind' ? part.queue : 0, calm: !part.in, trail: s.seen || chase?.seen ? game.director.trail : null, room: game.director.room };
         if (s.seen || !chase?.lastSeen) s.search = null;
         else if (chase.seen && chase.radio) {
           s.search = null;
@@ -528,7 +529,7 @@ export class CopBody {
         // The play's spots come tight only once it's formed (a sudden brake check at once).
         const settled = part.fit === 'tight' && game.director.phase !== 'form';
         s.more = s.crashed > 0 ? 0 : part.sling && s.seen ? slung(s.more, dt) : catchUp(s.more, part.slot !== 'behind' && !settled && toGo > FORMED ? toGo + PACE.forming : toGo, s.seen, alert, dt);
-        const paced = this.paced(alert, s.more);
+        const paced = this.paced(alert, s.more, part.sling ? 0 : rushing(alert, s.more, cop.speed));
         const was = s.driver.move;
         // Driving for the player (the slot's frame); the route goes to `target` (its spot ahead, or where the player will be).
         // Between strikes the spots round the player go by the road's way, so a player weaving doesn't swing them about.
@@ -598,7 +599,7 @@ export class CopBody {
       }
       s.byPlayer ||= hit.player;
       // Into traffic, a wall or another cop: it has to win its speed back.
-      if (!hit.player && hit.share > 0 && s.drive.impact > CRASHED) s.crashed = PACE.crashed;
+      if (!hit.player && hit.share > 0 && s.drive.impact > CRASHED) s.crashed = crashedFor(Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]));
       s.hp -= crashDamageStep(s.tally, s.drive.impacts, s.drive.impact, hit.share, true);
     }
     if (s.rollFor > 0) {

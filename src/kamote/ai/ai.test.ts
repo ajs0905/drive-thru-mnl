@@ -16,7 +16,7 @@ import { CROWD, keepClear } from './crowd';
 import { CLEAR, cornerSpeed, newDriver, planFrom, setRoute, takeRoute, type Feelers } from './driver';
 import { tacticFor } from './moves';
 import { Trail } from './trail';
-import { catchingUp, catchUp, catchUpDistance, PACE, pacedSpec } from './pace';
+import { catchingUp, catchUp, catchUpDistance, crashedFor, PACE, pacedSpec, rushing, turnGrip } from './pace';
 
 const DT = 1 / 60;
 const TOP = 40;
@@ -79,7 +79,8 @@ describe('the pace', () => {
       for (let t = 0; t < 5; t += 0.1) more = catchUp(more, dist, seen, level, 0.1);
       return more;
     };
-    expect(catchUp(0, 300, true, 4, 0.1)).toBeCloseTo(PACE.ease * 0.1, 6);
+    expect(catchUp(0, 300, true, 4, 0.1)).toBeCloseTo(PACE.easeFar * 0.1, 6);
+    expect(catchUp(0, 40, true, 4, 0.1)).toBeCloseTo(PACE.ease * 0.1, 6);
     expect(settle(0, 300, true, 4)).toBeCloseTo(PACE.far[3], 6);
     expect(settle(0, 300, true, 1)).toBeCloseTo(PACE.far[0], 6);
     expect(settle(0.3, 9, true, 4)).toBe(0);
@@ -90,6 +91,21 @@ describe('the pace', () => {
     expect(settle(0, 20, false, 2)).toBeCloseTo(PACE.far[1] * PACE.unseen, 6);
     expect(catchingUp(PACE.far[0])).toBe(true);
     expect(catchingUp(0)).toBe(false);
+  });
+
+  it('left behind, takes the bends faster, pulls harder at speed and is back sooner after a crash', () => {
+    expect(turnGrip(5, PACE.far[4])).toBeCloseTo(turnGrip(5) * (1 + PACE.bends), 6);
+    expect(turnGrip(5, 0)).toBe(PACE.turn[4]);
+    expect(crashedFor(10)).toBe(PACE.crashed);
+    expect(crashedFor(200)).toBeCloseTo(PACE.crashedFar, 6);
+    // Not from a standstill, not up close, and not at alert 1.
+    expect(rushing(5, 0.9, 40)).toBeGreaterThan(1);
+    expect(rushing(5, 0.9, 5)).toBe(0);
+    expect(rushing(5, 0, 40)).toBe(0);
+    expect(rushing(1, 0.2, 40)).toBe(0);
+    const pull = (rush: number) => pacedSpec(COPS['heavy-suv'], PLAYER_CARS.hypercar, 5, 0.5, rush).tuning;
+    expect(pull(1).engineForce).toBeCloseTo(pull(0).engineForce * 2, 3);
+    expect(pull(1).topSpeed).toBe(pull(0).topSpeed);
   });
 
   it("measures from the cop's spot round the player; a spot ahead still behind the player counts as further", () => {

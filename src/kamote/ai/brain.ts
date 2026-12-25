@@ -61,7 +61,6 @@ export const PARK = { near: 32, leave: 38, after: 0.7, ring: 3, there: 1.6 };
 /** Following the player's own line: its bends taken at `grip` m/s^2 sideways and braked for at `brake`; one for a rear corner takes the line until `corner` m behind. Not where the line goes the long way round: over `round` times the straight way. */
 export const TRAILING = { grip: 9.5, brake: 6.5, corner: 22, round: 1.7, look: 6, lookPerSpeed: 0.5, lookMax: 20, slow: 6 };
 
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -288,7 +287,7 @@ const trail: Action = {
     const aim: Point = [at.p[0] + s.f[0] * over - Math.sin(at.heading) * side, at.p[1] + s.f[1] * over + Math.cos(at.heading) * side];
     const to = on.back - back;
     const want = to >= 0 ? pace + (to < PURSUIT.arrive ? 0 : shed(to)) : Math.max(0, pace - shed(-to));
-    return { mode: 'close', aim, want: Math.min(want, line.bendSpeed(on.back, 12 + cop.speed * 1.4, T.grip * turnGrip(tactic.level), T.brake)) };
+    return { mode: 'close', aim, want: Math.min(want, line.bendSpeed(on.back, 12 + cop.speed * 1.4, T.grip * turnGrip(tactic.level, tactic.more), T.brake)) };
   },
 };
 
@@ -304,14 +303,10 @@ const travel: Action = {
     const look = Math.min(P.lookMax, P.look + P.lookPerSpeed * Math.max(0, cop.speed));
     // The route ends at the player (or its spot ahead of them): arrive at the player's pace, not flat out.
     const left = route.length - d.s - (s.road ? 0 : P.gap);
-    const want = Math.min(cornerSpeed(route, d.s, cop.speed, s.top, turnGrip(s.tactic.level)), Math.max(0, s.player.speed) + Math.sqrt(2 * P.closing * Math.max(0, left)));
-    // A sharp turn close ahead, at speed: slide it round on the handbrake.
-    const h0 = pointOnRoute(route, d.s).heading;
-    let sharp = 0;
-    for (let x = 5; x <= P.slideNear; x += 5) sharp = Math.max(sharp, Math.abs(wrap(pointOnRoute(route, Math.min(route.length, d.s + x)).heading - h0)));
+    const want = Math.min(cornerSpeed(route, d.s, cop.speed, s.top, turnGrip(s.tactic.level, s.tactic.more)), Math.max(0, s.player.speed) + Math.sqrt(2 * P.closing * Math.max(0, left)));
     const on = pointOnRoute(route, Math.min(route.length, d.s + look));
     const wide = entryLine(route, d.s, cop.speed);
-    return { mode: 'route', aim: [on.p[0] - Math.sin(on.heading) * wide, on.p[1] + Math.cos(on.heading) * wide], want, slide: sharp >= P.slide && cop.speed > P.slideFrom };
+    return { mode: 'route', aim: [on.p[0] - Math.sin(on.heading) * wide, on.p[1] + Math.cos(on.heading) * wide], want };
   },
 };
 

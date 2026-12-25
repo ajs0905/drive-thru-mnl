@@ -43,7 +43,7 @@ export const DODGE = {
   change: 14,
   keep: 0.8,
   /** Braking for something it can't get round: the braking it plans with (m/s^2), and how far off it stops (m). */
-  brake: 8,
+  brake: 11,
   stop: 3.2,
   /** Never slower than this for it (m/s), unless it's another cop: it noses up and pushes past, turning as it goes, sooner than stand there. */
   creep: 4,

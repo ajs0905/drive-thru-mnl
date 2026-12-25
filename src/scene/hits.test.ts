@@ -14,6 +14,7 @@ import { copHandling, copPace, GameCar, playerHandling, steeringOf } from '../ph
 import { newDriver } from '../kamote/ai/driver';
 import { pursue } from '../kamote/ai/brain';
 import { pacedSpec } from '../kamote/ai/pace';
+import { CopBody } from './copBody';
 import { intoSide, landStrike, leanPit, playerHitsCop, touchAlong } from './copHits';
 import { rubCar } from './hitCar';
 import { createParkedCar } from './parkedBodies';
@@ -340,5 +341,53 @@ describe("the player's hits on a cop", () => {
     expect(suv.turned).toBeGreaterThan(20);
     expect(suv.turned).toBeLessThan(sedan.turned);
     expect(sedan.tilt).toBeLessThan(30);
+  });
+});
+
+describe('the Armored Truck meeting the player nose to nose', () => {
+  /** Both at `kmh`, the truck `off` m to the side: whether its hit ended the chase (copBody.ts `wreckPlayer`, on the bodies alone). */
+  function meet(role: string, sparing: boolean, kmh = 60, off = 0, id: PlayerCarId = 'hypercar', aside = false) {
+    const world = flat();
+    const player = playerCar(world, id);
+    const truck = copCar(world, 'armored-truck', weightFor('armored-truck', 'cruise'));
+    put(player, 0, 0, aside ? Math.PI / 2 : 0, aside ? 0 : kmh);
+    put(truck, off, 22, Math.PI, kmh);
+    let wrecked = false;
+    const pose = (car: GameCar) => ({ p: [car.body.translation().x, -car.body.translation().z] as [number, number], heading: yawOf(car.body) - Math.PI / 2, speed: car.speed() });
+    const cop = Object.assign(Object.create(CopBody.prototype), {
+      s: { car: truck, collider: truck.colliders[0], wrecking: false, wreckAge: 0 },
+      unit: { role, charge: 0, kind: 'armored-truck' },
+      game: { chasing: true, director: { sparing }, wreck: () => (wrecked = true), wreckComing: () => {} },
+      body: truck.body,
+      world,
+      player: { current: player.body },
+      spec: COPS['armored-truck'],
+      session: { spec: PLAYER_CARS[id], car: { height: GROUND } },
+    }) as { wreckPlayer(cop: object, player: object): void };
+    for (let i = 0; i < 80 && !wrecked; i++) {
+      player.step(COAST, DT);
+      truck.step(COAST, DT);
+      cop.wreckPlayer(pose(truck), pose(player));
+      world.step();
+    }
+    world.free();
+    return wrecked;
+  }
+
+  it('wrecks every car, charging or already driving off after it missed', () => {
+    for (const id of PLAYER_CAR_IDS) for (const role of ['ambush', 'leave']) expect([id, role, meet(role, false, 60, 0, id)]).toEqual([id, role, true]);
+  });
+
+  it('takes less of the noses meeting the faster it is, and not one while the player is getting over a hit', () => {
+    // Their noses 45 cm over each other.
+    const off = COPS['armored-truck'].halfExtents[0] + PLAYER_CARS.hypercar.halfExtents[0] - 0.45;
+    expect(meet('ambush', false, 35, off)).toBe(false);
+    expect(meet('ambush', false, 110, off)).toBe(true);
+    expect(meet('ambush', true)).toBe(false);
+    expect(meet('disabled', false)).toBe(false);
+  });
+
+  it('is a hard hit, not a wreck, into the side', () => {
+    expect(meet('ambush', false, 80, 0, 'hypercar', true)).toBe(false);
   });
 });

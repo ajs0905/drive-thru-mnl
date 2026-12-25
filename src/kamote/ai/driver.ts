@@ -224,8 +224,6 @@ export interface Order {
   mode: CopMode;
   aim: Point;
   want: number;
-  /** Slide the bend ahead on the handbrake. */
-  slide?: boolean;
   /** Standing or striking: the feelers and the other cops don't turn it aside, and it isn't stuck. */
   set?: boolean;
   /** No turning round now, whatever's behind it. */
@@ -247,7 +245,7 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
   // By where its nose will be in a moment, not where it is: it straightens up in time instead of weaving.
   const rate = d.heading === null || dt <= 0 ? 0 : clamp(wrap(cop.heading - d.heading) / dt, -P.settleMost, P.settleMost);
   d.heading = cop.heading;
-  let steer = clamp((err - (cop.speed > P.turnSpeed ? rate * P.settle : 0)) / P.fullLock, -1, 1);
+  let steer = clamp((err - (cop.speed > P.turnSpeed ? rate * P.settle : 0)) / (P.fullLock * (1 + P.calmer * Math.max(0, cop.speed))), -1, 1);
   d.mode = order.mode;
   // Waiting behind another cop isn't being stuck.
   let held = false;
@@ -300,10 +298,6 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
   // 0.6 m/s, where the brake pedal starts reversing.
   else if (want < 0.5 && cop.speed > 0.6) out.brake = 1;
   else if (cop.speed > want + 1.5 && cop.speed > 0.5) out.brake = clamp((cop.speed - want) * 0.25, 0.2, 1);
-  if (order.slide && Math.abs(err) > 0.35) {
-    out.handbrake = true;
-    out.brake = 0;
-  }
   turnRound(d, cop, order, err, dt, out);
   unstick(d, cop, order, steer, Math.min(feel.ahead, round?.gap ?? Infinity), held, dt, out);
   d.aim = aim;

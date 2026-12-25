@@ -52,6 +52,8 @@ export interface Tactic {
   move: MoveName | null;
   ahead?: Ahead;
   charge?: boolean;
+  /** How much of its pace is catching up (kamote/ai/pace.ts `catchUp`): the more, the faster it takes the bends. */
+  more?: number;
   place?: number;
   calm?: boolean;
   /** The line the player drove (while a cop sees them), and the road's room to the player's left and right (m): the cops behind follow the one, spread over the other. */

@@ -37,8 +37,8 @@ describe('getting round what is in the way', () => {
     const wallLeft = (to: Point) => to[1] > 0.5;
     expect(dodge(cop(25), HALF, ON, [car([45, -0.5])], 0, wallLeft)!.side).toBe(-1);
     const row = [-6, -3, 0, 3, 6].map((y) => car([40, y]));
-    const shut = dodge(cop(25), HALF, ON, row)!;
-    expect(shut.most).toBeLessThan(25);
+    const shut = dodge(cop(30), HALF, ON, row)!;
+    expect(shut.most).toBeLessThan(30);
     // Slower the nearer it is.
     expect(dodge(cop(15), HALF, ON, row.map((o) => ({ ...o, p: [15, o.p[1]] as Point })))!.most).toBeLessThan(shut.most);
   });

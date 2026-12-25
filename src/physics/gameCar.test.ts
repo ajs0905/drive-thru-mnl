@@ -11,7 +11,7 @@ import { PLAYER_CARS } from '../car/playerCars';
 import { buildCollision } from '../geometry/collision';
 import type { MapData } from '../map/types';
 import { COPS } from '../car/cops';
-import { pacedSpec } from '../kamote/ai/pace';
+import { pacedSpec, rushing, surge, turnGrip } from '../kamote/ai/pace';
 import { copRoll, crashRollStep, newCrashRoll, TAKEDOWN, weighted, WEIGHT } from '../kamote/takedowns';
 import { copHandling, copPace, GameCar, playerHandling, rolledOnPurpose } from './playerCar';
 
@@ -248,6 +248,58 @@ describe('the cops on the new car model', () => {
     };
     expect(tilt(TAKEDOWN.copRoll, true)).toBeGreaterThan(75);
     expect(tilt(TAKEDOWN.newRoll, true)).toBeGreaterThan(tilt(TAKEDOWN.newRoll, false));
+  });
+
+  /** A Heavy SUV as a manhunt's chaser, `more` of its pace catching up with the MNL 11, doing `speed` m/s. */
+  function chaser(more: number, speed: number, smooth = surge(more)) {
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    world.timestep = DT;
+    world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 0.5, 5000).setTranslation(0, -0.3, 0));
+    const [spec, player] = [COPS['heavy-suv'], PLAYER_CARS.hypercar];
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, 0).setCanSleep(false));
+    const car = new GameCar(RAPIER, world, body, copHandling('heavy-suv', true), WEIGHT.base);
+    car.model.weight = WEIGHT.base;
+    const run = { world, body, car, maxTilt: 0, maxImpact: 0 };
+    drive(run, {}, 1);
+    body.setLinvel({ x: 0, y: 0, z: speed }, true);
+    car.drive.lastVel = null;
+    car.model.pace = { ...copPace(weighted(pacedSpec(spec, player, 5, more, rushing(5, more, speed)), WEIGHT.base), spec, player, car.handling, smooth), turn: turnGrip(5, more) };
+    return run;
+  }
+
+  it('pulling and turning harder than any player can is not a crash, and the tall ones stay on their wheels out of a corner', () => {
+    const run = chaser(0.9, 15);
+    drive(run, { throttle: 0.3, steer: 1 }, 1);
+    drive(run, { throttle: 1, steer: 1 }, 2);
+    expect(run.car.speed()).toBeGreaterThan(25);
+    expect(run.car.drive.impacts).toBe(0);
+    expect(run.maxTilt).toBeLessThan(15);
+  });
+
+  it('surging past, its nose stays level and its pull steady through the gears', () => {
+    const look = (smooth: number) => {
+      const run = chaser(0.85, 18, smooth);
+      // Into its gear first.
+      drive(run, { throttle: 0.2 }, 1);
+      const from = run.car.speed();
+      let [high, low, jolt, was, before] = [-90, 90, 0, run.car.speed(), 0];
+      for (let i = 0; i < 90; i++) {
+        drive(run, { throttle: 1 }, DT);
+        const r = run.body.rotation();
+        const nose = (Math.asin(2 * (r.y * r.z - r.w * r.x)) * 180) / Math.PI;
+        [high, low] = [Math.max(high, nose), Math.min(low, nose)];
+        const pull = (run.car.speed() - was) / DT;
+        jolt = Math.max(jolt, Math.abs(pull - before));
+        [was, before] = [run.car.speed(), pull];
+      }
+      return { rock: high - low, jolt, gained: run.car.speed() - from };
+    };
+    const [level, raw] = [look(1), look(0)];
+    expect(level.rock).toBeLessThan(1);
+    expect(level.rock).toBeLessThan(raw.rock / 3);
+    expect(level.jolt).toBeLessThan(raw.jolt / 2);
+    // And it still gets there.
+    expect(level.gained).toBeGreaterThan(15);
   });
 
   it('stays the right way up and on the ground in a hard corner at speed', () => {

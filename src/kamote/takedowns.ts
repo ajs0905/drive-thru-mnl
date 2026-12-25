@@ -25,8 +25,8 @@
  *   road ahead it's heavier, the SUVs much heavier (about its own weight coming at the
  *   player head on); parked at a roadblock, the light cars
  *   can be shoved aside and the heavy SUVs can't.
- * - **Totaled** (`TOTAL`): level 5's rammer, the Armored Truck, wrecks the player's car if it hits it
- *   with its nose at speed while charging: the chase is over (kamote/chase.ts `total`), shown
+ * - **Totaled** (`TOTAL`): level 5's rammer, the Armored Truck, wrecks the player's car if they meet nose
+ *   to nose at speed, whatever it was doing (charging, or driving off after): the chase is over (kamote/chase.ts `total`), shown
  *   in slow motion (`slowMotion`), from just before the hit. Glancing off only throws it about.
  */
 import type { CopId } from '../car/cops';
@@ -91,12 +91,12 @@ export const WEIGHT = {
 
 /**
  * The Armored Truck's hit that wrecks the player's car: at `closing` m/s between them or more (60 km/h),
- * at least `overlap` m of their widths meeting, and the two facing each other by at least
+ * at least `overlap` m of their widths meeting (down to `overlapFast` at `fast` m/s: the harder the hit, the less of it it takes), and the two facing each other by at least
  * `facing` (1: head on; its nose in the car's side is a hard hit, not a wreck). `soon`: it's looked for this long (s) before
  * the hit, for the slow motion. The wreck is thrown up (`lift`, m/s), round (`spin`) and over
  * (`roll`, rad/s) on top of the crash itself.
  */
-export const TOTAL = { closing: 16.7, overlap: 0.6, facing: 0.6, soon: 0.16, lift: 3.4, spin: 3.2, roll: 3 };
+export const TOTAL = { closing: 16.7, overlap: 0.6, overlapFast: 0.25, fast: 45, facing: 0.6, soon: 0.16, lift: 3.4, spin: 3.2, roll: 3 };
 
 /** A car on the ground: where, which way it points, how it moves (m/s, map) and its half width and half length (m). */
 export interface Solid {
@@ -122,7 +122,8 @@ export function noseMeets(ram: Solid, car: Solid): { in: number; closing: number
 
 /** Would that meeting wreck the car? */
 export function wrecks(m: { in: number; closing: number; overlap: number; facing: number }): boolean {
-  return m.facing >= TOTAL.facing && m.in >= 0 && m.closing >= TOTAL.closing && m.overlap >= TOTAL.overlap;
+  const fast = Math.min(1, Math.max(0, (m.closing - TOTAL.closing) / (TOTAL.fast - TOTAL.closing)));
+  return m.facing >= TOTAL.facing && m.in >= 0 && m.closing >= TOTAL.closing && m.overlap >= TOTAL.overlap + (TOTAL.overlapFast - TOTAL.overlap) * fast;
 }
 
 /** The slow motion of that crash: at most `coming` s of it before the hit and `shown` s after (real time); time runs at `before`, then from `from` up to `to` of its usual speed. */

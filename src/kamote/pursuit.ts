@@ -43,13 +43,15 @@ export const PURSUIT = {
   arrive: 1.5,
   /** Steering: full lock at this heading error (rad) and over. */
   fullLock: 0.4,
+  /** At speed it steers softer: the full lock's error this much bigger for each m/s (a share), so it doesn't swing from side to side. */
+  calmer: 0.03,
   /** It steers by its heading `settle` s on, as fast as it's turning now (counted up to `settleMost` rad/s). */
-  settle: 0.12,
+  settle: 0.15,
   settleMost: 1.5,
   /** Following a route: look-ahead (m) for steering, base plus seconds of speed, clamped (aiming further cut the corners across the sidewalks). */
   look: 6,
   lookPerSpeed: 0.5,
-  lookMax: 24,
+  lookMax: 30,
   /** Following a route: where it is along it is looked for this far back and ahead (m) of the last answer. */
   trackBack: 10,
   trackAhead: 45,
@@ -68,13 +70,9 @@ export const PURSUIT = {
   cornerGrip: 10,
   cornerOver: 18,
   cornerRoom: 2,
-  cornerBrake: 7,
+  cornerBrake: 8,
   cornerEvery: 4,
   cornerLook: 40,
-  /** Following a route: a turn of `slide` rad or more within `slideNear` m, going faster than `slideFrom` m/s and turning into it: the handbrake, sliding it round like a player would. */
-  slide: 1,
-  slideNear: 18,
-  slideFrom: 9,
   /** Share of the car's top speed it drives at. */
   topShare: 1,
   /** Turning round: what it heads for this far off its nose (rad) or more; it brakes to under `turnSpeed` (m/s), reverses until it's within `turnDone` rad, for at most `turnFor` s. */
@@ -98,7 +96,7 @@ export const PURSUIT = {
   /** Feelers: how far ahead they reach (m: base plus seconds of speed, clamped), how hard it steers away (full lock at 1), and the room it keeps (m). Reaching well ahead, it starts round traffic and off walls early, gently. */
   feel: 6,
   feelPerSpeed: 1.1,
-  feelMax: 42,
+  feelMax: 50,
   avoid: 1.5,
   room: 2.5,
   /** Having had to back up `tightAfter` times in a row: it goes as near as `tight` m. */

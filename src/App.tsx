@@ -2,6 +2,7 @@ import { MapControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { curbStart } from './car/curbSpot';
+import { carFromLink } from './game/cars';
 import { GameSession } from './game/session';
 import { mapViewData, streetNameLookup } from './geometry/mapView';
 import { downloadShare, loadMap, type MapSource } from './map/loadMap';
@@ -66,8 +67,8 @@ const PARAMS = new URLSearchParams(window.location.search);
 const MAP_VIEW = PARAMS.has('cam') || PARAMS.get('view') === 'map';
 /** Frame rate, draw calls and triangles in a corner: `?debug` (and always in the map view), or turned on in Settings. */
 const DEBUG = MAP_VIEW || PARAMS.has('debug');
-/** For testing the cars: `?drive=highway-sedan` (or another cop id) drives that cop, `?drive=supercar` (or another player's car) drives it without buying it, `?cops` parks all the cop cars behind the start. */
-const DRIVE_CAR = PARAMS.get('drive');
+/** For testing the cars: `?drive=highway-sedan` (or another cop id) drives that cop, `?drive=mnl12` (or another player's car, by its number or its id) drives it without buying it, `?cops` parks all the cop cars behind the start. */
+const DRIVE_CAR = carFromLink(PARAMS.get('drive'));
 const COP_LINEUP = PARAMS.has('cops');
 /** For testing Kamote Mode's chase: `?chase` starts one a moment after driving starts (as Go live in KamoteCam does), `?chase=5` at that alert level. 0: none. */
 const AUTO_CHASE = PARAMS.has('chase') ? Math.max(1, Number(PARAMS.get('chase')) || 1) : 0;

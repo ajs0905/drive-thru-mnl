@@ -182,6 +182,13 @@ const ABS_FLOOR = 0.35;
 /** Getting round something (`CarModel.planted`): this much more grip sideways, and how hard a slide is straightened (a second, per radian) and its swing damped (a second). */
 export const PLANTED = { grip: 0.25, straighten: 14, damp: 4 };
 
+/**
+ * A cop surging (a slingshot, catching up) without its body showing it: the pull builds by at
+ * most `jerk` m/s^2 a second to at most `most` m/s^2, a gear change doesn't cut it, and the tires' forces act this
+ * much (`level`) of the way up to the center of mass, so the nose doesn't rear up and drop.
+ */
+export const SMOOTH = { jerk: 30, most: 22, level: 0.96 };
+
 /** Knocked about (`CarModel.knocked`): the assists come back over `back` s, and for `noDrift` s after them only the handbrake starts a drift. */
 export const LOOSE = { back: 0.25, noDrift: 1.6 };
 
@@ -368,8 +375,12 @@ export class CarModel {
    * with it, so it handles the same, only heavier in a hit.
    */
   weight = 1;
-  /** A chase's pace (a cop's, kamote/ai/pace.ts): its top speed (m/s; null: its own), its pull (a share of its own) and its tires' grip for pulling (a share: more pull than they were made for would only spin them). */
-  pace: { top: number | null; power: number; grip: number; turn: number } = { top: null, power: 1, grip: 1, turn: 1 };
+  /** A chase's pace (a cop's, kamote/ai/pace.ts): its top speed (m/s; null: its own), its pull (a share of its own) and its tires' grip for pulling (a share: more pull than they were made for would only spin them). `smooth` (0 to 1): how much of a surge is smoothed out (`SMOOTH`). */
+  pace: { top: number | null; power: number; grip: number; turn: number; smooth: number } = { top: null, power: 1, grip: 1, turn: 1, smooth: 0 };
+  /** The speed its own tires gave it last step (m/s, world space): not a crash, however hard it pulls (playerCar.ts). */
+  own: Vec3 = v3(0, 0, 0);
+  /** The pull it's at (m/s^2), eased in while smooth. */
+  private pulled = 0;
 
   /** Planted (0 to 1): getting round something at speed, it grips more sideways and its slide and swing are damped (`PLANTED`), so it settles on its line instead of fishtailing. */
   planted = 0;
@@ -423,6 +434,8 @@ export class CarModel {
     this.steer = 0;
     this.gear = 1;
     this.shiftLeft = 0;
+    this.pulled = 0;
+    this.own = v3(0, 0, 0);
     this.reversing = false;
     this.brakeHeld = 0;
     this.drifting = false;
@@ -538,11 +551,17 @@ export class CarModel {
     }
     const top = this.reversing ? e.reverseTop : (this.pace.top ?? e.top);
     const speedHere = Math.abs(along);
+    const smooth = this.pace.smooth;
     const governor = clamp((top - speedHere) / (top * 0.12), 0, 1);
     // Pulling away the clutch slips: the engine pulls from at least `LAUNCH` of the way to its peak torque, not from idle.
     const pulling = Math.max(rpm, e.idle + (e.peak - e.idle) * LAUNCH * gas);
-    const torque = e.torque * W * this.pace.power * tw.power * torqueShare(e, Math.min(pulling, e.red)) * gas * (this.shiftLeft > 0 ? 0.15 : 1) * (rpm >= e.red * 1.02 ? 0 : 1);
-    const driveTotal = ((torque * ratio(this.gear) * 0.9) / r) * governor * (this.reversing ? -1 : 1) * (opts.driftMode || this.amount === 0 ? 1 : flat >= this.entry ? 0 : lerp(1, DRIFT.drive, this.amount));
+    const torque = e.torque * W * this.pace.power * tw.power * torqueShare(e, Math.min(pulling, e.red)) * gas * (this.shiftLeft > 0 ? lerp(0.15, 1, smooth) : 1) * (rpm >= e.red * 1.02 ? 0 : 1);
+    let driveTotal = ((torque * ratio(this.gear) * 0.9) / r) * governor * (this.reversing ? -1 : 1) * (opts.driftMode || this.amount === 0 ? 1 : flat >= this.entry ? 0 : lerp(1, DRIFT.drive, this.amount));
+    // Surging smoothly: the pull comes on over a moment instead of in one yank.
+    if (smooth > 0) driveTotal = Math.min(driveTotal, M * Math.min(SMOOTH.most / smooth, Math.max(0, this.pulled) + (SMOOTH.jerk * dt) / smooth));
+    // And a higher gear takes it down over a moment too.
+    if (smooth > 0 && gas > 0.5 && governor > 0 && !this.reversing) driveTotal = Math.max(driveTotal, Math.min(SMOOTH.most * governor, this.pulled - (SMOOTH.jerk * 2 * dt) / smooth) * M);
+    this.pulled = driveTotal / M;
     const layout = h.drive.layout;
     const frontDrive = layout === 'fwd' ? 1 : layout === 'rwd' ? 0 : h.drive.front;
     // Lifting off in gear: engine braking, more at high revs.
@@ -643,6 +662,8 @@ export class CarModel {
     }
 
     // --- Tires.
+    let own = v3(0, 0, 0);
+    const raise = lerp(sus.raise, Math.max(sus.raise, SMOOTH.level), smooth);
     const driven = h.wheels.map((wh) => (wh.front ? frontDrive : 1 - frontDrive));
     const drivenLoad = [0, 0];
     h.wheels.forEach((wh, i) => (drivenLoad[wh.front ? 0 : 1] += loads[i]));
@@ -730,7 +751,8 @@ export class CarModel {
       }
       const force = add(scale(roll, fAlong), scale(side, fAcross));
       // Tire forces act part of the way up toward the center of mass, so the body rolls less.
-      const at = add(contact, scale(up, (this.crashing ? 0 : sus.raise) * dot(sub(com, contact), up)));
+      const at = add(contact, scale(up, (this.crashing ? 0 : raise) * dot(sub(com, contact), up)));
+      own = add(own, force);
       ch.applyImpulse(scale(force, dt), at);
       // The spring holds the body up at the wheel's mount.
       ch.applyImpulse(scale(nrm, loads[i] * dt), add(contact, scale(up, 0.01)));
@@ -742,6 +764,8 @@ export class CarModel {
       const locked = slipping && brake > limit;
       ws.spin += (locked ? 0 : (vLong + (spinning ? Math.sign(drive) * 6 : 0)) / r) * dt;
     }
+
+    this.own = scale(own, dt / M);
 
     // --- Aero: drag and downforce; and the tires' rolling resistance.
     const vFlat = flatten(v, up);
@@ -822,7 +846,8 @@ export class CarModel {
     // In: the handbrake at speed, or the car sliding past `slide`. On: the handbrake, or the slide times the gas over `slide`.
     // Ours, as the live game: with the steering let go it ends (the car straightens up).
     if (!this.drifting) {
-      this.drifting = flat > DRIFT.from && (input.handbrake || (this.hitFor <= 0 && Math.abs(slip) > DRIFT.slide && Math.abs(input.steer) >= 0.1));
+      // (A cop in a chase only on the handbrake: sliding, it gets its grip back instead.)
+      this.drifting = flat > DRIFT.from && (input.handbrake || (this.pace.top === null && this.hitFor <= 0 && Math.abs(slip) > DRIFT.slide && Math.abs(input.steer) >= 0.1));
       if (this.drifting && this.amount === 0) this.entry = flat;
     } else this.drifting = flat > DRIFT.end && (input.handbrake || (Math.abs(slip) * gas > DRIFT.slide && Math.abs(input.steer) >= 0.1));
     this.amount = clamp(this.amount + (this.drifting ? DRIFT.rise : -DRIFT.fall) * dt, 0, 1);

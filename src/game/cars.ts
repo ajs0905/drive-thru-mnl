@@ -29,5 +29,11 @@ export const CARS: CarDef[] = [
 
 export const CAR_IDS = new Set(CARS.map((c) => c.id));
 
+/** The car a link asks for (`?drive=mnl11`, for testing): its number as an id, with or without the leading zero, the dash or the MNL. Anything else as it is (a car's or a cop's own id). */
+export function carFromLink(asked: string | null): string | null {
+  const number = /^(?:mnl[\s_-]?)?0?(\d{1,2})$/i.exec(asked?.trim() ?? '')?.[1];
+  return CARS.find((c) => number && Number(c.name.slice(4)) === Number(number))?.id ?? asked;
+}
+
 /** The free car every save owns. */
 export const STARTER_CAR = 'hot-hatch';

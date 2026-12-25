@@ -131,7 +131,7 @@ describe('a whole chase', () => {
   }, 60_000);
 
   it('drives sensibly through traffic, past parked cars and street furniture', () => {
-    const s = runChase(RAPIER, map, { level: 4, car: PLAYER_CARS['hot-hatch'], seconds: 60, seed: '15', pace: 24, street: true });
+    const s = runChase(RAPIER, map, { level: 4, car: PLAYER_CARS['hot-hatch'], seconds: 60, seed: '15', pace: 24, street: true, unbustable: true });
     expect(s.counted).toBeGreaterThan(20);
     expect(s.near1).toBeGreaterThan(0.4);
     expect(s.standing).toBeLessThan(0.06);

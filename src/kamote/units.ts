@@ -268,10 +268,10 @@ export const PATROL = { count: 2, near: 200, far: 400, next: [150, 400], reached
  * Rammers coming in: on the player's own road, in front of them (no further to the side than
  * `straight` of how far ahead it is, so not round a bend), in their lane, facing them: `ahead`
  * m down it where something hides them, or else `far` m, where a car is only a few pixels.
- * How long one lasts at most (s); its speed (m/s); and how far off (m) one already in the
+ * How long one lasts at most (s; the truck longer while it's within `still` m ahead of them); its speed (m/s); and how far off (m) one already in the
  * chase is sent away for a new one.
  */
-export const AMBUSH = { ahead: [90, 120, 150, 180], far: [220, 250, 280, 320, 360, 420], straight: 0.2, for: 25, speed: 16, swap: 40 };
+export const AMBUSH = { ahead: [90, 120, 150, 180], far: [220, 250, 280, 320, 360, 420], straight: 0.2, for: 25, speed: 16, swap: 40, still: 160 };
 
 /**
  * A cop waiting on a side street to charge out (`lurk`): on a street coming across the
@@ -291,7 +291,7 @@ export const LURK = { at: [70, 170] as [number, number], eta: 2, near: 20, warn:
  * share, m/s), to get in front; one behind at the player's speed within `roll` (m/s); one on a
  * side street at the least of it, toward where the player will be in `meet` s.
  */
-export const BACKUP = { behind: [90, 120, 150], ahead: [90, 120, 160], side: [70, 150], aheadShare: [0.25, 0.35, 0.45, 0.5, 0.5], hotFrom: 3, lead: [0.6, 14], roll: [9, 20], meet: 4 };
+export const BACKUP = { behind: [90, 120, 150], ahead: [90, 120, 160], side: [70, 150], aheadShare: [0.25, 0.35, 0.45, 0.5, 0.5], hotFrom: 3, lead: [0.75, 22], roll: [9, 32], meet: 4 };
 
 export type UnitEvent = { type: 'ambush'; id: number } | { type: 'joined'; id: number } | { type: 'lost'; id: number } | { type: 'roadblock'; id: number } | { type: 'disabled'; id: number };
 
@@ -654,7 +654,8 @@ export class Units {
       if (u.role !== 'ambush') continue;
       const p = at(u);
       const along = (p[0] - player.p[0]) * Math.cos(player.heading) + (p[1] - player.p[1]) * Math.sin(player.heading);
-      if (along >= -10 && u.roleTime <= AMBUSH.for) continue;
+      // (One still coming at them, close by, goes on with it.)
+      if (along >= -10 && (u.roleTime <= AMBUSH.for || (u.kind === WRECKER && along < AMBUSH.still && u.roleTime <= AMBUSH.for * 1.6))) continue;
       // It came to ram: past them, it drives off and another comes later. Only with hardly anyone after the player it turns round and chases (never the truck).
       if (u.kind !== WRECKER && this.few(player)) this.setRole(u, 'chase');
       else this.leave(u, player, false);
