@@ -133,7 +133,7 @@ export class Breakaways {
       const my = d.p[1] + s * ax - c * az;
       const b = this.world.createRigidBody(
         this.rapier.RigidBodyDesc.dynamic()
-          .setTranslation(mx, this.groundY + ay, -my)
+          .setTranslation(mx, this.groundY + (d.y ?? 0) + ay, -my)
           .setRotation(q)
           .setLinvel(v.x * BREAK.carry + (this.rand() - 0.5) * 2, BREAK.hop + this.rand() * 2, v.z * BREAK.carry + (this.rand() - 0.5) * 2)
           .setAngvel({ x: (this.rand() - 0.5) * 4, y: (this.rand() - 0.5) * 4, z: (this.rand() - 0.5) * 4 })
@@ -184,7 +184,7 @@ export class Breakaways {
     for (const i of this.broken) {
       const d = this.pieces[i];
       if (Math.hypot(d.p[0] - player[0], d.p[1] - player[1]) < BREAK.restoreFrom) continue;
-      if (onScreen(d.p[0], this.groundY, -d.p[1]) || this.debris.some((p) => p.owner === i)) continue;
+      if (onScreen(d.p[0], this.groundY + (d.y ?? 0), -d.p[1]) || this.debris.some((p) => p.owner === i)) continue;
       this.broken.delete(i);
       this.poses.clear(i);
     }
@@ -194,7 +194,7 @@ export class Breakaways {
   private createFixed(d: Dressing): RAPIER.RigidBody {
     const body = this.world.createRigidBody(
       this.rapier.RigidBodyDesc.fixed()
-        .setTranslation(d.p[0], this.groundY, -d.p[1])
+        .setTranslation(d.p[0], this.groundY + (d.y ?? 0), -d.p[1])
         .setRotation({ x: 0, y: Math.sin(d.rot / 2), z: 0, w: Math.cos(d.rot / 2) }),
     );
     const [l, w, h] = DRESSING[d.k].size;

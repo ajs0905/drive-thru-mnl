@@ -3,6 +3,7 @@
  * car reported to the drive session, and holds the car still during a run's countdown.
  * Paused (menus, the big map, a run's intro or result), the game's clock stops too.
  */
+import { roadLevel } from '../car/roadLevel';
 import { useFrame } from '@react-three/fiber';
 import { useMemo } from 'react';
 import type { CarState, CopSighting, GameSession } from '../game/session';
@@ -27,7 +28,7 @@ function step(game: GameSession, session: DriveSession, car: CarState, paused: b
   car.p[0] = c.x;
   car.p[1] = c.y;
   car.heading = c.heading;
-  car.height = Math.max(0, c.height - BODY_ABOVE_ROAD);
+  car.height = roadLevel(c.height, BODY_ABOVE_ROAD);
   car.speed = c.speed;
   car.accel = c.accel;
   car.drifting = c.drifting;

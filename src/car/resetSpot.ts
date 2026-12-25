@@ -187,7 +187,7 @@ export function resetSpotFinder(
 
   return (at: Point, heading: number, y = 0, free?: (s: ResetSpot) => boolean) => {
     // On the ground: parked at the right-hand curb, facing the way traffic goes there (curbSpot.ts).
-    if (curb && y <= R.deck) {
+    if (curb && Math.abs(y) <= R.deck) {
       const spot = curb.near(at, heading);
       const s: ResetSpot | null = spot && { p: spot.p, heading: spot.heading, z: 0, cls: spot.cls };
       if (s && Math.hypot(s.p[0] - at[0], s.p[1] - at[1]) <= R.reach && curbClear(s.p, s.heading) && (!free || free(s))) return s;

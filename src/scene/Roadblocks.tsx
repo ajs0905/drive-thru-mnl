@@ -11,13 +11,13 @@ import { useEffect, useMemo } from 'react';
 import { BufferAttribute, BufferGeometry, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
 import { yawForHeading } from '../car/spawn';
 import { KENNEY_BARRIER, KENNEY_CONE } from '../geometry/kenneyShapes';
-import { barricadeShape, drumShape, signShape, type ShapeArrays } from '../geometry/roadblockShapes';
+import { barricadeShape, drumShape, plasticShape, signShape, type ShapeArrays } from '../geometry/roadblockShapes';
 import { ROADBLOCK, type RoadblockKind, type RoadblockProp } from '../geometry/roadblocks';
 import { showInstances } from './instances';
 import type { ParkedPoses } from './parkedPoses';
 import { ROADBLOCK_Y } from './roadblockBodies';
 import { createSignTexture } from './roadblockSign';
-const KINDS: RoadblockKind[] = ['concrete', 'barricade', 'drum', 'cone', 'sign'];
+const KINDS: RoadblockKind[] = ['concrete', 'barricade', 'drum', 'cone', 'sign', 'plastic'];
 const REFRESH = 4;
 
 function geometryOf(a: ShapeArrays): BufferGeometry {
@@ -31,7 +31,7 @@ function geometryOf(a: ShapeArrays): BufferGeometry {
 
 export function Roadblocks({ props, loose, poses, far, shadows }: { props: RoadblockProp[]; loose: RoadblockProp[]; poses: ParkedPoses; far: number; shadows: boolean }) {
   const built = useMemo(() => {
-    const shapes: Record<RoadblockKind, ShapeArrays> = { concrete: KENNEY_BARRIER, barricade: barricadeShape(), drum: drumShape(), cone: KENNEY_CONE, sign: signShape() };
+    const shapes: Record<RoadblockKind, ShapeArrays> = { concrete: KENNEY_BARRIER, barricade: barricadeShape(), drum: drumShape(), cone: KENNEY_CONE, sign: signShape(), plastic: plasticShape() };
     const plain = glowing(new MeshLambertMaterial({ vertexColors: true }), 'roadblock');
     const signMap = createSignTexture();
     const sign = glowing(new MeshLambertMaterial({ map: signMap, vertexColors: true }), 'roadblock-sign');

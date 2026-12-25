@@ -31,7 +31,7 @@ export const PROP_POOL: PoolOptions<PropItem> = {
 };
 
 /** The pool's view of a dressing piece. */
-export const propItem = (d: { k: DressingKind; p: Point; rot: number }): PropItem => ({ k: d.k, p: d.p, rot: d.rot - Math.PI / 2 });
+export const propItem = (d: { k: DressingKind; p: Point; rot: number; y?: number }): PropItem => ({ k: d.k, p: d.p, rot: d.rot - Math.PI / 2, ...(d.y && { y: PROP_Y + d.y }) });
 
 export function createPropBody(rapier: typeof RAPIER, world: RAPIER.World, item: PropItem, groundY: number): RAPIER.RigidBody {
   const [l, w, h] = DRESSING[item.k].size;

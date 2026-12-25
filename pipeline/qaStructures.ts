@@ -25,6 +25,9 @@ import { SUPPORTS } from './structures';
 /** A car's roof (m): a deck's edge band reaching lower than this blocks the lanes below it. */
 const CAR_ROOF = 1.5;
 
+/** A deck this far (m) over a road down in a cut is over it, not in its lanes. */
+const DECK_CLEAR = 4;
+
 export function structureIssues(map: MapData): Issue[] {
   const issues: Issue[] = [];
   const drive = new SegmentGrid<[Road, number]>(30);
@@ -71,7 +74,7 @@ export function structureIssues(map: MapData): Issue[] {
           const z = zs[k] + (zs[k + 1] - zs[k]) * t;
           if (z < DECK_SIDES_FROM || z - DECKS.drive.depth > CAR_ROOF) continue;
           const p: Point = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-          const hit = drive.query(p, p, 12).some(({ a: c, b: d, item: [g, i] }) => g !== r && lowAt(g, i) < 0.3 && distanceToSegment(p, c, d) < g.w / 2 - 0.3);
+          const hit = drive.query(p, p, 12).some(({ a: c, b: d, item: [g, i] }) => g !== r && lowAt(g, i) < 0.3 && z - lowAt(g, i) < DECK_CLEAR && distanceToSegment(p, c, d) < g.w / 2 - 0.3);
           if (hit) {
             meters++;
             at ??= p;

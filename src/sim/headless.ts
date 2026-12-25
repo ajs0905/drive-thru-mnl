@@ -12,7 +12,7 @@ import { inputFromKeys, NO_KEYS, type DriveKeys } from '../car/controls';
 import { PLAYER_CARS } from '../car/playerCars';
 import { restLift, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, resetOnGround, setupWheels, stepVehicle, type DriveState, type VehicleController } from '../car/vehicle';
-import { buildCollision } from '../geometry/collision';
+import { buildCollision, SURFACE_FLAGS } from '../geometry/collision';
 import { GameCar, NEW_LIFT, playerHandling } from '../physics/playerCar';
 import { decodeKeys, keysOf, type Replay } from './replay';
 
@@ -52,9 +52,10 @@ const STARTER = PLAYER_CARS['hot-hatch'];
 export function createSim(rapier: Rapier, map: Parameters<typeof buildCollision>[0], start: Replay['start'], spec: CarSpec = STARTER, oldPhysics = false): SimCar {
   const world = new rapier.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / 60;
-  world.createCollider(rapier.ColliderDesc.cuboid(6000, 0.5, 6000).setTranslation(start.x, GROUND_Y - 0.5, start.z).setFriction(1));
   const solid = buildCollision(map, { surfaceY: SURFACE });
+  for (const [x, z, hx, hz] of solid.ground) world.createCollider(rapier.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(x, GROUND_Y - 0.5, z).setFriction(1));
   const walls = solid.walls.indices.length ? world.createCollider(rapier.ColliderDesc.trimesh(solid.walls.vertices, solid.walls.indices).setFriction(0.2).setRestitution(0.1)) : null;
+  if (solid.surface.indices.length) world.createCollider(rapier.ColliderDesc.trimesh(solid.surface.vertices, solid.surface.indices, SURFACE_FLAGS).setFriction(1).setRestitution(0.1));
   const structures = solid.structures.indices.length ? world.createCollider(rapier.ColliderDesc.trimesh(solid.structures.vertices, solid.structures.indices).setFriction(1).setRestitution(0.1)) : null;
   const t = spec.tuning;
   const body = world.createRigidBody(
@@ -83,8 +84,8 @@ export function createSim(rapier: Rapier, map: Parameters<typeof buildCollision>
 const lift = (spec: CarSpec, oldPhysics: boolean) => (!oldPhysics && playerHandling(spec) ? NEW_LIFT : restLift(spec));
 
 /** The start pose for a map position and heading, at the car's resting height on the ground. */
-export function startAt(p: [number, number], heading: number, spec: CarSpec = STARTER, oldPhysics = false): Replay['start'] {
-  return { x: p[0], y: GROUND_Y + lift(spec, oldPhysics), z: -p[1], yaw: Math.atan2(Math.cos(heading), -Math.sin(heading)) };
+export function startAt(p: [number, number], heading: number, spec: CarSpec = STARTER, oldPhysics = false, z = 0): Replay['start'] {
+  return { x: p[0], y: z + GROUND_Y + lift(spec, oldPhysics), z: -p[1], yaw: Math.atan2(Math.cos(heading), -Math.sin(heading)) };
 }
 
 function read(car: SimCar) {

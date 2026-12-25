@@ -129,6 +129,18 @@ A manhunt with cops and traffic crowding the car ran at 6 FPS on a phone (High),
 
 Not measured on a real phone yet. The dev server (`npm run dev`) is slower than what players get: measure with `npm run build` and `npm run preview`.
 
+### C5 below street level (2026-12-26)
+
+Headless, software renderer, 960x540, day, `?render=always`. Draw calls / triangles at the start spot, before and after, and standing down in the cut ([ADR 0037](decisions/0037-streets-below-street-level.md)):
+
+| Tier | Start, before | Start, after | Down in the cut |
+| --- | --- | --- | --- |
+| Low | 112 / 295k | 125 / 319k | 136 / 331k |
+| Medium | 116 / 361k | 129 / 374k | 161 / 455k |
+| High | not measured | not measured | 176 / 524k |
+
+At the start spot a frame takes 65 to 73 ms on Low (60 before) and 291 on Medium (277). Down in the cut, where road fills the screen, it takes about 1.6 times as long on Low and 2.3 times on Medium as on the flat C5 before. It pays for every textured pixel on the CPU, so a real GPU has to give the number that counts: not measured yet.
+
 ### Light traffic
 
 36, 48 or 64 cars by tier (ADR 0027; it was 24, 32 or 40 until 2026-12-25, and 10, 14 or 18 before that). The simulation costs about 99 µs per 60 Hz step at 36 cars, 103 at 48 and 146 at 64 (headless, `npm run bench`), with no garbage made per step (lane lists, obstacles and poses reuse their objects). Drawn with the parked cars' models: one instanced mesh per model, one for all the wheels, one for the lamp halos and turn signals, two for the contact and sun shadows, and one for box cars, so up to 11 more draw calls. Past 60, 90 or 120 m from the camera by tier a car is the parked cars' 32-triangle box car with no wheels, halos or sun shadow (bodies are 770 to 1,140 triangles, wheels 152 each, tires included), so most of the extra cars cost little: in a headless browser on Low at the start spot, 67 to 73 draw calls and 246k to 251k triangles with 24 cars, against 74 to 75 and 261k to 262k with the old 10. Going from 24, 32 and 40 to 36, 48 and 64 (headless, 960 x 540, down the avenue from the start spot, the last push against this one): Low 102 to 104 draw calls and 256k triangles either way, Medium 112 to 125 and 322k to 329k against 113 and 323k, High 116 and 347k against 128 and 356k, with the median frames within the spread between runs. Traffic doesn't cast into the shadow map (ADR 0026), so it adds nothing to the shadow pass. Cars within 70 m of the player are kinematic physics bodies (a car's three or four boxes each); one about to be hit, or hit, is a dynamic one until it's left alone or rejoins. Not yet measured on a phone at the new counts.

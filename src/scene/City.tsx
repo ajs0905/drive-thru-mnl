@@ -1,10 +1,10 @@
 import { useEffect, useMemo } from 'react';
 import { BufferAttribute, BufferGeometry, MeshLambertMaterial, type Material } from 'three';
-import type { MapData } from '../map/types';
+import type { MapData, Terrain } from '../map/types';
 import { buildCity, PALETTE, type CityMeshes, type LayerArrays } from './cityGeometry';
 import { createBuildingMaterial } from './buildingMaterial';
 import { createFenceMaterial, createOutlineMaterial } from './edgeMaterial';
-import { groundMaterial } from './groundMaterial';
+import { groundMaterial, openGround } from './groundMaterial';
 import { createRoadMaterial } from './roadMaterial';
 import { Props } from './Props';
 
@@ -51,17 +51,17 @@ function Edge({ outline, fence, showOutline }: { outline: LayerArrays; fence: La
 }
 
 /** One material per layer, shared by all of its chunks. */
-function useMaterials() {
+function useMaterials(terrain?: Terrain) {
   const materials = useMemo(
     () => ({
       buildings: createBuildingMaterial(),
       roads: createRoadMaterial(),
       // Small polygon offsets so land use never flickers against roads drawn over it.
-      ground: groundMaterial(new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })),
-      base: groundMaterial(new MeshLambertMaterial({ color: PALETTE.baseGround })),
+      ground: openGround(groundMaterial(new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })), terrain),
+      base: openGround(groundMaterial(new MeshLambertMaterial({ color: PALETTE.baseGround })), terrain),
       structures: groundMaterial(new MeshLambertMaterial({ vertexColors: true })),
     }),
-    [],
+    [terrain],
   );
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
   return materials;
@@ -84,7 +84,7 @@ export function City({
   showEdgeOutline?: boolean;
 }) {
   const meshes = useMemo(() => buildCity(map), [map]);
-  const materials = useMaterials();
+  const materials = useMaterials(map.terrain);
   useEffect(() => onBuilt?.(meshes), [meshes, onBuilt]);
 
   const b = map.bounds;

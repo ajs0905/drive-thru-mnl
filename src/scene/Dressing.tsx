@@ -83,7 +83,7 @@ export function Dressing({ pieces, near, mid, far, shadows, moved }: { pieces: P
         reach: DRESSING[k].reach,
         xs: Float32Array.from(list, (p) => p.p[0]),
         zs: Float32Array.from(list, (p) => -p.p[1]),
-        matrices: list.map((p) => new Matrix4().compose(new Vector3(p.p[0], DRESS.base, -p.p[1]), q.setFromAxisAngle(up, p.rot), one)),
+        matrices: list.map((p) => new Matrix4().compose(new Vector3(p.p[0], DRESS.base + (p.y ?? 0), -p.p[1]), q.setFromAxisAngle(up, p.rot), one)),
         colors: list.map((p) => (p.k === 'container' && p.c !== undefined ? tints[p.c % tints.length] : white)),
         knock: Int32Array.from(list, (p) => moved?.knockOf.get(p) ?? -1),
         broke: Int32Array.from(list, (p) => moved?.breakOf.get(p) ?? -1),

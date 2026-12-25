@@ -10,7 +10,9 @@ import type { FeatureCollection, Polygon } from 'geojson';
 import { createProjection, MAP_SCALE } from '../src/geo/projection';
 import type { MapData, Point, Ring } from '../src/map/types';
 import { clipToPlayable } from './clip';
+import { correctHeights } from './corrections';
 import { elevateRoads } from './elevation';
+import { levelRoads, settleFurniture } from './levels';
 import { layerRoads } from './roadLayers';
 import { smoothRaisedCurves } from './smoothRaised';
 import { placeLots } from './lots';
@@ -87,6 +89,7 @@ const fc = readJson<FeatureCollection>(inPath);
 
 const t0 = performance.now();
 let map: MapData = extractMap(fc, { scale: MAP_SCALE });
+map = { ...map, buildings: correctHeights(map.buildings) };
 
 const playablePath = findPlayable();
 if (playablePath) {
@@ -106,7 +109,8 @@ if (playablePath) {
 const elevation = elevateRoads(map.roads);
 const settled = settleRaised(elevation.roads, map.buildings);
 const rounded = smoothRaisedCurves(settled.roads);
-const fitted = fitRoadWidths(rounded.roads, map.buildings);
+const levelled = levelRoads(rounded.roads);
+const fitted = fitRoadWidths(levelled.roads, map.buildings);
 const onRoads = dropBuildingsOnRoads(map.buildings, fitted.roads);
 const trimmedOff = trimBuildingsOffRoads(onRoads.buildings, fitted.roads);
 const nested = dropNestedBuildings(trimmedOff.buildings);
@@ -164,6 +168,7 @@ const sidewalks = placeSidewalkDressing(map);
 map = { ...map, dressing: [...(map.dressing ?? []), ...sidewalks.dressing], stats: { ...map.stats, sidewalks: sidewalks.stats } };
 const signs = placeSigns(map);
 map = { ...map, dressing: [...(map.dressing ?? []), ...signs.dressing], stats: { ...map.stats, signs: signs.stats } };
+if (levelled.terrain) map = settleFurniture({ ...map, terrain: levelled.terrain });
 if (map.stats.clip) {
   const sceneryLeft = cleared.buildings.filter((b) => b.scenery).length;
   map.stats.clip = { ...map.stats.clip, playableBuildings: cleared.buildings.length - sceneryLeft, sceneryBuildings: sceneryLeft };
@@ -201,6 +206,7 @@ console.log(
     `${st.endsLowered} mid-air ends brought down, ${st.endsAtBuildings} left at building walls`,
 );
 console.log(`  raised curves: ${rounded.smoothed} flyovers and ramps rounded (${rounded.added} points added)`);
+console.log(`  levels: ${levelled.changed} roads with their own height (${levelled.closed} basement driveways closed), ${map.terrain ? `${map.terrain.nx} x ${map.terrain.ny} ground cells` : 'flat ground'}`);
 console.log(`  road widths: ${fitted.stats.narrowed} of ${fitted.stats.checked} roads narrowed to fit between buildings`);
 console.log(`  buildings standing on a road removed: ${cleared.dropped}; ${trimmedOff.stats.trimmed} cut back off a road, ${trimmedOff.stats.dropped} dropped (mostly on it)`);
 console.log(`  buildings inside others removed: ${nested.hidden} hidden inside a bigger one, ${nested.outlines} construction outlines around a finished building`);

@@ -346,6 +346,9 @@ function spotAt(g: RoadGraph, n: number, park: boolean, random: () => number): S
   return { p: [pose.p[0] + Math.sin(pose.heading) * off, pose.p[1] - Math.cos(pose.heading) * off], heading: pose.heading, z: pose.z };
 }
 
+/** The road surface over a road's `z` (m), as drawn. */
+const ROAD_TOP = 0.2;
+
 /** Parked cars by 20 m cell, to keep cops from being put on one. */
 class ParkedGrid {
   private readonly cells = new Map<string, Point[]>();
@@ -961,13 +964,17 @@ export class Units {
     const r = this.random();
     const order: ('ahead' | 'behind' | 'side')[] = r < share ? ['ahead', 'side', 'behind'] : r < share + (1 - share) / 2 ? ['behind', 'side', 'ahead'] : ['side', 'behind', 'ahead'];
     const free = (s: Spot) => this.clearAt(s.p);
+    // Down in a cut (C5 by SM Aura) the streets above are close by but a long way round.
+    const near = (s: Spot) => player.z > -2 || s.z < -2;
     const hot = this.level >= B.hotFrom;
     for (const way of order) {
       if (way === 'behind') {
         // Behind the player, out of sight too (they may be looking back, or reversing).
         for (const m of B.behind) {
           const s = spawnBehind(this.graph, player, m);
-          if (s && free(s) && this.unseen(player.p, s.p)) return hot ? { ...s, rolling: Math.min(B.roll[1], Math.max(B.roll[0], player.speed)) } : s;
+          // The cut is open from end to end, no building to come out from: there far enough behind a player driving away will do.
+          const away = player.z < -2 && s !== null && s.z < -2 && player.speed > 8 && dist(s.p, player.p) > 100;
+          if (s && free(s) && (away || this.unseen(player.p, s.p))) return hot ? { ...s, rolling: Math.min(B.roll[1], Math.max(B.roll[0], player.speed)) } : s;
         }
       } else if (way === 'ahead') {
         for (const m of B.ahead) {
@@ -976,7 +983,7 @@ export class Units {
           if (s && free(s) && this.unseen(player.p, s.p)) return !hot ? s : { p: s.p, z: s.z, heading: s.heading + Math.PI, rolling: Math.min(B.lead[1], Math.max(0, player.speed) * B.lead[0]) };
         }
       } else {
-        const s = this.findSpot(player.p, B.side[0], B.side[1], false, hot ? player.heading : undefined, undefined, (x) => this.unseen(player.p, x.p));
+        const s = this.findSpot(player.p, B.side[0], B.side[1], false, hot ? player.heading : undefined, undefined, (x) => near(x) && this.unseen(player.p, x.p));
         if (s && !hot) return s;
         // Coming out toward where the player will be.
         const go = player.speed * B.meet;
@@ -1021,7 +1028,9 @@ export class Units {
     }
     if (best) {
       const { site, layout } = best;
-      const { cars, pieces } = layout;
+      const { cars } = layout;
+      // Down in the cut the pieces stand on its road.
+      const pieces = Math.abs(site.z) > 0.05 ? layout.pieces.map((p) => ({ ...p, y: ROAD_TOP + site.z })) : layout.pieces;
       const cover = level > 2 && this.random() < ROADBLOCKS.cover ? this.coverSpot(player, site.p, chaser) : null;
       const units = [...cars, ...(cover ? [cover] : [])].map((c) => {
         const u = this.add(c.kind, 'block', c.spot);

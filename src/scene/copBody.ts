@@ -5,6 +5,7 @@
  * (kamote/units.ts), looking for the player a few times a second. No three.js or React, so
  * a whole chase also runs headless (tools/chaseSim.ts).
  */
+import { roadLevel } from '../car/roadLevel';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { DriveInput } from '../car/controls';
 import { COPS, isSuv } from '../car/cops';
@@ -335,9 +336,9 @@ export class CopBody {
     const { s, game, session } = this;
     const C = PURSUIT_MOVES.cutoff;
     const lead = clamp(gap / C.closing, C.lead[0], C.lead[1]);
-    const z = Math.max(0, session.car.height - 0.6);
+    const z = roadLevel(session.car.height, 0.6);
     const to = roadGuess(game.graph, { ...player, z, speed: Math.max(C.pace, player.speed) }, lead);
-    const route = game.copRoute({ ...planFrom(s.driver, cop), z: Math.max(0, this.body.translation().y - 0.6) }, { p: to.p, heading: to.heading, z });
+    const route = game.copRoute({ ...planFrom(s.driver, cop), z: roadLevel(this.body.translation().y, 0.6) }, { p: to.p, heading: to.heading, z });
     // One already cutting them off gets a little more leeway, so it doesn't turn back halfway.
     if (route && route.length / (this.paced(alert, s.more).tuning.topSpeed * C.share) < lead + C.late * (s.cutoff ? 2 : 1)) {
       s.cutoff = to;
@@ -450,7 +451,7 @@ export class CopBody {
     if (unit.role !== 'idle' && unit.role !== 'block' && unit.role !== 'lurk') {
       const chase = game.chase;
       const toward = (to: { p: [number, number]; heading: number; speed: number }, z: number) => {
-        if (wantsRoute(s.driver, dt)) takeRoute(s.driver, cop, game.copRoute({ ...planFrom(s.driver, cop), z: Math.max(0, t.y - 0.6) }, { p: to.p, heading: to.heading, z }), to.p);
+        if (wantsRoute(s.driver, dt)) takeRoute(s.driver, cop, game.copRoute({ ...planFrom(s.driver, cop), z: roadLevel(t.y, 0.6) }, { p: to.p, heading: to.heading, z }), to.p);
       };
       // The feelers ignore the player's car, but for a cop getting past it to a spot ahead (it has to go round).
       const copAlong = (cop.p[0] - player.p[0]) * Math.cos(player.heading) + (cop.p[1] - player.p[1]) * Math.sin(player.heading);
@@ -472,7 +473,7 @@ export class CopBody {
         // Cruising by the rules to its next stop, in the right-hand lane.
         const goal = unit.goal ?? unit.spot;
         if (wantsRoute(s.driver, dt) && (s.patrolTo !== goal || !s.driver.route)) {
-          setRoute(s.driver, game.patrolRoute({ p: cop.p, heading, z: Math.max(0, t.y - 0.6) }, goal));
+          setRoute(s.driver, game.patrolRoute({ p: cop.p, heading, z: roadLevel(t.y, 0.6) }, goal));
           s.patrolTo = goal;
         }
         pursue(s.driver, cop, { ...goal, speed: 0 }, false, PATROL.speed, dt, s.input, s.feel, undefined, undefined, undefined, undefined, undefined, s.round);
@@ -508,7 +509,7 @@ export class CopBody {
         s.spotIn -= dt;
         if (s.spotIn <= 0) {
           s.spotIn = SPOT_EVERY;
-          const at = { ...player, z: Math.max(0, car.height - 0.6) };
+          const at = { ...player, z: roadLevel(car.height, 0.6) };
           s.roadSpot = aheadSlot(part.slot) ? roadSlot(game.graph, at, part.slot, part.fit) : null;
         }
         // Still far off: for where the player will be, if it can be there in time (planned with its route).
@@ -847,7 +848,7 @@ function countHit(session: DriveSession) {
 /** Where to put a cop behind the player (three.js space): on the road it came along, or failing that an open road nearby. */
 function behindPlayer(game: GameSession, session: DriveSession, back: number, findReset: FindReset | undefined, groundY: number, free?: (pose: ResetPose) => boolean): ResetPose {
   const car = session.car;
-  const height = Math.max(0, car.height - 0.6);
+  const height = roadLevel(car.height, 0.6);
   const spot = spawnBehind(game.graph, { p: [car.x, car.y], heading: car.heading, z: height }, back);
   if (spot) return { x: spot.p[0], y: groundY + spot.z, z: -spot.p[1], yaw: yawForHeading(spot.heading) };
   const [bx, by] = [car.x - Math.cos(car.heading) * back, car.y - Math.sin(car.heading) * back];

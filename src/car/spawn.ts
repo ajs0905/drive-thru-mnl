@@ -10,10 +10,12 @@ export interface Spawn {
   p: Point;
   /** Direction the car faces, map space: radians counter-clockwise from east. */
   heading: number;
+  /** The road's height there (m over the streets), where that isn't 0. */
+  z?: number;
 }
 
 const drivable = (r: Road) =>
-  r.cls !== 'path' && !r.scenery && !r.bridge && !r.tunnel && !(r.z && r.z.some((h) => h > 0.5));
+  r.cls !== 'path' && !r.scenery && !r.bridge && !r.tunnel && !(r.z && r.z.some((h) => Math.abs(h) > 0.5));
 
 /**
  * The spawn on the road nearest `near`. On two-way roads the car faces the direction

@@ -14,7 +14,7 @@ describe('graphics rows', () => {
 
   it('covers every setting except traffic, which is gameplay, and how the cops are drawn', () => {
     const covered = new Set(GRAPHICS_ROWS.flatMap((r) => r.keys));
-    expect(Object.keys(QUALITY.low).filter((k) => !covered.has(k as never)).sort()).toEqual(['copsNear', 'traffic', 'trafficNear']);
+    expect(Object.keys(QUALITY.low).filter((k) => !covered.has(k as never)).sort()).toEqual(['copsNear', 'traffic', 'trafficNear', 'works']);
   });
 
   it('turns Custom when a row changes, and back when it matches again', () => {

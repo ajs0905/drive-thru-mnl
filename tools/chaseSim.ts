@@ -27,6 +27,7 @@ import { anchorPose } from '../src/routing/graph';
 import { CopBody } from '../src/scene/copBody';
 import { DriveSession } from '../src/scene/driveSession';
 import { rollPush, touchingBody } from '../src/scene/takedownBodies';
+import { roadLevel } from '../src/car/roadLevel';
 import { AUTOPILOT, drive, newPilot, type Pilot } from '../src/sim/autopilot';
 import { createSim, GROUND_Y, putDown, startAt, stepSimRead } from '../src/sim/headless';
 import { Street } from './street';
@@ -46,6 +47,8 @@ export interface ChaseRun {
   oldPhysics?: boolean;
   /** Never busted: the player is put on another road nearby instead, and the chase goes on to the end of its time (to see more of what the cops do). */
   unbustable?: boolean;
+  /** Only on roads this lets through, by their place in the map's list (to run a chase in one part of town). */
+  only?: (road: number) => boolean;
   /** Told once a frame, before the cops' turn. */
   tick?: (time: number, game: GameSession, session: DriveSession, speed: number) => void;
   /** Told what every chasing cop is doing, each frame (to trace a chase). */
@@ -157,10 +160,10 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
   const game = new GameSession(null);
   game.setMap(map);
   const graph = game.graph;
-  const main = graph.edges.map((e, i) => (e.main && e.length > 60 && Math.max(...e.z) < 0.3 ? i : -1)).filter((i) => i >= 0);
+  const main = graph.edges.map((e, i) => (e.main && e.length > 60 && Math.max(...e.z) < 0.3 && (run.only?.(e.road) ?? true) ? i : -1)).filter((i) => i >= 0);
   const place = () => anchorPose(graph, { edge: main[Math.floor(rand() * main.length)], s: 30 });
   const from = place();
-  const sim = createSim(rapier, map, startAt([from.p[0], from.p[1]], from.heading, run.car, run.oldPhysics), run.car, run.oldPhysics);
+  const sim = createSim(rapier, map, startAt([from.p[0], from.p[1]], from.heading, run.car, run.oldPhysics, from.z), run.car, run.oldPhysics);
   const { world, car } = sim;
   const session = new DriveSession();
   session.spec = run.car;
@@ -180,7 +183,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     if (!pilot || pilot.done || pilot.s > pilot.route.length - 25) {
       for (let k = 0; k < 12; k++) {
         const to = place();
-        const route = game.patrolRoute({ p: [c.x, c.y], heading: c.heading, z: Math.max(0, c.height - 0.6) }, to);
+        const route = game.patrolRoute({ p: [c.x, c.y], heading: c.heading, z: roadLevel(c.height, 0.6) }, to);
         if (route && route.length > 500) {
           pilot = newPilot(route);
           break;
@@ -261,7 +264,7 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
       const bearing = Math.atan2(-t.z - sim.y, t.x - sim.x) - sim.heading;
       b.cop.report(t, heading, distance, Math.cos(bearing) > 0.7);
     }
-    Object.assign(state, { p: [sim.x, sim.y], heading: sim.heading, height: Math.max(0, sim.height - 0.6), speed: sim.speed, impacts: sim.state.impacts, impact: sim.state.impact, crashing: sim.state.crashing, disabled: session.takeDisabled() });
+    Object.assign(state, { p: [sim.x, sim.y], heading: sim.heading, height: roadLevel(sim.height, 0.6), speed: sim.speed, impacts: sim.state.impacts, impact: sim.state.impact, crashing: sim.state.crashing, disabled: session.takeDisabled() });
     state.cops = [...session.cops].map(([id, c]) => ({ id, p: [c.x, c.y], seen: c.seen, distance: c.distance, onScreen: c.onScreen }));
     if (!game.chase && sim.time > 0.5) game.startChase();
     game.watchViolations = false;
@@ -278,8 +281,8 @@ function chase(rapier: typeof RAPIER, map: MapData, run: ChaseRun, rand: () => n
     }
     if (run.unbustable && game.chase && game.chase.bust > 0.9) {
       game.chase = { ...game.chase, bust: 0 };
-      const at = spawnBehind(graph, { p: [sim.x, sim.y], heading: sim.heading, z: 0 }, 90) ?? { ...place(), z: 0 };
-      putDown(rapier, sim, { x: at.p[0], y: GROUND_Y, z: -at.p[1], yaw: yawForHeading(at.heading) });
+      const at = spawnBehind(graph, { p: [sim.x, sim.y], heading: sim.heading, z: roadLevel(sim.height, 0.6) }, 90) ?? place();
+      putDown(rapier, sim, { x: at.p[0], y: GROUND_Y + at.z, z: -at.p[1], yaw: yawForHeading(at.heading) });
       pilot = null;
     }
     run.tick?.(sim.time, game, session, sim.speed);

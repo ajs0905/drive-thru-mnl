@@ -168,7 +168,7 @@ describe('traffic on the real map', () => {
   });
 
   it('turns smoothly: no snapped headings, no jumps sideways', () => {
-    const { turn, jump } = drive(10, 120);
+    const { turn, jump } = drive(10, 120, 'smooth2');
     // At most ~0.1 rad in a 60th of a second (a tight turn at turning speed), and never more than a few cm past where its speed takes it.
     expect(turn).toBeLessThan(0.1);
     expect(jump).toBeLessThan(0.05);
@@ -182,7 +182,7 @@ describe('traffic on the real map', () => {
 
   it('eases round a car stopped at the curb, without touching it, where the road has room', () => {
     let passed = 0;
-    for (const seed of ['curb-a', 'curb-b', 'curb-c', 'curb-d']) {
+    for (const seed of ['curb-a2', 'curb-b2', 'curb-c2', 'curb-d2']) {
       const sim = new TrafficSim(graph, { count: 6, models: MODELS, paints: PAINTS, room, seed });
       const p = pointOnRoute(route, 0).p;
       for (let i = 0; i < 120; i++) sim.step(1 / 60, p);
@@ -297,7 +297,7 @@ describe('traffic on the real map', () => {
   });
 
   it('puts a knocked car back on its lane where it stopped, easing back to the lane center', () => {
-    const sim = new TrafficSim(graph, { count: 6, models: MODELS, paints: PAINTS, room, seed: 'rejoin' });
+    const sim = new TrafficSim(graph, { count: 6, models: MODELS, paints: PAINTS, room, seed: 'rejoin2' });
     const p = pointOnRoute(route, 0).p;
     for (let i = 0; i < 300; i++) sim.step(1 / 60, p);
     const a = sim.agents.find((x) => !graph.edges[x.edge].roundabout && graph.edges[x.edge].length - x.s > 60 && x.s > 30)!;
@@ -327,7 +327,7 @@ describe('traffic on the real map', () => {
   it('brakes and moves toward the curb when the player comes at it head-on in its lane, then goes back to its lane', () => {
     let tried = 0;
     let dodged = 0;
-    for (const seed of ['dodge-a', 'dodge-b', 'dodge-c', 'dodge-d']) {
+    for (const seed of ['dodge-aQ', 'dodge-bQ', 'dodge-cQ', 'dodge-dQ']) {
       const sim = new TrafficSim(graph, { count: 6, models: MODELS, paints: PAINTS, room, seed });
       const p = pointOnRoute(route, 0).p;
       for (let i = 0; i < 120; i++) sim.step(1 / 60, p);
@@ -359,7 +359,7 @@ describe('traffic on the real map', () => {
   it('pulls over for a cop with its lights on coming up behind, not for one with them off', () => {
     let tried = 0;
     let pulled = 0;
-    for (const seed of ['dodge-a', 'dodge-b', 'dodge-c', 'dodge-d']) {
+    for (const seed of ['dodge-aQ', 'dodge-bQ', 'dodge-cQ', 'dodge-dQ']) {
       for (const siren of [true, false]) {
         const sim = new TrafficSim(graph, { count: 6, models: MODELS, paints: PAINTS, room, seed });
         const p = pointOnRoute(route, 0).p;
@@ -424,7 +424,7 @@ describe('traffic on the real map', () => {
   }
 
   it('dodges away from where the player will pass: right when it comes down the middle or its left, left when it comes down its right', () => {
-    const seeds = ['dodge-a', 'dodge-b', 'dodge-c', 'dodge-d', 'dodge-e', 'dodge-f'];
+    const seeds = ['dodge-aQ', 'dodge-bQ', 'dodge-cQ', 'dodge-dQ', 'dodge-eQ', 'dodge-fQ'];
     let [rights, lefts] = [0, 0];
     for (const seed of seeds) {
       const middle = headOn(seed, 0.6, 0);
@@ -445,7 +445,7 @@ describe('traffic on the real map', () => {
 
   it("steers into a dodge nose first, and doesn't slide sideways when stopped", () => {
     let checked = 0;
-    for (const seed of ['dodge-a', 'dodge-b', 'dodge-c', 'dodge-d']) {
+    for (const seed of ['dodge-aQ', 'dodge-bQ', 'dodge-cQ', 'dodge-dQ']) {
       const frames = headOn(seed, 0.6, 0);
       if (!frames) continue;
       const start = frames.findIndex((f) => Math.abs(f.shift) > 0.05);

@@ -27,6 +27,7 @@
  * The player's car is the one picked in the Showroom (`playerCar`, car/playerCars.ts).
  * Picking another mid-drive (the menu pauses the game) puts it where the old one was.
  */
+import { roadLevel } from '../car/roadLevel';
 import { useFrame, useThree } from '@react-three/fiber';
 import { CuboidCollider, RigidBody, TrimeshCollider, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -38,7 +39,7 @@ import type { ResetPose } from '../car/vehicle';
 import { copById } from '../car/cops';
 import { playerCarById, playerSpec } from '../car/playerCars';
 import { restLift, type CarSpec } from '../car/spec';
-import { buildCollision } from '../geometry/collision';
+import { buildCollision, SURFACE_FLAGS } from '../geometry/collision';
 import { decksOf, underDeck } from '../geometry/parkingDecks';
 import type { Dressing, MapData, ParkedCar } from '../map/types';
 import { DECK_PROP_POOL, type PropItem } from './deckProps';
@@ -77,7 +78,6 @@ const STALL_POOL: PoolOptions<ParkedCar> = { ...STREET_POOL, radius: 28, margin:
 
 /** Top of the physics ground: about where roads are drawn (0.18 to 0.22 m), so tires sit on them. */
 const GROUND_Y = 0.2;
-const GROUND_HALF = 6000;
 
 /** A car swapped in mid-drive starts this far (m) above where the old one's origin was, and drops onto its wheels. */
 const SWAP_LIFT = 0.05;
@@ -154,13 +154,13 @@ export default function Drive({
   }, []);
   // Decided once, when driving starts.
   const startSpawn = useMemo((): CarSpawn => {
-    if (start) return { position: [start.p[0], GROUND_Y + restLift(firstSpec), -start.p[1]] as [number, number, number], yaw: yawForHeading(start.heading) };
+    if (start) return { position: [start.p[0], GROUND_Y + (start.z ?? 0) + restLift(firstSpec), -start.p[1]] as [number, number, number], yaw: yawForHeading(start.heading) };
     const { controls, camera } = get();
     const target = (controls as unknown as { target?: Vector3 } | null)?.target ?? new Vector3();
     const dir = camera.getWorldDirection(new Vector3());
     const facing = headingOfDirection(dir.x, dir.z);
     const s = spawnOnRoad(map, [target.x, -target.z], facing) ?? { p: [target.x, -target.z], heading: facing };
-    return { position: [s.p[0], GROUND_Y + restLift(firstSpec), -s.p[1]] as [number, number, number], yaw: yawForHeading(s.heading) };
+    return { position: [s.p[0], GROUND_Y + (s.z ?? 0) + restLift(firstSpec), -s.p[1]] as [number, number, number], yaw: yawForHeading(s.heading) };
   }, [map, get, start, firstSpec]);
   // Another car picked in the Showroom: it takes the old one's place (where it was last drawn, facing the same way).
   const [swap, setSwap] = useState<{ spec: CarSpec; spawn: CarSpawn } | null>(null);
@@ -189,7 +189,7 @@ export default function Drive({
       (x: number, y: number, z: number, heading: number, free?: (pose: ResetPose) => boolean): ResetPose | null => {
         finder.find ??= resetSpotFinder(map, avoid, curbFinder(map, avoid));
         const pose = (s: ResetSpot): ResetPose => ({ x: s.p[0], y: ROAD_Y[s.cls] + s.z, z: -s.p[1], yaw: yawForHeading(s.heading) });
-        const s = finder.find([x, -z], heading, Math.max(0, y - GROUND_Y), free && ((c) => free(pose(c))));
+        const s = finder.find([x, -z], heading, roadLevel(y, GROUND_Y), free && ((c) => free(pose(c))));
         return s && pose(s);
       },
     [map, finder, avoid],
@@ -197,6 +197,8 @@ export default function Drive({
   const spawnAt = useMemo((): [number, number] => [startSpawn.position[0], -startSpawn.position[2]], [startSpawn]);
   // The pieces the car can knock over or break, for Kamote Mode's property damage.
   const damageStores = useMemo(() => [props?.knockPoses, props?.breakPoses, roadblocks?.poses, deckProps?.poses].filter((p): p is ParkedPoses => p !== undefined), [props, roadblocks, deckProps]);
+  // Down in a cut the splashes land on its road; anywhere else at street level.
+  const rainFloor = useCallback(() => (session?.car.placed ? Math.min(0, roadLevel(session.car.height, 0.2)) : 0), [session]);
   const walls = useRef<RapierCollider>(null);
   const structures = useRef<RapierCollider>(null);
   const columns = useRef<RapierCollider>(null);
@@ -211,11 +213,13 @@ export default function Drive({
   return (
     <DrivePhysics game={game} session={session} paused={paused}>
       <RigidBody type="fixed" colliders={false}>
-        <CuboidCollider args={[GROUND_HALF, 0.5, GROUND_HALF]} position={[startSpawn.position[0], GROUND_Y - 0.5, startSpawn.position[2]]} friction={1} />
+        {solid.ground.map(([x, z, hx, hz], i) => <CuboidCollider key={i} args={[hx, 0.5, hz]} position={[x, GROUND_Y - 0.5, z]} friction={1} />)}
         {/* Low friction so the car scrapes along walls instead of sticking to them. (Rapier can't build an empty mesh: the sample map has none.) */}
         {solid.walls.indices.length > 0 && <TrimeshCollider ref={walls} args={[solid.walls.vertices, solid.walls.indices]} friction={0.2} restitution={0.1} />}
         {/* Decks need road grip; their sides are thin enough that it barely matters. */}
         {solid.structures.indices.length > 0 && <TrimeshCollider ref={structures} args={[solid.structures.vertices, solid.structures.indices]} friction={1} restitution={0.1} />}
+        {/* The ground where it isn't flat. */}
+        {solid.surface.indices.length > 0 && <TrimeshCollider args={[solid.surface.vertices, solid.surface.indices, SURFACE_FLAGS] as unknown as [Float32Array, Uint32Array]} friction={1} restitution={0.1} />}
         {/* The parking decks' columns and posts. */}
         {solid.posts.indices.length > 0 && <TrimeshCollider ref={columns} args={[solid.posts.vertices, solid.posts.indices]} friction={0.5} restitution={0.1} />}
       </RigidBody>
@@ -246,7 +250,7 @@ export default function Drive({
         <WarmUp />
       </Suspense>
       {/* After the car, which places the camera. */}
-      <Rain full={fullRain} />
+      <Rain full={fullRain} floor={rainFloor} />
     </DrivePhysics>
   );
 }

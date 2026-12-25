@@ -55,7 +55,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | 2D spatial hash grids | Fast "what's near here" lookups for placement, physics pools and culling |
 | Union-find | Merging the junctions of divided roads, and clustering junctions for traffic lights and traffic |
 | Greedy graph coloring | A draw order for overlapping roads at interchanges, so nothing flickers |
-| Tarjan's strongly connected components | Finding the drivable road network (1,706 nodes, 3,062 directed edges) |
+| Tarjan's strongly connected components | Finding the drivable road network (1,770 nodes, 3,157 directed edges) |
 | A\* with ALT landmarks | Cargo run routes and the GPS line: 179 states searched per route, against Dijkstra's 1,447 |
 
 **Traffic** (`src/traffic/`)
@@ -86,7 +86,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Algorithm | Used for |
 | :--- | :--- |
 | Ray-cast vehicle with slip-angle drift control | The car's arcade handling: drifts, anti-spin, automatic gears |
-| Static triangle meshes from the map | Solid buildings, walls and drivable flyover decks (98,615 triangles) |
+| Static triangle meshes from the map | Solid buildings, walls, drivable flyover decks and the sunken part of C5 (124,894 triangles) |
 | Bodies that turn real just before a hit | Traffic that's cheap on its lane and crashes like a car |
 | Filtered ray casting | Keeping the chase camera out of walls |
 
@@ -114,21 +114,21 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
 | Main chunk | 467 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
-| Drive chunks | 895 KB gzipped | The drive (65 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
-| Map file (`bgc.json`) | 3.35 MB, 806 KB gzipped | Rebuilt byte for byte in CI |
-| First visit | About 3.4 MB compressed | Scripts, map, models, the cars' pictures and the menu picture; return visits re-download only what changed |
-| Pipeline | 18 steps, under 15 s | Node + TypeScript, run by the developer, never by players |
+| Drive chunks | 897 KB gzipped | The drive (67 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
+| Map file (`bgc.json`) | 3.69 MB, 879 KB gzipped | Rebuilt byte for byte in CI |
+| First visit | About 3.5 MB compressed | Scripts, map, models, the cars' pictures and the menu picture; return visits re-download only what changed |
+| Pipeline | 19 steps, under 20 s | Node + TypeScript, run by the developer, never by players |
 
 **World data**
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
 | Input | 25,930 OpenStreetMap features | A 19 MB GeoJSON export, plus 1,634 more for walls, trees and street fixtures |
-| Buildings | 11,685 | 6,354 drivable around, 5,331 scenery; heights filled in by rule for 97% |
-| Roads | 3,536 ways, 13,992 shape points | 1,384 junction polygons, 511 zebras, 70 raised flyover and footbridge pieces on 279 pillars |
+| Buildings | 12,638 | 6,507 drivable around, 6,131 scenery; heights filled in by rule for 97% |
+| Roads | 3,605 ways, 15,607 shape points | 1,411 junction polygons, 508 zebras, 70 raised flyover and footbridge pieces on 268 pillars, 78 ways with a level of their own by C5 |
 | Road graph | 1,706 nodes, 3,062 directed edges | Built in the browser in about 0.1 s |
-| Placed by rule | 1,106 parked cars, 1,195 street lights, 552 road signs | Plus 162 far-side traffic lights at 49 intersections, 938 trees, 2,731 pieces of street and lot furniture |
-| Collision meshes | 98,615 triangles | 64k walls and 35k drivable decks and posts, built when driving starts |
+| Placed by rule | 1,106 parked cars, 1,339 street lights, 554 road signs | Plus 161 far-side traffic lights at 49 intersections, 938 trees, 2,713 pieces of street and lot furniture |
+| Collision meshes | 124,894 triangles | 69k walls, 37k drivable decks and posts and 19k of lower ground, built when driving starts |
 
 **Runtime frame budget and scale**
 
@@ -147,7 +147,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1441 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1466 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 
@@ -164,9 +164,9 @@ Measured with `npm run size`, `npm run bench`, the pipeline's output and the `?d
 flowchart LR
   subgraph BUILD["1. Build time: pipeline/"]
     direction TB
-    OSM[("OpenStreetMap<br/>exports")] --> STEPS["18 steps: heights,<br/>flyovers, junctions,<br/>parking, lights, signs"]
+    OSM[("OpenStreetMap<br/>exports")] --> STEPS["19 steps: heights,<br/>flyovers, junctions,<br/>parking, lights, signs"]
     STEPS --> QA["Map QA: 33 checks"]
-    QA --> MAP[("bgc.json, 806 KB<br/>committed to Git")]
+    QA --> MAP[("bgc.json, 879 KB<br/>committed to Git")]
   end
   subgraph HOST["2. Hosting: GitHub to Vercel"]
     direction TB
@@ -194,7 +194,7 @@ More: [Architecture](docs/ARCHITECTURE.md) (module boundaries, data contract, re
 ## Known issues
 
 - **Road markings:** lane markings at complex junctions and slip lanes don't line up cleanly yet; zebras are always square to the road, and there are no stop lines or lane arrows.
-- **Flyover ramps:** some slopes change abruptly at speed, 3 ramps overlap a road running alongside them (map QA `ramp-in-lanes`), and underpasses are drawn at ground level.
+- **Flyover ramps:** some slopes change abruptly at speed, 3 ramps overlap a road running alongside them (map QA `ramp-in-lanes`), and underpasses are drawn at ground level, all but C5 by SM Aura.
 - **Roaming traffic:** steering, lane changes and dodging still look unnatural at times, around tight corners and roundabouts most of all; a car spun far off its lane leaves instead of rejoining, and far box cars pop into full models as they come near.
 - **Map data:** about 40 driveways and access roads run into malls, towers and car parks as mapped, 27 small unpaved gaps between roads are left as islands, and building heights are estimates for 97% of buildings.
 - **Phones:** the Low tier draws more than its budget since traffic, signals and signs arrived, and High is a desktop tier (30 to 50 FPS on a low-mid range phone).

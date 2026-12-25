@@ -35,10 +35,17 @@
  * with the structures, and their columns and posts in a third mesh, `posts` (the cops'
  * feelers feel them, the camera ignores them, like a tree trunk).
  *
+ * **Lower ground** (`terrain`: C5 in its cut by SM Aura). The flat ground is a box, so there it's
+ * left open: `ground` gives the boxes around the hole, and what's inside comes from the same
+ * shapes the renderer draws (geometry/c5Works.ts `solids`), its roads and slopes with the
+ * structures, its walls and rails with the walls.
+ *
  * Rapier's triangle meshes collide from either side (checked by the physics tests), so
  * thin walls need only one quad.
  */
-import { CONCRETE_SIZE, roadblockCorners, roadblockLayout } from './roadblocks';
+import { CONCRETE_SIZE, edgeRoadblocks, roadblockCorners } from './roadblocks';
+import { c5Works } from './c5Works';
+import { groundAt } from './terrain';
 import { DRESSING, dressingCorners, PROP_PHYSICS } from './dressing';
 import earcut from 'earcut';
 import type { MapData, Point, Road, RoadClass } from '../map/types';
@@ -49,8 +56,12 @@ import type { ParkingDeck } from './parkingDecks';
 import { deckMeshOf, type TriList } from './parkingMesh';
 
 export const COLLISION = {
-  /** Height of the invisible wall along the playable edge (m). */
+  /** Height of the invisible wall along the playable edge (m), and how far down it reaches where the ground is lower. */
   edgeHeight: 30,
+  lowest: 14,
+  /** Top of the flat ground, and how far out it reaches (m). */
+  groundY: 0.2,
+  groundHalf: 6000,
   /** Sides of the prisms standing in for round posts and trunks, and of the deck joint discs. */
   roundSides: 6,
   jointSides: 8,
@@ -82,6 +93,10 @@ export interface CollisionWorld {
   structures: TriMesh;
   /** The parking decks' columns and posts (empty without decks). */
   posts: TriMesh;
+  /** Ground that isn't flat (roads, slopes and sidewalks down at C5), every triangle facing up. Its collider takes `SURFACE_FLAGS`. */
+  surface: TriMesh;
+  /** The flat ground as boxes seen from above, [x, z, half x, half z] in three.js space: one, or four around the lower part. */
+  ground: [number, number, number, number][];
   /** What went in, for logging and tests. */
   counts: { buildings: number; barriers: number; edge: number; posts: number; dressing: number; decks: number; footbridges: number; parking: number; triangles: number };
 }
@@ -93,9 +108,17 @@ export interface CollisionOptions {
   decks?: ParkingDeck[];
 }
 
+/**
+ * Rapier's `TriMeshFlags.FIX_INTERNAL_EDGES` (with the vertices merged, which it needs): a body
+ * sliding over a surface made of triangles doesn't catch on the seams between them. Such a mesh
+ * only stops what comes from its front.
+ */
+export const SURFACE_FLAGS = 144;
+
 /** Map point and height -> three.js position. */
 const at = (p: Point, y: number): [number, number, number] => [p[0], y, -p[1]];
 
+type Vec = [number, number, number];
 class Builder {
   v: number[] = [];
   i: number[] = [];
@@ -206,7 +229,7 @@ function addDeck(structures: Builder, road: Road, surface: number, drivable: boo
 }
 
 /** The parts of the map collisions are built from (the optional ones may be missing). */
-export type CollisionInput = Pick<MapData, 'buildings' | 'roads'> & Partial<Pick<MapData, 'playable' | 'barriers' | 'trees' | 'fixtures' | 'junctions' | 'pillars' | 'dressing'>>;
+export type CollisionInput = Pick<MapData, 'buildings' | 'roads'> & Partial<Pick<MapData, 'playable' | 'barriers' | 'trees' | 'fixtures' | 'junctions' | 'pillars' | 'dressing' | 'terrain'>>;
 
 export function buildCollision(map: CollisionInput, opts: CollisionOptions): CollisionWorld {
   const walls = new Builder();
@@ -236,10 +259,16 @@ export function buildCollision(map: CollisionInput, opts: CollisionOptions): Col
   }
 
   if (map.playable && map.playable.length >= 3) {
-    walls.walls(map.playable, 0, COLLISION.edgeHeight, true);
+    const { playable, terrain } = map;
+    playable.forEach((a, i) => {
+      const b = playable[(i + 1) % playable.length];
+      // Down to the lowest ground where the edge runs past it.
+      const low = terrain && [0, 0.25, 0.5, 0.75, 1].some((t) => groundAt(terrain, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]) < -0.1);
+      walls.walls([a, b], low ? -COLLISION.lowest : 0, COLLISION.edgeHeight, false);
+    });
     counts.edge = map.playable.length;
     // The concrete row of the roadblocks, so the car stops at something it can see (the loose pieces are physics bodies).
-    for (const r of roadblockLayout(map.playable, map.roads, map.buildings, opts.surfaceY)) {
+    for (const r of edgeRoadblocks(map, opts.surfaceY)) {
       if (r.kind !== 'concrete') continue;
       // Ground pieces from the ground up; deck pieces from the deck's surface.
       const base = r.y ?? 0;
@@ -250,7 +279,7 @@ export function buildCollision(map: CollisionInput, opts: CollisionOptions): Col
 
   const joins = deckJoins(map.roads);
   for (const road of map.roads) {
-    if (!road.z || road.scenery || Math.max(...road.z) < COLLISION.rampLift) continue;
+    if (!road.z || road.scenery || road.part || Math.max(...road.z) < COLLISION.rampLift) continue;
     const drivable = road.cls !== 'path';
     addDeck(structures, road, opts.surfaceY[road.cls], drivable, joins.get(road.id));
     if (drivable) counts.decks++;
@@ -265,7 +294,7 @@ export function buildCollision(map: CollisionInput, opts: CollisionOptions): Col
     counts.posts++;
   }
   for (const j of map.junctions ?? []) {
-    if (j.z >= COLLISION.rampLift && j.cls !== 'path') structures.flat(j.ring, j.z + opts.surfaceY[j.cls]);
+    if (j.z >= COLLISION.rampLift && j.cls !== 'path' && !j.part) structures.flat(j.ring, j.z + opts.surfaceY[j.cls]);
   }
 
   const props = [...(map.trees ?? []).flatMap(treeProps), ...(map.fixtures ?? []).flatMap(fixtureProps)];
@@ -281,11 +310,45 @@ export function buildCollision(map: CollisionInput, opts: CollisionOptions): Col
   for (const d of map.dressing ?? []) {
     const spec = DRESSING[d.k];
     if (!spec.solid || PROP_PHYSICS[d.k]) continue;
-    structures.walls(dressingCorners(d.k, d.p, d.rot), 0, spec.size[2], true);
+    structures.walls(dressingCorners(d.k, d.p, d.rot), d.y ?? 0, (d.y ?? 0) + spec.size[2], true);
     counts.dressing++;
   }
 
-  const out = { walls: walls.mesh(), structures: structures.mesh(), posts: posts.mesh() };
-  counts.triangles = (out.walls.indices.length + out.structures.indices.length + out.posts.indices.length) / 3;
+  const surface = new Builder();
+  const ground = lowGround(map, walls, structures, surface);
+  const out = { ground, surface: surface.mesh(), walls: walls.mesh(), structures: structures.mesh(), posts: posts.mesh() };
+  counts.triangles = (out.surface.indices.length + out.walls.indices.length + out.structures.indices.length + out.posts.indices.length) / 3;
   return { ...out, counts };
+}
+
+/** The lower ground's shapes into the meshes, and the flat ground's boxes around it. */
+function lowGround(map: CollisionInput, walls: Builder, structures: Builder, surface: Builder): CollisionWorld['ground'] {
+  const H = COLLISION.groundHalf;
+  const outline = map.terrain?.outline;
+  const works = outline?.length ? c5Works(map as MapData) : null;
+  if (!outline || !works) return [[0, 0, H, H]];
+  const { wall, post, road } = works.civil.solids;
+  const each = (list: number[], add: (a: Vec, b: Vec, c: Vec) => void) => { for (let i = 0; i < list.length; i += 9) add([list[i], list[i + 1], list[i + 2]], [list[i + 3], list[i + 4], list[i + 5]], [list[i + 6], list[i + 7], list[i + 8]]); };
+  each(wall, (a, b, c) => walls.tri(a, b, c));
+  each(post, (a, b, c) => structures.tri(a, b, c));
+  const up = (a: Vec, b: Vec, c: Vec) => (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+  each(road, (a, b, c) => {
+    // Curb sides stay plain: they stop a car from either side.
+    const n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), up(a, b, c), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
+    if (Math.abs(n[1]) < 0.4 * Math.hypot(...n)) structures.tri(a, b, c);
+    else if (n[1] > 0) surface.tri(a, b, c);
+    else surface.tri(a, c, b);
+  });
+  // Flat ground between the outline and the hole's straight sides.
+  const [xs, ys] = [outline.map((p) => p[0]), outline.map((p) => p[1])];
+  const [x0, x1, y0, y1] = [Math.min(...xs) - 5, Math.max(...xs) + 5, Math.min(...ys) - 5, Math.max(...ys) + 5];
+  const ring: Point[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], ...outline];
+  const idx = earcut(ring.flat(), [4], 2);
+  for (let k = 0; k < idx.length; k += 3) {
+    const [a, b, c] = [0, 1, 2].map((e) => at(ring[idx[k + e]], COLLISION.groundY));
+    if (up(a, b, c) > 0) surface.tri(a, b, c);
+    else surface.tri(a, c, b);
+  }
+  const box = (a0: number, a1: number, b0: number, b1: number): [number, number, number, number] => [(a0 + a1) / 2, -(b0 + b1) / 2, (a1 - a0) / 2, (b1 - b0) / 2];
+  return [box(-H, x0, -H, H), box(x1, H, -H, H), box(x0, x1, -H, y0), box(x0, x1, y1, H)];
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadProgress, STEP } from './drive';
 
-const counts = { buildings: 11685, roads: 3536 };
+const counts = { buildings: 12638, roads: 3605 };
 const base = { downloaded: 1, counts, built: true, step: STEP.engine as number, again: false };
 
 describe('loadProgress', () => {
@@ -23,7 +23,7 @@ describe('loadProgress', () => {
 
   it('says what is really happening', () => {
     expect(loadProgress({ ...base, counts: undefined, built: false }).text).toBe('Downloading the map');
-    expect(loadProgress({ ...base, built: false }).text).toBe('Building 11,685 buildings and 3,536 roads');
+    expect(loadProgress({ ...base, built: false }).text).toBe('Building 12,638 buildings and 3,605 roads');
     expect(loadProgress(base).text).toBe('Loading the physics');
   });
 

@@ -46,7 +46,7 @@ export const CURB = {
 
 /** On the ground, drivable, a real street (not a service lane), wide enough to park on. */
 export const curbRoad = (r: Road) =>
-  (r.cls === 'major' || r.cls === 'minor') && !r.scenery && !r.bridge && !r.tunnel && !(r.z && r.z.some((h) => h > 0.5)) && r.w >= CURB.minWidth;
+  (r.cls === 'major' || r.cls === 'minor') && !r.scenery && !r.bridge && !r.tunnel && !r.part && !(r.z && r.z.some((h) => Math.abs(h) > 0.5)) && r.w >= CURB.minWidth;
 
 /** A curb spot, and the class of its road (for the road surface's height). */
 export interface CurbSpot extends Spawn {

@@ -115,12 +115,14 @@ function nearestOn(points: Point[], p: Point): { d: number; q: Point; heading: n
 }
 
 /** How far a roadblock at this spot must reach across (m left of its middle, right to left) to close the whole road: its own carriageway and any beside it a car could swerve onto (`ALONGSIDE`). */
-export function acrossRoads(graph: RoadGraph, site: { p: Point; heading: number; w: number }): { span: [number, number]; beside: [number, number][] } {
+export function acrossRoads(graph: RoadGraph, site: { p: Point; heading: number; z: number; w: number }): { span: [number, number]; beside: [number, number][] } {
   const A = ALONGSIDE;
   const [fx, fy] = [Math.cos(site.heading), Math.sin(site.heading)];
   const beside: [number, number][] = [];
   for (const e of graph.edges) {
     if (Math.max(...e.z) > 0.5 || e.cls === 'service') continue;
+    // At the site's own level: not the street over a cut, nor the road down in it.
+    if (Math.abs((e.z[0] + e.z[e.z.length - 1]) / 2 - site.z) > 2.5) continue;
     const n = nearestOn(e.points, site.p);
     // Not its own road (either way along it), not too far, square across from the site, parallel.
     if (n.d < 1 || n.d > A.near) continue;
@@ -153,11 +155,15 @@ export function roadblockSite(graph: RoadGraph, player: { p: Point; heading: num
   // Clear of the junctions at its ends: moved along the road a little if it has to be.
   const [lo, hi] = [e.trimStart + R.clear, e.length - e.trimEnd - R.clear];
   if (lo > hi) return null;
-  const pose = anchorPose(graph, { edge: spot.edge, s: Math.min(hi, Math.max(lo, spot.s)) });
+  const s = Math.min(hi, Math.max(lo, spot.s));
+  const pose = { ...anchorPose(graph, { edge: spot.edge, s }), s };
   // Facing the player: the way back along the road from here.
   const back = Math.cos(pose.heading - spot.heading) > 0 ? pose.heading : pose.heading + Math.PI;
   const heading = Math.atan2(Math.sin(back), Math.cos(back));
-  return { p: pose.p, heading, z: pose.z, w: e.w, ...acrossRoads(graph, { p: pose.p, heading, w: e.w }) };
+  // On a slope the pieces would hang in the air or sink in.
+  const slope = [-14, 14].map((d) => anchorPose(graph, { edge: spot.edge, s: Math.min(e.length, Math.max(0, pose.s + d)) }).z);
+  if (Math.abs(slope[0] - slope[1]) > 0.2) return null;
+  return { p: pose.p, heading, z: pose.z, w: e.w, ...acrossRoads(graph, { p: pose.p, heading, z: pose.z, w: e.w }) };
 }
 
 /**

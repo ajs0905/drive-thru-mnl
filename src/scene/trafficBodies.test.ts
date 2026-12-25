@@ -168,7 +168,7 @@ describe('traffic on the new car physics', () => {
   });
 
   it('is hit like a car, not a wall: 80 km/h into 30 leaves both near 58, without a dip, sinking in or lifting off', () => {
-    const { world, player, bodies, step, a, car, forward } = hatch('wall', 30 / 3.6);
+    const { world, player, bodies, step, a, car, forward } = hatch('wall3', 30 / 3.6);
     aim(player, a, -(a.len / 2 + 2.6), 0, 50 / 3.6, 0);
     car.reset();
     let [slowest, deepest, highest] = [Infinity, 0, 0];

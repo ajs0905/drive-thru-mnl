@@ -17,7 +17,7 @@ const DOWNLOADED = 0.7;
 const BUILT = 0.85;
 
 /** What the map counts when the page doesn't have it yet (How it's built); tests/mapCounts.test.ts checks them against bgc.json. */
-export const MAP_COUNTS = { buildings: 11685, roads: 3536 };
+export const MAP_COUNTS = { buildings: 12638, roads: 3605 };
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 

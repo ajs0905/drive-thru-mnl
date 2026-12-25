@@ -2,6 +2,7 @@ import { MapControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { curbStart } from './car/curbSpot';
+import { spotFromLink } from './car/spots';
 import { carFromLink } from './game/cars';
 import { GameSession } from './game/session';
 import { mapViewData, streetNameLookup } from './geometry/mapView';
@@ -57,6 +58,7 @@ const loadResults = () => import('./ui/results/Results');
 const Results = lazy(loadResults);
 // Kamote Mode's parking decks, drawn once the city is up (their meshes and textures are made on the spot).
 const ParkingDecks = lazy(() => import('./scene/ParkingDecks'));
+const C5Works = lazy(() => import('./scene/C5Works'));
 const Drive = lazy(loadDrive);
 
 const PARAMS = new URLSearchParams(window.location.search);
@@ -70,6 +72,8 @@ const DEBUG = MAP_VIEW || PARAMS.has('debug');
 /** For testing the cars: `?drive=highway-sedan` (or another cop id) drives that cop, `?drive=mnl12` (or another player's car, by its number or its id) drives it without buying it, `?cops` parks all the cop cars behind the start. */
 const DRIVE_CAR = carFromLink(PARAMS.get('drive'));
 const COP_LINEUP = PARAMS.has('cops');
+/** For testing: `?at=c5` starts on C5's service road by SM Aura, a little before the road works (car/spots.ts). */
+const START_AT = PARAMS.get('at');
 /** For testing Kamote Mode's chase: `?chase` starts one a moment after driving starts (as Go live in KamoteCam does), `?chase=5` at that alert level. 0: none. */
 const AUTO_CHASE = PARAMS.has('chase') ? Math.max(1, Number(PARAMS.get('chase')) || 1) : 0;
 /** For testing: `?rain` rains from the start, `?rain=heavy` harder, `?rain=coming` with the clouds first (scene/weather.ts). */
@@ -411,7 +415,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [driving, holdPhysics, game, session]);
 
-  const start = useMemo(() => (map ? curbStart(map) : null), [map]);
+  const start = useMemo(() => (map ? (spotFromLink(map, START_AT) ?? curbStart(map)) : null), [map]);
   useEffect(() => {
     if (map) game.setMap(map);
     game.setTeleport((pose) => session.requestTeleport(pose));
@@ -679,6 +683,11 @@ export default function App() {
     () => (
       <>
         {map && buildNow && <City map={map} onBuilt={onBuilt} propsDistance={settings.propsDistance} treeDistance={settings.treeDistance} treeModels={settings.treeModels} showEdgeOutline={mapView} />}
+        {map?.terrain && buildNow && (
+          <Suspense fallback={null}>
+            <C5Works map={map} detail={settings.works} />
+          </Suspense>
+        )}
         {map && built && <Surroundings map={map} density={settings.filler} />}
         {roadblocks && built && <Roadblocks props={roadblocks.props} loose={roadblocks.loose} poses={blockPoses} far={settings.parkedFar} shadows={settings.shadowMap > 0} />}
         {map?.dressing && built && (

@@ -20,13 +20,13 @@
  * edge, so it's the same on every load and the renderer, the collisions and the physics
  * all use the same list.
  */
-import type { Building, Point, Ring, Road, RoadClass } from '../map/types';
+import type { Building, Point, Ring, Road, RoadClass, Roadwork, Terrain } from '../map/types';
 import { seeded } from '../map/hash';
 import { buildingTests, EDGE_KIND, edgeStretches } from './edgeFence';
-import { withWinding } from './polygon';
+import { distanceToRing, distanceToSegment, pointInRing, withWinding } from './polygon';
 import { SegmentGrid } from './spatialGrid';
 
-export type RoadblockKind = 'concrete' | 'barricade' | 'drum' | 'cone' | 'sign';
+export type RoadblockKind = 'concrete' | 'barricade' | 'drum' | 'cone' | 'sign' | 'plastic';
 export type LooseKind = Exclude<RoadblockKind, 'concrete'>;
 
 export interface RoadblockProp {
@@ -105,6 +105,8 @@ export const ROADBLOCK_BODIES: Record<LooseKind, { mass: number; half: [number, 
   drum: { mass: 15, half: [0.3, 0.475, 0.3] },
   barricade: { mass: 9, half: [1, 0.55, 0.12] },
   sign: { mass: 10, half: [0.6, 0.95, 0.15] },
+  /** A plastic road barrier, empty: as light as it looks heavy. */
+  plastic: { mass: 12, half: [0.576, 0.38, 0.2] },
 };
 
 /** A piece's footprint (map space, counter-clockwise): `length` along the row, `depth` across it, facing `rot`. */
@@ -132,9 +134,23 @@ function footprint(kind: RoadblockKind): [number, number] {
   return [2 * h[0] * k, kind === 'barricade' || kind === 'sign' ? 0.7 * k : 2 * h[2] * k];
 }
 
+/**
+ * The roadblocks along a map's edge. Where C5's service road runs on its wall, the wall's
+ * parapet is the edge (c5Works.ts): only the streets that lead down from there keep theirs.
+ */
+export function edgeRoadblocks(map: { playable?: Ring; roads: Road[]; buildings: Building[]; terrain?: Terrain }, surfaceY: SurfaceY = FLAT_SURFACE): RoadblockProp[] {
+  const all = roadblockLayout(map.playable ?? [], map.roads, map.buildings, surfaceY);
+  const low = map.terrain?.outline;
+  if (!low?.length) return all;
+  const streets = map.roads.filter((r) => !r.part && r.cls !== 'path');
+  const onStreet = (p: Point) => streets.some((r) => r.points.some((q, i) => i > 0 && distanceToSegment(p, r.points[i - 1], q) < r.w / 2 + 1.2));
+  return all.filter((p) => !(pointInRing(p.p, low) || distanceToRing(p.p, low) < 1.5) || onStreet(p.p));
+}
+
 /** The map's roadblocks, and the loose ones on their own (the physics and the renderer index them the same way). */
-export function roadblocksFor(map: { playable?: Ring; roads: Road[]; buildings: Building[] }, surfaceY: SurfaceY = FLAT_SURFACE): { props: RoadblockProp[]; loose: (RoadblockProp & { kind: LooseKind })[] } {
-  const props = roadblockLayout(map.playable ?? [], map.roads, map.buildings, surfaceY);
+export function roadblocksFor(map: { playable?: Ring; roads: Road[]; buildings: Building[]; roadworks?: Roadwork[]; terrain?: Terrain }, surfaceY: SurfaceY = FLAT_SURFACE): { props: RoadblockProp[]; loose: (RoadblockProp & { kind: LooseKind })[] } {
+  // Along the edge, and where the map has a road dug up (pipeline/levels.ts).
+  const props = [...edgeRoadblocks(map, surfaceY), ...(map.roadworks ?? [])];
   return { props, loose: props.filter((p): p is RoadblockProp & { kind: LooseKind } => p.kind !== 'concrete') };
 }
 

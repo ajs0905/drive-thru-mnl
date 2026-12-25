@@ -130,6 +130,23 @@ export function barricadeShape(): ShapeArrays {
   return s.build();
 }
 
+/** A plastic road barrier: wide at its foot, waisted, a white band along each side. */
+export function plasticShape(): ShapeArrays {
+  const s = new Shape();
+  const half = 0.576;
+  const side: [number, number][] = [[0.2, 0], [0.2, 0.13], [0.1, 0.33], [0.085, 0.72], [0.05, 0.76]];
+  for (const m of [1, -1]) {
+    for (let i = 0; i + 1 < side.length; i++) {
+      const [[z0, y0], [z1, y1]] = [side[i], side[i + 1]];
+      s.quad([-half * m, y0, z0 * m], [half * m, y0, z0 * m], [half * m, y1, z1 * m], [-half * m, y1, z1 * m], ORANGE);
+    }
+    s.quad([-0.45 * m, 0.46, 0.103 * m], [0.45 * m, 0.46, 0.103 * m], [0.45 * m, 0.6, 0.1 * m], [-0.45 * m, 0.6, 0.1 * m], WHITE);
+    for (let i = 0; i + 1 < side.length; i++) { const [[z0, y0], [z1, y1]] = [side[i], side[i + 1]]; s.quad([half * m, y0, z0 * m], [half * m, y0, -z0 * m], [half * m, y1, -z1 * m], [half * m, y1, z1 * m], ORANGE); }
+  }
+  s.quad([-half, 0.76, 0.05], [half, 0.76, 0.05], [half, 0.76, -0.05], [-half, 0.76, -0.05], ORANGE);
+  return s.build();
+}
+
 /** Where the sign texture is plain orange (around the border) and black (the border itself). */
 export const SIGN_UV = { orange: [0.012, 0.012] as [number, number], black: [0.05, 0.05] as [number, number] };
 /** Sign stand: a 1.2 x 0.9 m panel from 1.0 to 1.9 m up, on two black posts with feet. */

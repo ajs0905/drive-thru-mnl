@@ -211,10 +211,12 @@ function lightIssues(map: MapData, ground: SegmentGrid<Road>): Issue[] {
   // Poles (or their arms) reaching into a flyover deck or a raised building above them.
   for (const d of pieces) {
     if (!isPole(d)) continue;
-    const h = DRESSING[d.k].size[2];
+    // From where it stands: a pole on a flyover's own edge isn't under it.
+    const foot = d.y ?? 0;
+    const h = foot + DRESSING[d.k].size[2];
     const arm = ARMS[d.k as keyof typeof ARMS] ?? 0;
     const pts: Point[] = [d.p, [d.p[0] + Math.cos(d.rot) * arm, d.p[1] + Math.sin(d.rot) * arm]];
-    const deck = map.roads.some((r) => r.z && r.points.some((_, i) => i + 1 < r.points.length && Math.min(r.z![i], r.z![i + 1]) > 1.5 && Math.min(r.z![i], r.z![i + 1]) - 1.2 < h && pts.some((q) => distanceToSegment(q, r.points[i], r.points[i + 1]) < r.w / 2)));
+    const deck = map.roads.some((r) => r.z && r.points.some((_, i) => i + 1 < r.points.length && Math.min(r.z![i], r.z![i + 1]) > foot + 1.5 && Math.min(r.z![i], r.z![i + 1]) - 1.2 < h && pts.some((q) => distanceToSegment(q, r.points[i], r.points[i + 1]) < r.w / 2)));
     const above = !deck && map.buildings.some((b) => (b.minH ?? 0) > 2.5 && (b.minH ?? 0) < h && pts.some((q) => pointInRing(q, b.rings[0])));
     if (deck || above) issues.push({ kind: 'pole-under-structure', at: d.p, detail: `${d.k} into ${deck ? 'a flyover deck' : 'a raised building'}`, severity: 1 });
   }

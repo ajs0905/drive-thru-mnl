@@ -122,6 +122,7 @@ Added to the address, for development and bug reports:
 | `?time=day`, `?time=sunset`, `?time=night` | Hold a time of day, whatever the setting says |
 | `?rain`, `?rain=heavy`, `?rain=coming` | Rain from the start (a shower or a downpour), or with the clouds still on their way. It doesn't stop |
 | `?render=always` | Draw every frame, even when nothing changes |
+| `?at=c5` | Start on the service road above C5, by SM Aura, 120 m before the road works you can jump down from |
 | `?drive=mnl12` | Drive another car than the one picked, for testing (owned or not, nothing is bought), by its number: `mnl01`, `mnl06`, `mnl09`, `mnl10`, `mnl11`, `mnl12`, `mnl13` or `mnl14` (their ids, like `supercar`, work too), or a Kamote Mode cop car: `patrol-sedan`, `patrol-hatch`, `highway-sedan`, `light-suv`, `heavy-suv`, `ram-pickup` or `armored-truck` |
 | `?chase` | Start a Kamote Mode chase a moment after driving starts (as Go live in KamoteCam does): a patrol car comes after you from behind. `?chase=5` starts at that alert level (the manhunt without the 20 minutes) |
 | `?oldphysics` | Every car on the old physics (the ray-cast vehicle, and plain boxes for traffic and parked cars, with the cops' old hits) instead of the new car model, to compare for a round; a cop driven with `?drive=` always uses the old one |

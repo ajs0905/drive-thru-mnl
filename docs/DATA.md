@@ -20,7 +20,7 @@ ODbL lets us use and adapt the data, including in a public project, as long as i
 | [`data/barriers.overpassql`](../data/barriers.overpassql) | Second query, same box: walls, fences, hedges, guard rails, gates, booms, bollards, trees, and traffic signals |
 | `data/raw/bgc-barriers.geojson` | Its raw export (550 KB, 1,634 features). Optional: without it the map has no walls or trees. |
 | [`data/playable-area.geojson`](../data/playable-area.geojson) | 15-point polygon around BGC, 3.51 km². Where the car can drive. Its `region` and `district` properties name the area for the full map's header (`district` in the map data). |
-| `public/data/bgc.json` | The processed map the game loads (3.35 MB, 806 KB gzipped). Generated: don't edit by hand. |
+| `public/data/bgc.json` | The processed map the game loads (3.69 MB, 879 KB gzipped). Generated: don't edit by hand. |
 | `public/data/sample.json` | Tiny map built from the test fixture, used when `bgc.json` is missing |
 | `data/qa-baseline.json` | Accepted map QA counts; CI fails if a count goes above it |
 
@@ -46,7 +46,7 @@ To change the drivable area, open `data/playable-area.geojson` at geojson.io, dr
 - Projects lat/long to local meters (see [Projection](#projection)), stretched 1.2x across the ground (`MAP_SCALE`, see below), rounded to centimeters.
 - Road widths from tags ([`roadWidth.ts`](../pipeline/roadWidth.ts)): `width`, else `lanes` x 3.2 m plus shoulders, else typical lanes for the road type (fewer if one-way). Driveways 3.5 m, alleys 3 m. BGC's avenues are mapped as two one-way carriageways, so each half is sized as half a road. Widths are stretched by the map scale too, so lanes keep their share of the street.
 - Building heights (see [Building heights](#building-heights)).
-- Reads `lanes`, `oneway` and `sidewalk` (`sidewalk:left/right/both`) for drivable roads, marks roundabouts and traffic circles (`junction=roundabout` or `circular`: 49 road pieces on BGC, so traffic can pick its exit), and flags `footway=crossing` / `cycleway=crossing` ways (turned into zebras in step 7).
+- Reads `lanes`, `oneway` and `sidewalk` (`sidewalk:left/right/both`) for drivable roads, marks roundabouts and traffic circles (`junction=roundabout` or `circular`: 49 road pieces on BGC, so traffic can pick its exit), and flags `footway=crossing` / `cycleway=crossing` ways (turned into zebras in step 10).
 - Keeps the street parking tags that rule parking out (`parking:<side>=no` and the older `parking:lane:<side>=no_parking` forms) as `noParking`.
 - Drops clutter the renderer covers in other ways: 452 separately mapped sidewalks (the road's own sidewalk tag draws a sidewalk band instead; footbridges and stairs are kept) and 80 parking aisles.
 - Drops what shouldn't be drawn outdoors: 29 indoor corridors and mall stairs, 5 underground walkways, 4 basement-level buildings. Canopies (`building=roof`: gas stations, covered walkways) float at 3.6 m as thin slabs.
@@ -61,7 +61,7 @@ Overpass returns every way and relation that touches the export box, so the raw 
 - Farther out: dropped.
 - Roads are kept per segment, because a long segment can cross the area with both ends outside it. Road ends and huge land-use areas are trimmed to the box around the area (Liang-Barsky for lines, Sutherland-Hodgman for polygons).
 
-Result: 3.6 x 3.1 km, 6,355 playable buildings, 5,332 scenery, 9,187 dropped (after the later steps remove a few).
+Result: 3.6 x 3.3 km, 6,508 playable buildings, 6,132 scenery, 8,232 dropped (after the later steps remove a few).
 
 ### 3. Elevation (`pipeline/elevation.ts`)
 
@@ -75,7 +75,7 @@ OSM marks bridges (`bridge=yes`, `viaduct`, `layer=1`) but not their height or w
 6. If the ground side has no room (a junction at the foot of the bridge, or a long overlap), the bridge itself slopes down instead, staying at ground level as long as it overlaps a road alongside, and always clearing roads it crosses. Plans are tried in order: a ramp of at least 45 m on the ground (steepest point about 23%), the bridge slope, a ramp of at least 25 m, and only if none fits, the full ramp even if it overlaps (some overlap beats a deck at car height across a road).
 7. Ramps follow a smoothstep curve, with extra points inserted so the slope is a curve.
 
-Result: 70 raised pieces (Kalayaan Overpass, Lawton Avenue viaduct, East Rembo C5 Overpass, Pamantasan Overpass, link ramps, footbridges), 35 ramps on approach roads, 21 on the bridge itself; 8 climbs moved to stay out of other lanes. 5 still overlap a road running right alongside (their mapped widths overlap at any height); in 3 of them a side wall stands in the other road's lanes, which map QA counts. Underpasses (`tunnel=yes`) are drawn at ground level for now.
+Result: 70 raised pieces (Kalayaan Overpass, Lawton Avenue viaduct, East Rembo C5 Overpass, Pamantasan Overpass, link ramps, footbridges), 35 ramps on approach roads, 21 on the bridge itself; 8 climbs moved to stay out of other lanes. 5 still overlap a road running right alongside (their mapped widths overlap at any height); in 3 of them a side wall stands in the other road's lanes, which map QA counts. Underpasses (`tunnel=yes`) are drawn at ground level for now, except the lane by C5 (step 6).
 
 ### 4. Settle raised ways (`pipeline/settleRaised.ts`)
 
@@ -91,18 +91,30 @@ BGC's malls are linked by skywalks that OSM maps straight through the buildings.
 - Points are added along a Catmull-Rom spline (centripetal) through the existing ones until no corner on a drivable flyover or ramp turns more than 6 degrees. Existing points stay put, so joints with other roads don't move; heights are interpolated. Footbridges keep their square corners.
 - Result: 22 flyovers and ramps rounded, 316 points added.
 
-### 6. Fit widths (`pipeline/fitWidths.ts`)
+### 6. Levels by hand (`pipeline/levels.ts`)
+
+By SM Aura, C5 lies in a cut under 26th Street. OSM has no heights for that, so they're set by OSM way, from what's known of the place and normal clearances ([ADR 0037](decisions/0037-streets-below-street-level.md)).
+
+- C5 goes down 7.5 m, with the covered lane beside it. The northbound service road climbs out onto a wall. 26th Street stays level with BGC.
+- Heights are measured along C5's northbound side, straight across from it, so roads side by side are level with each other.
+- Its merges ease in instead of cutting into the middle of the road ([ADR 0038](decisions/0038-merges-that-ease-in.md)).
+- The ground around them becomes a height grid of 4 m cells (`terrain`), and the road works on the service road are placed (`roadworks`).
+- Six basement driveways that would come out of the wall are closed. Three bus terminal roofs, guessed as towers from their size, are 7 m (`pipeline/corrections.ts`).
+
+Result: 78 roads with a height of their own, 194 x 165 ground cells.
+
+### 7. Fit widths (`pipeline/fitWidths.ts`)
 
 - Every road is measured against nearby building walls (exact segment-to-segment distance through the spatial grid) and narrowed to fit, down to 2.8 m for streets and alleys, 2.5 m for service roads and 6 m for major roads. Walls the centerline crosses are ignored (roads going under buildings). 565 of 2,057 roads narrowed.
 - Buildings whose center sits on a road surface are removed.
 - **Walls cut back off the road.** Where a building still reaches more than 0.3 m into a road's surface after the narrowing (houses mapped onto the street, mostly along the alleys of the barangays), its footprint is clipped along the road's edge plus 0.2 m (a half-plane clip). Roads whose centerline runs through the building (passages, driveways into car parks) are left alone, as are raised buildings, courtyard buildings and, by service roads, buildings of 2,000 m² and up (malls and towers whose access roads hug them). A building that would lose more than half its footprint is dropped. 325 cut back, 2 dropped.
 - **Buildings inside other buildings** ([`overlaps.ts`](../pipeline/overlaps.ts)). OSM sometimes has the same building twice, a construction site outline still drawn around the finished tower, or a building mapped inside a bigger one. Where at least 90% of one footprint lies inside another (sampled on a grid, courtyards excluded), the inner one goes if it's hidden (it starts no lower and ends no higher), and a construction outline goes if the building inside it is taller. Towers rising from a podium, spires and shops under a raised building stay. Found from a screenshot: an office tower poking out of the box of its old construction site. 5 hidden buildings and 1 construction outline removed.
 
-### 7. Close median slivers (`pipeline/medians.ts`)
+### 8. Close median slivers (`pipeline/medians.ts`)
 
 - Divided roads are mapped as two one-way roads. Where their fitted widths leave a gap of under 1.2 m between them (parallel within 12 degrees, along at least 40% of the road), the ground or a sidewalk band shows through as a thin light line. Both carriageways are widened by the gap so they meet. Wider gaps are real medians and stay. 30 carriageways widened.
 
-### 8. Junctions (`pipeline/junctions.ts`)
+### 9. Junctions (`pipeline/junctions.ts`)
 
 - OSM ways often run straight through an intersection, so drivable roads are first split at every node where three or more road segments meet (802 splits). Now every junction sits at road ends.
 - At each node where road ends meet, the junction polygon comes from the road edges ([`src/geometry/junction.ts`](../src/geometry/junction.ts)): arms are sorted by angle, the left edge of each arm is intersected with the right edge of the next, and each road is cut back to where its edges meet its neighbours'. The space in the middle becomes one polygon; the cut-back distance per road end is stored as `trim`.
@@ -113,7 +125,7 @@ BGC's malls are linked by skywalks that OSM maps straight through the buildings.
 - The renderer also paves each road's cut-back stretch as plain asphalt under the polygon, so a polygon that doesn't follow the road exactly never leaves a gap.
 - Fills in `lanes` for every drivable road: the tag if it fits the (possibly narrowed) width, otherwise width / 3.3 m.
 
-### 9. Crossings (`pipeline/crossings.ts`)
+### 10. Crossings (`pipeline/crossings.ts`)
 
 - Mapped crossing ways often run past the curb, bend around corners, or are drawn along the road instead of across it, so painting stripes along the way itself looks wrong.
 - Instead, each crossing way is intersected with drivable road centerlines (spatial grid). Where it cuts across one at more than 35 degrees, a straight 3 m zebra goes across that road from edge to edge; a divided road gets one per carriageway. Crossings under a flyover don't paint the deck, and footbridges are skipped.
@@ -121,38 +133,38 @@ BGC's malls are linked by skywalks that OSM maps straight through the buildings.
 - The bars are drawn over the crossed road's own asphalt color, so lane lines don't show through.
 - Result: 511 zebras from 403 crossing ways (104 moved out of junctions); 14 ways cross no road and 26 hits were too shallow (ways mapped along the road). The crossing ways themselves are dropped from the map.
 
-### 10. Road layers (`pipeline/roadLayers.ts`)
+### 11. Road layers (`pipeline/roadLayers.ts`)
 
 - Roads of different classes are drawn at slightly different heights already, but two of the same class that overlap (parallel carriageways meeting at a median, a ramp and the road it splits from) were drawn in exactly the same plane. The GPU can't tell which is in front, so their lane lines flickered as the camera moved (z-fighting).
 - Every pair of same-class roads whose surfaces overlap at the same height, away from where they simply meet, is found (sampled every 2 m through the spatial grid). Each road then gets a drawing layer so no two overlapping roads share one (greedy graph coloring, most-connected first), stored as `lift`. The renderer draws each layer 4 mm higher: invisible, but it decides which is on top.
 - Result: 819 roads overlap another of their class; 480 are lifted, in 4 layers.
 
-### 11. Pave enclosed gaps (`pipeline/paving.ts`)
+### 12. Pave enclosed gaps (`pipeline/paving.ts`)
 
 - Even with the steps above, mapping quirks leave small patches of ground fully surrounded by road: tiny triangles between junctions a few meters apart, slivers between roads that almost touch.
 - Found by rasterizing exactly what the renderer paves (road ribbons with their cut-back ends, junction polygons, gap discs) on a 0.5 m grid around every junction, then flood-filling the unpaved cells from the grid's edge. Unpaved cells the fill can't reach are enclosed.
 - Holes up to 10 m², and thin slivers (under 1.2 m thick on average), get patch polygons drawn just under the road surfaces. Long slivers are paved in 8 m chunks so each chunk's convex hull follows curves. A second pass catches crumbs at the patches' edges. Bigger enclosed areas are often real (parking loops, roundabout centers, slip-lane islands) and stay; map QA counts them.
 
-### 12. Walls, trees and street fixtures (`pipeline/barriers.ts`)
+### 13. Walls, trees and street fixtures (`pipeline/barriers.ts`)
 
 From the second export. Kept as a separate step and file so refreshing it never changes the roads or buildings.
 
 - **Walls, fences, hedges, guard rails** (`barrier=*` ways; closed ones like the Manila Golf Club wall come as polygons and are walked as outlines). Heights from `height` tags, else 2.4 m walls, 1.2 m retaining walls, 1.8 m fences, 1.3 m hedges, 0.8 m rails. Clipped like roads.
 - Walls, fences and hedges are **cut open wherever they stand on a road or path** (sampled every 25 cm against the road surface plus 40 cm), so a mapped wall never blocks a street. Guard rails and jersey barriers line roads on purpose and stay whole. A gate in a wall with no road through it opens a 4 m gap.
 - **Trees** from `natural=tree` nodes and `natural=tree_row` lines (one every 8 m). Palms from `leaf_cycle=palm` or the species (royal palms, coconuts and others); broadleaf for other tagged species; untagged ones are 25% palms, seeded per tree. Size from a `height` tag or seeded. Trees up to 2 m into a road are street trees mapped a little off and are moved to the curb; deeper ones, and trees in buildings, in water or on top of another tree, are dropped. A tree whose crown would reach into a flyover or footbridge (or its barrier) is moved away by up to 4 m, or dropped; small trees that fit under a high deck stay.
-- **Fixtures**: gates and parking booms are turned across the road they sit on and sized to it; bollards and concrete blocks stay where mapped, except in the lanes of a road they don't close: OSM puts them on the road's line, and a block in the middle of an open lane is a placement error. Once the lots (step 14) have added theirs, those are moved to just past the curb on their side (or the right, from the centerline), or dropped if that's in a building or on another road (`pipeline/fixtureLanes.ts`). Ones that close a road, alone or in a row, stay. Lowered-curb points are ignored. Traffic signal nodes are passed on to step 16; the 6 mapped street lamps are ignored (step 16 places them by rule).
+- **Fixtures**: gates and parking booms are turned across the road they sit on and sized to it; bollards and concrete blocks stay where mapped, except in the lanes of a road they don't close: OSM puts them on the road's line, and a block in the middle of an open lane is a placement error. Once the lots (step 15) have added theirs, those are moved to just past the curb on their side (or the right, from the centerline), or dropped if that's in a building or on another road (`pipeline/fixtureLanes.ts`). Ones that close a road, alone or in a row, stay. Lowered-curb points are ignored. Traffic signal nodes are passed on to step 17; the 6 mapped street lamps are ignored (step 17 places them by rule).
 - Result: 44 barrier pieces (6.5 km, 25 openings), 922 trees (241 palms; 185 moved to the curb, 8 moved away from a flyover, 9 dropped beside one), 137 gates, 70 booms, 52 bollards, 12 blocks. Out of open lanes: 4 bollards and blocks moved to the curb, 3 dropped.
 
-### 13. Pillars and posts (`pipeline/structures.ts`)
+### 14. Pillars and posts (`pipeline/structures.ts`)
 
 Placed once here, so the renderer and the car's collisions use the same ones (`pillars` in the data).
 
 - **Deck pillars** go along each flyover and footbridge every 30 m (14 m for footbridges), wherever the deck's underside is more than 2 m up, but never in a lane below. A pillar that would land in one slides along the deck (up to half a spacing either way) to the nearest clear spot. A two-way avenue at least 10 m wide running along the deck may have it on its centerline, where its median is (viaducts built over an avenue stand in its median), so the pillar may also shift sideways under the deck to line up with one. If nothing under the deck is clear (a viaduct mapped right over a road), it stands up to 2.5 m beside the deck with a cap beam reaching under it, like a real outrigger pier.
 - **Posts under raised buildings.** Buildings that start above the ground (canopies over driveways, a building over a passage) used to float. They get slim posts (0.35 m for canopies, 0.8 m for whole buildings) along their outline every 10 m at most, except along walls that lean on another building (skybridges, wings) and except on roads.
 - **Curbs.** A road deck's pillar gets a low concrete curb around its base (0.3 m high, 0.45 m past its sides, corners cut), where the curb stays as far out of the lanes below as the pillar itself must. It's drawn and solid, so the pillars look planted and the car glances off the cut corners instead of catching a square one.
-- Result: 279 deck pillars (99 moved off a road below, 29 on outrigger piers, 12 spots spanned instead, mostly footbridges over wide roads; 137 with a curb) and 265 posts under 22 raised buildings and canopies.
+- Result: 268 deck pillars (91 moved off a road below, 26 on outrigger piers, 12 spots spanned instead, mostly footbridges over wide roads; 134 with a curb) and 310 posts under 27 raised buildings and canopies.
 
-### 14. Empty lots, walls and open zones (`pipeline/lots.ts`)
+### 15. Empty lots, walls and open zones (`pipeline/lots.ts`)
 
 BGC has a lot of empty land: construction sites, vacant blocks, mapped grass. Driving into one used to be a short cut across open dirt that broke the streets up. Now most of it is closed off at the back of the sidewalk, the way a street racer channels the player down its roads, and three places are left open on purpose.
 
@@ -162,7 +174,7 @@ BGC has a lot of empty land: construction sites, vacant blocks, mapped grass. Dr
 - **Inside.** Construction yards get stacked shipping containers, pipe stacks, crates, dumpsters, work lights and dirt mounds, and the biggest (12,000 m² and up) a tower crane, at most 3. Vacant lots get a few mounds. None of it is solid: the car can't get in.
 - Result: 51 lots closed (16 construction, 14 vacant, 21 gardens): 6.4 km of hoarding, 4.6 km of lot wall, 4.5 km of hedge, 31.8 ha closed off, with 97 footpath openings and 11 gates; 4.0 ha opened up. Why and what it costs: [ADR 0018](decisions/0018-world-channelling.md).
 
-### 15. Parked cars (`pipeline/parking.ts`)
+### 16. Parked cars (`pipeline/parking.ts`)
 
 OSM barely maps street parking in BGC: 25 ways carry parking tags, all "no parking" or "no stopping" (kept by extract as `noParking` and respected here). So the cars are placed by rule.
 
@@ -171,7 +183,7 @@ OSM barely maps street parking in BGC: 25 ways carry parking tags, all "no parki
 - Model (sedan, hatchback, SUV, pickup, van, taxi) and paint (mostly white, silver, grey and black, some reds and blues) are picked by weight from the same seed, so the same map always gets the same cars.
 - Result: 981 cars on 448 streets out of 4,341 curb slots (skipped: crossing 119, another road joining 60, outside the playable area 50, bend 12, fixture 10, wall 3).
 
-### 16. Street and traffic lights (`pipeline/lights.ts`)
+### 17. Street and traffic lights (`pipeline/lights.ts`)
 
 Poles with an arm reaching out over the road, as dressing (so they're drawn, solid and checked like the rest of the street furniture). Real sizes next to the 1.71 m sedan: street lights 8 m with a 2.6 m arm, traffic lights on a 6.2 m mast with a 4.5 m arm, a 3.6 m pole on narrow streets, signal heads 1 m tall, park lamps 4.5 m.
 
@@ -182,7 +194,7 @@ Poles with an arm reaching out over the road, as dressing (so they're drawn, sol
 - In the game the lights cycle (`src/traffic/signals.ts`): each intersection runs two phases, the busiest approach's axis and the one across it, 18 s green, 3 s amber and 2 s all red each, offset per intersection by a seed. A light's phase is the way its heads face. The traffic stops for red and for amber it can stop for comfortably; the player doesn't have to.
 - Result: 130 traffic lights on mast arms and 32 on poles (18 of them on the far curb across a junction) at 56 junctions in 49 intersections, 1,195 street lights (94 of them nudged along the curb; skipped: outside the playable area 115 plus 2 traffic lights, another road 73 plus 6, crossing 40, building 30, junction 18, a second light on a corner 1, and a few for pillars, footpaths, flyover decks, driveways, walls and bends). The first version put each light at its approach's stop line; the map QA check for that now finds 0 (it finds 104 in the old placement).
 
-### 17. Sidewalk furniture (`pipeline/sidewalks.ts`)
+### 18. Sidewalk furniture (`pipeline/sidewalks.ts`)
 
 Solid street furniture, so the sidewalks read as the edge of the street rather than an extra lane.
 
@@ -190,7 +202,7 @@ Solid street furniture, so the sidewalks read as the edge of the street rather t
 - A piece is skipped near a junction, a crossing, a driveway (gate, boom or bollard), a tree trunk or a pillar, on a sharp bend, on a footpath, in another road or a building, across a wall, outside the playable area, and where it would crowd another piece (1 m kept between them).
 - Result: 842 bins, 578 planters, 481 hydrants, 68 waiting sheds and 4 kiosks (skipped: another road 347, outside the playable area 343, crowded 254 (mostly by the street lights; pieces keep their room from what's drawn, roofs and awnings included), building 119, crossing 88, junction 41, bend 17, pillar 14, footpath 14, wall 8, tree 3, fixture 3).
 
-### 18. Road signs (`pipeline/signs.ts`)
+### 19. Road signs (`pipeline/signs.ts`)
 
 Stop, one-way and speed limit signs on a 2.75 m post, as dressing, so they're drawn, knocked over and kept clear like the rest of the street furniture. OSM maps no stop or give-way points here, so they're placed by rule; the speeds come from `maxspeed` tags where the road has one (on 542 of the map's roads).
 

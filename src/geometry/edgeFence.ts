@@ -9,7 +9,8 @@
  * by the edge material from the `aux` data on each vertex: meters along the edge, height
  * above the ground, kind and the piece's height.
  */
-import type { Building, Point, Ring, Road } from '../map/types';
+import type { Building, Point, Ring, Road, Terrain } from '../map/types';
+import { groundAt } from './terrain';
 import { MeshBuilder, to3, type Vec3, type Vec4 } from './meshBuilder';
 import { distanceToRing, distanceToSegment, pointInRing, ringBounds, segmentDistanceToRing } from './polygon';
 import { SegmentGrid } from './spatialGrid';
@@ -144,7 +145,7 @@ export function edgeStretches(
  * stops a little short of its wall), and slivers squeezed between a road and a building
  * are left out.
  */
-export function addEdgeFence(mb: MeshBuilder, ring: Ring, roads: Road[], buildings: Building[] = []): { hoarding: number; roadblocks: number } {
+export function addEdgeFence(mb: MeshBuilder, ring: Ring, roads: Road[], buildings: Building[] = [], terrain?: Terrain): { hoarding: number; roadblocks: number } {
   const meters = { hoarding: 0, roadblocks: 0 };
   const tests = buildingTests(buildings, ring);
   const { touches } = tests;
@@ -154,6 +155,11 @@ export function addEdgeFence(mb: MeshBuilder, ring: Ring, roads: Road[], buildin
       continue;
     }
     if (s0.kind === EDGE_KIND.building) continue;
+    // Behind C5's wall the ground lies lower and the wall is the edge (geometry/c5Works.ts): no hoarding there.
+    if (terrain) {
+      const at = (m: number): Point => { const l = Math.hypot(s0.b[0] - s0.a[0], s0.b[1] - s0.a[1]); return [s0.a[0] + ((s0.b[0] - s0.a[0]) * m) / l, s0.a[1] + ((s0.b[1] - s0.a[1]) * m) / l]; };
+      if ([s0.from, (s0.from + s0.to) / 2, s0.to].some((m) => groundAt(terrain, at(m)) < -0.3)) continue;
+    }
     // Cut out anything within WALL_ROOM of a building, down to 25 cm (the stretches are
     // sampled a meter apart, which can miss a corner or a narrow building): halve the
     // stretch until each part is clear or too short to keep.

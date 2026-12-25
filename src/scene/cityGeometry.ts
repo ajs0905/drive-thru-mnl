@@ -19,6 +19,7 @@ import { treeTint, type TreeModel } from '../geometry/treeShapes';
 import { addBarrier, addBarrierBand, BARRIER_POSTS, BARRIER_THICKNESS, postsAlong } from '../geometry/barrier';
 import { polygonArea, vertexCentroid, withWinding } from '../geometry/polygon';
 import { decksOf } from '../geometry/parkingDecks';
+import { groundAt } from '../geometry/terrain';
 
 export const EDGE_HEIGHT = 6;
 
@@ -236,7 +237,8 @@ export function buildCity(map: MapData): CityMeshes {
   for (const b of drawn) {
     const jitter = 0.92 + idUnit(b.id) * 0.14;
     const wall: RGB = b.scenery ? col(PALETTE.scenery) : shade(col(buildingColor(b)), jitter);
-    const base = b.minH ?? 0;
+    // On lower ground (map.terrain) a building stands on the lowest point under it.
+    const base = (b.minH ?? 0) + (map.terrain ? Math.min(...b.rings[0].map((p) => groundAt(map.terrain, p)), 0) : 0);
     const form = buildingForm(b);
     const colors = { wall, roof: shade(wall, 0.8), windows: windowStyle(b, form.shops), hipRoof: form.hip ? shade(col(form.hip.color), jitter) : undefined, towerWindows: 0 };
     if (form.podium) {
@@ -245,7 +247,7 @@ export function buildCity(map: MapData): CityMeshes {
       colors.windows = windowCode(WINDOWS.office, variant, Math.floor(form.podium.height / FLOOR_HEIGHT), true);
       colors.towerWindows = windowCode(WINDOWS.glass, variant, Math.floor((b.h - form.podium.height) / FLOOR_HEIGHT));
     }
-    if (b.rings[0]?.length) addFormedBuilding((b.scenery ? scenery : buildings).at(b.rings[0][0]), b.rings, b.h - base, colors, form, base);
+    if (b.rings[0]?.length) addFormedBuilding((b.scenery ? scenery : buildings).at(b.rings[0][0]), b.rings, b.h - (b.minH ?? 0), colors, form, base);
   }
 
   const concrete = { color: col(PALETTE.concrete), underside: col(PALETTE.concreteUnder) };
@@ -260,7 +262,7 @@ export function buildCity(map: MapData): CityMeshes {
 
   if (map.playable && map.playable.length >= 3) {
     addWalls(edge, withWinding(map.playable, true), 0, EDGE_HEIGHT, col(PALETTE.playableEdge));
-    addEdgeFence(fence, map.playable, map.roads, map.buildings);
+    addEdgeFence(fence, map.playable, map.roads, map.buildings, map.terrain);
   }
 
   for (const b of map.barriers ?? []) {
@@ -350,7 +352,7 @@ function addRoads(roadCells: ChunkedBuilder, structureCells: ChunkedBuilder, map
   // Sidewalks first: they sit under the roads, so road corners and junctions cover them.
   const sidewalk = col(PALETTE.sidewalk);
   for (const r of map.roads) {
-    if (r.cls === 'path' || r.z) continue;
+    if (r.cls === 'path' || r.z || r.part) continue;
     const sides = sidewalkBands(r);
     const w = SIDEWALK_WIDTH[r.cls];
     const roads = roadCells.at(mid(r));
@@ -364,7 +366,7 @@ function addRoads(roadCells: ChunkedBuilder, structureCells: ChunkedBuilder, map
   for (const cls of order) {
     const color = col(PALETTE.road[cls]);
     for (const r of map.roads) {
-      if (r.cls !== cls) continue;
+      if (r.cls !== cls || r.part) continue; // C5's works are drawn by scene/C5Works.tsx
       const roads = roadCells.at(mid(r));
       const mark = cls === 'path' ? 0 : markCode(MARK.lanes, { lanes: laneCount(r), oneway: r.oneway, rank: RANK[cls] });
       const y = ROAD_Y[cls] + (r.lift ?? 0) * ROAD_LIFT;
@@ -389,6 +391,7 @@ function addRoads(roadCells: ChunkedBuilder, structureCells: ChunkedBuilder, map
   for (const p of map.pillars ?? []) addPillar(structureCells.at(p.p), p, drive.color, drive.underside);
 
   for (const j of map.junctions ?? []) {
+    if (j.part) continue;
     addFlatPolygon(roadCells.at(j.ring[0]), [j.ring], (j.patch ? PATCH_Y : ROAD_Y[j.cls]) + j.z, col(PALETTE.road[j.cls]));
   }
 

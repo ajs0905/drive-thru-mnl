@@ -51,7 +51,12 @@ export interface Road {
    * a few millimeters higher per layer so overlapping surfaces don't flicker.
    */
   lift?: number;
+  /** Part of the C5 works by SM Aura (pipeline/levels.ts): drawn and built by geometry/c5Works.ts instead of as a plain road. */
+  part?: C5Part;
 }
+
+/** `nb` and `sb` are C5's two sides, `inner`, `pocket` and `merge` the lanes joining them down in the cut. */
+export type C5Part = 'nb' | 'sb' | 'inner' | 'pocket' | 'merge' | 'lane' | 'service' | 'bridge' | 'upper' | 'ramp' | 'flyover';
 
 export type SidewalkSides = 'both' | 'left' | 'right' | 'none';
 
@@ -65,6 +70,8 @@ export interface Junction {
   cls: RoadClass;
   /** A patch filling a small gap between roads: drawn just under the road surfaces. */
   patch?: true;
+  /** Between roads of the C5 works: drawn with them. */
+  part?: true;
 }
 
 /**
@@ -200,6 +207,8 @@ export interface Dressing {
    * a one-way sign's arrow points (0 right, 1 left, as the driver sees it).
    */
   c?: number;
+  /** Height of the ground it stands on (m), where that isn't street level. */
+  y?: number;
 }
 
 /** A car parked at the curb (pipeline/parking.ts). */
@@ -254,6 +263,29 @@ export interface LotStats {
   gates?: number;
 }
 
+/** A piece standing where a road is dug up (geometry/roadblocks.ts kinds): cones, plastic barriers, a sign. */
+export interface Roadwork {
+  kind: 'cone' | 'plastic' | 'sign';
+  p: Point;
+  /** Map heading its front faces. */
+  rot: number;
+  /** Height it stands at (m, three.js y). */
+  y: number;
+}
+
+/** Ground that isn't at street level: a grid of heights (m), `nx` across for each of `ny` rows, south to north. Outside it the ground is 0. */
+export interface Terrain {
+  x0: number;
+  y0: number;
+  /** Size of a cell (m). */
+  s: number;
+  nx: number;
+  ny: number;
+  h: number[];
+  /** Around everything that lies lower: no flat ground is drawn inside (scene/groundMaterial.ts). */
+  outline?: Ring;
+}
+
 export interface MapData {
   version: 7;
   origin: { lat: number; lon: number };
@@ -280,5 +312,8 @@ export interface MapData {
   parked?: ParkedCar[];
   /** Construction yards, lot interiors, park and sidewalk furniture (placed by rule). */
   dressing?: Dressing[];
+  /** Where the ground lies lower than the streets (pipeline/levels.ts). */
+  terrain?: Terrain;
+  roadworks?: Roadwork[];
   stats: MapStats;
 }

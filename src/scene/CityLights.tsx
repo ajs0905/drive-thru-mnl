@@ -52,14 +52,15 @@ function build(pieces: Dressing[], moved?: MovedProps) {
   const [q, none, at, size, up] = [new Quaternion(), new Quaternion(), new Vector3(), new Vector3(), new Vector3(0, 1, 0)];
   const places = lights.map(({ piece, kind, x, z }) => {
     const L = LENS[kind];
-    const under = FOOT + L.under;
+    const y = piece.y ?? 0;
+    const under = FOOT + L.under + y;
     const big = kind === 'streetlight';
     const s = big ? 1.35 : 0.85;
     return [
       new Matrix4().compose(at.set(x, under + 0.005, z), q.setFromAxisAngle(up, piece.rot), size.set(L.long, DEEP, L.wide)),
       new Matrix4().compose(at.set(x, under - GLOW, z), none, size.set(s, s, s)),
       new Matrix4().compose(at.set(x, under - DEEP, z), none, size.set(big ? 4.2 : 2.4, 1, 1)),
-      new Matrix4().compose(at.set(x, ROAD_LIGHT_Y, z), none, size.set(L.pool, 1, L.pool)),
+      new Matrix4().compose(at.set(x, ROAD_LIGHT_Y + y, z), none, size.set(L.pool, 1, L.pool)),
       new Matrix4().compose(at.set(x, under - GLOW, z), none, size.set(2.6, 1, 1)),
     ];
   });

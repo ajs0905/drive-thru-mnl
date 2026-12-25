@@ -9,7 +9,10 @@
  * that stays rough and readable.
  */
 import { MIRROR, STREET } from './streetMirror';
-import type { MeshLambertMaterial, WebGLProgramParametersWithUniforms } from 'three';
+import { DataTexture, LinearFilter, RedFormat, Vector4, type MeshLambertMaterial, type WebGLProgramParametersWithUniforms } from 'three';
+import type { Terrain } from '../map/types';
+import { distanceToSegment, pointInRing } from '../geometry/polygon';
+import { terrainBox } from '../geometry/terrain';
 import { GROUND_NOISE, groundNoise, PUDDLES } from './groundNoise';
 
 const GROUND = /* glsl */ `
@@ -100,6 +103,39 @@ export function addGround(shader: WebGLProgramParametersWithUniforms) {
     .replace('#include <common>', '#include <common>\nuniform sampler2D groundNoise;')
     .replace('#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>\n${PUDDLES}\n${STREET}`)
     .replace('#include <opaque_fragment>', `${GROUND}\n#include <opaque_fragment>`);
+}
+
+/**
+ * No flat ground where the streets lie lower (MapData.terrain): a small picture of how far each
+ * point is inside that outline, and the ground's material leaves out what's inside.
+ */
+export function openGround<M extends MeshLambertMaterial>(material: M, terrain?: Terrain): M {
+  const ring = terrain?.outline;
+  if (!terrain || !ring?.length) return material;
+  const box = terrainBox(terrain);
+  const [nx, ny, reach] = [terrain.nx * 2, terrain.ny * 2, 8];
+  const px = new Uint8Array(nx * ny);
+  const [w, h] = [box.maxX - box.minX, box.maxY - box.minY];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const p: [number, number] = [box.minX + ((i + 0.5) / nx) * w, box.minY + ((j + 0.5) / ny) * h];
+    let d = Infinity;
+    for (let k = 0; k < ring.length; k++) d = Math.min(d, distanceToSegment(p, ring[k], ring[(k + 1) % ring.length]));
+    px[j * nx + i] = 127.5 + (Math.min(reach, d) / reach) * (pointInRing(p, ring) ? 127.5 : -127.5);
+  }
+  const map = new DataTexture(px, nx, ny, RedFormat);
+  map.magFilter = map.minFilter = LinearFilter;
+  map.needsUpdate = true;
+  const before = material.onBeforeCompile;
+  material.onBeforeCompile = (q, r) => {
+    before.call(material, q, r);
+    q.uniforms.lowMap = { value: map };
+    q.uniforms.lowBox = { value: new Vector4(box.minX, box.minY, w, h) };
+    q.fragmentShader = q.fragmentShader.replace('void main() {', 'uniform sampler2D lowMap;\nuniform vec4 lowBox;\nvoid main() {').replace('#include <color_fragment>', `#include <color_fragment>
+      { vec3 lowP = vLookDir + cameraPosition; vec2 lowUv = (vec2(lowP.x, -lowP.z) - lowBox.xy) / lowBox.zw;
+      if (lowUv.x > 0.0 && lowUv.y > 0.0 && lowUv.x < 1.0 && lowUv.y < 1.0 && texture2D(lowMap, lowUv).r > 0.5) discard; }`);
+  };
+  material.customProgramCacheKey = () => 'city-ground-open';
+  return material;
 }
 
 /** Makes a plain Lambert material the city's ground. */
