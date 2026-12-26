@@ -20,13 +20,14 @@
  * A cop car (`?drive=`, for testing) also flashes its light bar (car/sirens.ts), or keeps
  * it glowing steady with reduced motion, which also skips the blink after a reset.
  */
+import type { Ball } from '@dimforge/rapier3d-compat';
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import { RigidBody, useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { kick, STILL, stepBody } from '../car/bodyMotion';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, roomFor, roomier, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, type Spring, type Vec3 } from '../car/chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, RISE, riseOver, roomFor, roomier, shakeOffset, shiftIn, speedFov, stepBounce, stepRise, stepTilt, turnToward, viewDirection, type Spring, type Vec3 } from '../car/chaseCamera';
 import { GameCar, NEW_LIFT, playerHandling } from '../physics/playerCar';
 import { OLD_PHYSICS } from './physicsChoice';
 import { hillAt } from '../geometry/hills';
@@ -71,11 +72,16 @@ const EXIT_VIEW = { back: 70, up: 90 };
 /** A direction on the ground turned by `a` (rad). */
 const turned = (x: number, z: number, a: number): [number, number] => [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)];
 
+/** What counts as a car for the camera (kg), not a cone or a knocked-over sign. */
+const CAR_MASS = 400;
+const NO_TURN = { x: 0, y: 0, z: 0, w: 1 };
+
 export function Car({
   spec,
   spawn,
   onSpeed,
   cameraBlockers,
+  ground,
   ceilings,
   indoors,
   session,
@@ -92,6 +98,8 @@ export function Car({
   onSpeed?: (speed: number) => void;
   /** The collider the chase camera keeps in front of (buildings and walls); anything if not given. */
   cameraBlockers?: RefObject<RapierCollider | null>;
+  /** The ground where it isn't flat (the cut at C5): with the flat ground, on the same body, the camera stays over it. */
+  ground?: RefObject<RapierCollider | null>;
   /** Decks and slabs overhead (the structures): under one close above, the camera comes in low; and keeps in front of them while it is. */
   ceilings?: RefObject<RapierCollider | null>;
   /** Whether a spot (three.js space, the car's base) is inside a parking building: no rain there. */
@@ -136,6 +144,7 @@ export function Car({
   const body = bodyRef ?? own;
   const { world, rapier } = useRapier();
   const sim = useRef({ vc: null as VehicleController | null, car: null as GameCar | null, drive: newDriveState(), keys: { ...NO_KEYS }, held: { ...NO_KEYS }, reset: false, stuck: 0, time: 0, lastReset: -Infinity, roll: newCrashRoll(), carImpacts: 0, before: [0, 0] as [number, number], good: { x: spawn.position[0], y: spawn.position[1], z: spawn.position[2], heading: 0 } });
+  const ball = useRef<Ball | null>(null);
   const view = useRef({
     dir: [0, 1] as [number, number],
     placed: false,
@@ -143,6 +152,7 @@ export function Car({
     /** The side the camera swings round to for a wreck (0: none). */
     side: 0,
     clip: Infinity,
+    rise: 0,
     low: 0,
     ceiling: Infinity,
     speed: 0,
@@ -418,13 +428,25 @@ export function Car({
     // overhead decks don't count: the camera passing a tree trunk looks fine, snapping in front of it didn't).
     // Under a low ceiling, the decks and ramps count too.
     const from = { x: v.pos.x, y: v.pos.y + CHASE.focusHeight, z: v.pos.z };
+    // Over another car behind, or the earth it's driving down, not through it.
+    const base = cameraBlockers?.current?.parent()?.handle;
+    const low = (c: RapierCollider) => {
+      const b = c.parent();
+      if (!b) return false;
+      if (b.isFixed()) return c.handle === ground?.current?.handle || (b.handle === base && c.shape.type === rapier.ShapeType.Cuboid);
+      return b.isKinematic() || b.mass() > CAR_MASS;
+    };
+    const way = [cam.position[0] - from.x, cam.position[1] - from.y, cam.position[2] - from.z];
+    const clear = (up: number) => world.castShape(from, NO_TURN, { x: way[0], y: way[1] + up, z: way[2] }, (ball.current ??= new rapier.Ball(RISE.ball)), 0, 1, true, undefined, undefined, undefined, own, low) === null;
+    v.rise = stepRise(first ? 0 : v.rise, v.low > 0.3 ? 0 : riseOver((up) => !clear(up)), dt);
+    if (v.rise > 0.005) cam = { ...cam, position: [cam.position[0], cam.position[1] + v.rise, cam.position[2]] };
     const to = { x: cam.position[0] - from.x, y: cam.position[1] - from.y, z: cam.position[2] - from.z };
     const reach = Math.hypot(to.x, to.y, to.z);
     const full = reach * (1 + (WRECK_VIEW.far - 1) * swing);
     const dir = { x: to.x / reach, y: to.y / reach, z: to.z / reach };
     const blockers = cameraBlockers?.current;
     const decks = v.low > 0.5 ? overhead : undefined;
-    const hit = world.castRay(new rapier.Ray(from, dir), full, true, undefined, undefined, undefined, own, blockers ? (c) => c.handle === blockers.handle || c.handle === decks?.handle : undefined);
+    const hit = world.castRay(new rapier.Ray(from, dir), full, true, undefined, undefined, undefined, own, blockers ? (c) => c.handle === blockers.handle || c.handle === decks?.handle || (c.parent()?.isFixed() === true && low(c)) : undefined);
     v.clip = clipDistance(Math.min(v.clip, full), hit ? hit.timeOfImpact : null, full, dt);
     const camera = state.camera as PerspectiveCamera;
     const [sx, sy] = shakeOffset(v.shake, state.clock.elapsedTime);

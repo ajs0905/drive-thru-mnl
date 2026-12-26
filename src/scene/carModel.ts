@@ -422,17 +422,28 @@ gl_Position = projectionMatrix * mvPosition;`,
   return material;
 }
 
-/** Centers of the lamps on the car's left (+x) and right side, in the lamp mesh's frame. */
+/** Triangles nearer the car's middle than this share of its outermost lamp don't count for its side's center: a brake light over the rear window. */
+const MIDDLE_LAMP = 0.35;
+
+/** Centers of the lamps on the car's left (+x) and right side, in the lamp mesh's frame: the middle of what shows, so a big lens counts for more than a small one with many corners. */
 export function lampCenters(geometry: BufferGeometry): Vector3[] {
   const pos = geometry.getAttribute('position');
+  const index = geometry.getIndex();
+  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+  let widest = 0;
+  for (let i = 0; i < pos.count; i++) widest = Math.max(widest, Math.abs(pos.getX(i)));
   const sums = [new Vector3(), new Vector3()];
-  const counts = [0, 0];
-  for (let i = 0; i < pos.count; i++) {
-    const side = pos.getX(i) >= 0 ? 0 : 1;
-    sums[side].add(new Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
-    counts[side]++;
+  const sizes = [0, 0];
+  for (let i = 0; i < (index?.count ?? pos.count); i += 3) {
+    [a, b, c].forEach((v, k) => v.fromBufferAttribute(pos, index ? index.getX(i + k) : i + k));
+    const middle = new Vector3().add(a).add(b).add(c).divideScalar(3);
+    if (Math.abs(middle.x) < widest * MIDDLE_LAMP) continue;
+    const size = b.sub(a).cross(c.sub(a)).length();
+    const side = middle.x >= 0 ? 0 : 1;
+    sums[side].addScaledVector(middle, size);
+    sizes[side] += size;
   }
-  return sums.flatMap((v, i) => (counts[i] > 0 ? [v.divideScalar(counts[i])] : []));
+  return sums.flatMap((v, i) => (sizes[i] > 0 ? [v.divideScalar(sizes[i])] : []));
 }
 
 /** One halo sprite per lamp (the left one's material first, if the sides have their own), `dz` meters in front of (or behind) it, attached to the lamp mesh. */

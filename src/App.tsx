@@ -31,9 +31,7 @@ import { DayCycle } from './scene/DayCycle';
 import { CityLights } from './scene/CityLights';
 import { parseTime, type TimeSetting } from './scene/timeOfDay';
 import { DriveSession } from './scene/driveSession';
-import { BigMap } from './ui/BigMap';
 import { BACK, loadProgress, STEP } from './ui/drive';
-import { Hud } from './ui/Hud';
 import { LoadScreen, MenuLoading } from './ui/LoadScreen';
 import { Menu } from './ui/Menu';
 import { AboutPage, SettingsPage } from './ui/MenuPanel';
@@ -56,6 +54,11 @@ const Tablet = lazy(loadTablet);
 // So do the results of the runs and the chases.
 const loadResults = () => import('./ui/results/Results');
 const Results = lazy(loadResults);
+// And the driving HUD and the big map.
+const loadHud = () => import('./ui/Hud').then((m) => ({ default: m.Hud }));
+const Hud = lazy(loadHud);
+const loadBigMap = () => import('./ui/BigMap').then((m) => ({ default: m.BigMap }));
+const BigMap = lazy(loadBigMap);
 // Kamote Mode's parking decks, drawn once the city is up (their meshes and textures are made on the spot).
 const ParkingDecks = lazy(() => import('./scene/ParkingDecks'));
 const Roadblocks = lazy(() => import('./scene/Roadblocks').then((m) => ({ default: m.Roadblocks })));
@@ -470,7 +473,7 @@ export default function App() {
     let stale = false;
     void backdropReady(LOADING_MAP)
       .then(() => new Promise<void>((r) => afterPaint(r)))
-      .then(() => Promise.all([loadDrive(), loadTablet(), loadResults()]))
+      .then(() => Promise.all([loadDrive(), loadTablet(), loadResults(), loadHud(), loadBigMap()]))
       .then(() => {
         if (stale) return;
         setDrive((d) => ({ ...d, step: STEP.solid }));
@@ -858,9 +861,11 @@ export default function App() {
       )}
 
       {driving && viewData && streetAt && drive.step === STEP.done && !drive.waiting && (
-        <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onTablet={setTablet} onEndRun={() => setAskEnd(true)} game={game} touch={TOUCH} active={!holdPhysics} reduceFlashing={reduceFlashing} debug={DEBUG}>
-          {TOUCH && !tablet && !trip && !bigMap && !askEnd && !runCard && !chaseEnded && <TouchControls session={session} onReset={() => session.requestReset()} />}
-        </Hud>
+        <Suspense fallback={null}>
+          <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onTablet={setTablet} onEndRun={() => setAskEnd(true)} game={game} touch={TOUCH} active={!holdPhysics} reduceFlashing={reduceFlashing} debug={DEBUG}>
+            {TOUCH && !tablet && !trip && !bigMap && !askEnd && !runCard && !chaseEnded && <TouchControls session={session} onReset={() => session.requestReset()} />}
+          </Hud>
+        </Suspense>
       )}
 
       {driving && drive.loaderShown && (
@@ -876,7 +881,11 @@ export default function App() {
       )}
 
       {/* Mounted once the drive has started, then only shown and hidden (opening it while driving mustn't cost frames). */}
-      {driving && viewData && drive.step === STEP.done && <BigMap view={viewData} session={session} game={game} touch={TOUCH} open={bigMap} district={map?.district} reduceFlashing={reduceFlashing} onClose={() => setBigMap(false)} />}
+      {driving && viewData && drive.step === STEP.done && (
+        <Suspense fallback={null}>
+          <BigMap view={viewData} session={session} game={game} touch={TOUCH} open={bigMap} district={map?.district} reduceFlashing={reduceFlashing} onClose={() => setBigMap(false)} />
+        </Suspense>
+      )}
 
       {driving && (runPhase === 'done' || runPhase === 'failed' || chaseOver) && (
         <Suspense fallback={null}>

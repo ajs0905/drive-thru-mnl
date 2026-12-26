@@ -1087,9 +1087,11 @@
   border-radius: 8px;
   background: var(--surf);
 }
+/* Gives way first when the words under it need another line. */
 .ld-map {
   position: relative;
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 40px;
   border-radius: 6px;
   overflow: hidden;
 }

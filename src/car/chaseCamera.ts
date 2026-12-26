@@ -138,6 +138,22 @@ export function clipDistance(current: number, hit: number | null, full: number, 
   return Math.min(goal, current + (goal - current) * damp(CHASE.clipRelease, dt));
 }
 
+/**
+ * Something low between the car and the camera (another car behind, a bank of earth when it drives down one): the
+ * camera goes up over it instead of through it, `step` m at a time to `most`, as far as a ball of `ball` m gets by.
+ * It rises at `up` a second and comes back down at `down`.
+ */
+export const RISE = { step: 0.5, most: 4, ball: 0.35, up: 9, down: 1.8 };
+
+/** How much higher the camera has to be (m) to see over what's in the way: the first height that isn't `blocked`, or the most if they all are. */
+export function riseOver(blocked: (up: number) => boolean): number {
+  for (let up = 0; up < RISE.most; up += RISE.step) if (!blocked(up)) return up;
+  return RISE.most;
+}
+
+/** The camera's rise a step later: up quickly, down slowly (so it doesn't bob as cars go by). */
+export const stepRise = (now: number, goal: number, dt: number) => now + (goal - now) * damp(goal > now ? RISE.up : RISE.down, dt);
+
 /** How much higher the camera goes (m) when a wall has pressed it in to `clip` meters from the car's roof. */
 export function compressedLift(clip: number): number {
   return Math.max(0, CHASE.liftFrom - clip) * CHASE.liftPerMeter;

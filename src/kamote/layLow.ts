@@ -1,7 +1,7 @@
 /**
  * COPS ALERTED after a cargo run with violations (the cops stay off during runs): the
- * LAY LOW bar. Pure. It starts at `base` s plus `perViolation` s for each violation of
- * the run (at most `most`), and drains as the player drives on (`HIDE.layLow` times as
+ * LAY LOW bar. Pure. It takes `from` violations in a delivered run (a failed one has cost
+ * its pay already): then it starts at `base` s, plus `perViolation` s for each one past those (at most `most`), and drains as the player drives on (`HIDE.layLow` times as
  * fast parked in a parking deck's hiding bay, kamote/hideouts.ts). A violation no cop sees
  * adds `unseen` s back; one a cop sees starts a chase (the game session's call). While
  * it's up, violations go by the real rules (the posted limits: kamote/violations.ts),
@@ -10,7 +10,7 @@
 
 import { HIDE } from './hideouts';
 
-export const LAY_LOW = { base: 20, perViolation: 10, most: 90, unseen: 10 };
+export const LAY_LOW = { from: 6, base: 30, perViolation: 5, most: 90, unseen: 10 };
 
 export interface LayLow {
   /** Seconds left, and the longest it has been (the bar's full width). */
@@ -20,10 +20,10 @@ export interface LayLow {
   near: string;
 }
 
-/** The bar after a run with `violations` violations (none: no bar). */
+/** The bar after a run with `violations` violations (under `LAY_LOW.from`: no bar). */
 export function newLayLow(violations: number, near: string): LayLow | null {
-  if (violations <= 0) return null;
-  const total = Math.min(LAY_LOW.most, LAY_LOW.base + LAY_LOW.perViolation * violations);
+  if (violations < LAY_LOW.from) return null;
+  const total = Math.min(LAY_LOW.most, LAY_LOW.base + LAY_LOW.perViolation * (violations - LAY_LOW.from));
   return { left: total, total, near };
 }
 

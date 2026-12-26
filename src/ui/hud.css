@@ -309,10 +309,10 @@
   font-size: calc(10 * var(--k));
 }
 .touch .strip {
-  --k: 1px;
+  --k: 0.88px;
 }
 @container app (max-width: 860px) or (max-height: 480px) {
-  .strip {
+  .app:not(.touch) .strip {
     --k: 1px;
   }
 }
@@ -320,7 +320,7 @@
 .strip > * {
   display: flex;
   align-items: center;
-  padding: calc(1.5 * var(--k)) calc(8 * var(--k)) 0;
+  padding: calc(1.5 * var(--k)) calc(7 * var(--k)) 0;
 }
 .strip b {
   font-weight: 900;
@@ -340,6 +340,11 @@
   width: calc(14 * var(--k));
   height: calc(14 * var(--k));
 }
+/* On a phone the icon says it, and the bar under the cargo's number goes. */
+.touch .strip-word,
+.touch .strip-cargo > i {
+  display: none;
+}
 /* Clear of the minimap beside it. */
 .touch .strip-place {
   display: block;
@@ -349,11 +354,13 @@
 }
 .strip-time,
 .strip-cargo,
+.strip-broke,
 .strip-end {
   position: relative;
 }
 .strip-time::before,
 .strip-cargo::before,
+.strip-broke::before,
 .strip-end::before {
   content: '';
   position: absolute;
@@ -384,6 +391,21 @@
 .strip-cargo b {
   min-width: 3.4ch;
   font-size: calc(9.5 * var(--k));
+}
+/* How many violations of the few before the cops are alerted; red from there on. */
+.strip-broke {
+  align-items: baseline;
+  gap: calc(4 * var(--k));
+  color: #4b5866;
+  font-size: calc(8.5 * var(--k));
+  font-weight: 800;
+}
+.strip-broke b {
+  color: #15202b;
+  font-size: calc(9.5 * var(--k));
+}
+.strip-broke.low b {
+  color: #e5484d;
 }
 .strip-cargo > i {
   width: calc(44 * var(--k));
@@ -426,9 +448,6 @@
   transition: transform 200ms ease-out;
 }
 @container app (max-width: 700px) {
-  .touch .strip-cargo > i {
-    display: none;
-  }
   .touch .strip-place {
     max-width: calc(100cqw - 486px);
   }

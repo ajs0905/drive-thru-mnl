@@ -9,6 +9,7 @@ import type { MapData } from '../map/types';
 import { COOLDOWN, EVADE, FINES } from '../kamote/chase';
 import { SLOW } from '../kamote/takedowns';
 import { LAY_LOW } from '../kamote/layLow';
+import { LATE_FAIL } from './cargo';
 import { anchorPose } from '../routing/graph';
 import { pointOnRoute } from '../routing/route';
 import { CARGO_TYPES, EVENTS, parseEvents } from './events';
@@ -302,7 +303,7 @@ describe('a chase on the road', () => {
 });
 
 describe('cops alerted after a run', () => {
-  it('a run with violations leaves the cops alerted near the drop-off, locking runs until the LAY LOW bar runs out', () => {
+  it('a delivery with too many violations leaves the cops alerted near the drop-off, locking runs until the LAY LOW bar runs out', () => {
     const game = new GameSession(memory());
     game.setMap(map);
     const def = game.runs[0];
@@ -319,6 +320,8 @@ describe('cops alerted after a run', () => {
       const at = pointOnRoute(route, s);
       game.tick(car(at.p, at.heading, 100 / 3.6), 0.05);
     }
+    expect(game.runViolations).toBeGreaterThan(0);
+    game.runViolations = LAY_LOW.from;
     const end = game.place(def.to)!;
     for (let t = 0; t < 1; t += 0.1) game.tick(car(end.p, end.heading), 0.1);
     expect(game.run?.phase).toBe('done');
@@ -331,6 +334,26 @@ describe('cops alerted after a run', () => {
     for (let t = 0; t < LAY_LOW.most + 1; t += 0.5) game.tick(car(end.p, end.heading), 0.5);
     expect(game.layLow).toBeNull();
     expect(game.locked).toBeNull();
+  });
+
+  it('a failed run can be tried again at once, whatever happened on the way', () => {
+    const game = new GameSession(memory());
+    game.setMap(map);
+    const def = game.runs[0];
+    const teleports: Pose[] = [];
+    game.teleport = (pose) => teleports.push(pose);
+    game.teleportStart(def.id);
+    const start = teleports[0];
+    game.tick(car(start.p, start.heading), 1 / 60);
+    game.begin();
+    for (let t = 0; t <= ARRIVE.countdown + 0.1; t += 0.1) game.tick(car(start.p, start.heading), 0.1);
+    game.runViolations = 20;
+    for (let t = 0; t < game.plan(def.id)!.target * LATE_FAIL + 2; t += 0.5) game.tick(car(start.p, start.heading), 0.5);
+    expect(game.run?.phase).toBe('failed');
+    expect(game.locked).toBeNull();
+    game.closeResult();
+    game.teleportStart(def.id);
+    expect(game.run).not.toBeNull();
   });
 });
 

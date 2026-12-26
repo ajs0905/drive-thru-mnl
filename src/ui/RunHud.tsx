@@ -1,8 +1,8 @@
 /**
  * What's going on, on the HUD. In the middle of the top, under the street's sign:
  *
- * - A cargo run's strip: the drop-off, the clock against the time to beat, the cargo, and a
- *   button to end the run. What a crash cost pops under it ("-12% CARGO").
+ * - A cargo run's strip: the drop-off, the clock against the time to beat, the cargo, the
+ *   violations against how many alert the cops, and a button to end the run. What a crash cost pops under it ("-12% CARGO").
  * - Notes that drop in and go: COPS ALERTED after a run with violations (with the time left
  *   to lay low), a new alert level, an ambush ahead, a disabled cop car, and the violations
  *   that count (what each adds to the alert level, or the time it adds to laying low).
@@ -19,6 +19,7 @@ import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import type { RunState } from '../game/run';
 import type { GameSession } from '../game/session';
 import { heatFill, TOP_LEVEL, type ChaseState } from '../kamote/chase';
+import { LAY_LOW } from '../kamote/layLow';
 import { clock, sentence } from './format';
 import { Close, CopCar } from './icons';
 import { preloadResults } from './results/preload';
@@ -106,7 +107,7 @@ function RunStrip({ game, run, onEnd }: { game: GameSession; run: RunState; onEn
       <div className="strip">
         <span className="strip-tag">
           <TypeIcon type={run.def.type} size={16} />
-          <b className="caps">DROP-OFF</b>
+          <b className="caps strip-word">DROP-OFF</b>
         </span>
         <b className="strip-place">{game.place(run.def.to)?.name}</b>
         <span className={run.time > run.target ? 'strip-time late' : 'strip-time'}>
@@ -117,6 +118,10 @@ function RunStrip({ game, run, onEnd }: { game: GameSession; run: RunState; onEn
             <i style={{ transform: `scaleX(${(run.integrity / 100).toFixed(3)})` }} />
           </i>
           <b>{Math.round(run.integrity)}%</b>
+        </span>
+        <span className={game.runViolations >= LAY_LOW.from ? 'strip-broke low' : 'strip-broke'}>
+          Violations{' '}
+          <b key={game.runViolations}>{game.runViolations < LAY_LOW.from ? `${game.runViolations}/${LAY_LOW.from}` : game.runViolations}</b>
         </span>
         {/* Never focused: the space bar (the handbrake) would press it again. */}
         <button type="button" className="strip-end" aria-label="End the run" title="End the run" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={onEnd}>

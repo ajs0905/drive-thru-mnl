@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, LIVELY, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, roomFor, roomier } from './chaseCamera';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, LIVELY, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, RISE, riseOver, shakeOffset, shiftIn, speedFov, stepBounce, stepRise, stepTilt, turnToward, viewDirection, roomFor, roomier } from './chaseCamera';
 import { PLAYER_CARS } from './playerCars';
 
 describe('looking back', () => {
@@ -81,6 +81,18 @@ describe('camera reaction to acceleration and speed', () => {
     expect(speedFov(30)).toBeGreaterThan(CHASE.fov);
     expect(speedFov(1000) - CHASE.fov).toBeLessThanOrEqual(7);
     expect(speedFov(-20)).toBe(speedFov(20));
+  });
+});
+
+describe('riseOver', () => {
+  it('goes up only as far as it takes to see over what is behind, and no farther than the most', () => {
+    expect(riseOver(() => false)).toBe(0);
+    expect(riseOver((up) => up < 1.2)).toBe(1.5);
+    expect(riseOver(() => true)).toBe(RISE.most);
+  });
+  it('goes up quickly and comes down slowly', () => {
+    expect(stepRise(0, 1, 0.1)).toBeGreaterThan(0.5);
+    expect(stepRise(1, 0, 0.1)).toBeGreaterThan(0.8);
   });
 });
 

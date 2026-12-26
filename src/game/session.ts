@@ -194,8 +194,8 @@ export class GameSession {
   private forceVersion = -1;
   private unitsShown = 0;
   private streets: ((p: Point, raised?: boolean, heading?: number) => string | undefined) | null = null;
-  /** Violations during the run in play (cops are off then; they count once it's over). */
-  private runViolations = 0;
+  /** Violations so far during the run in play (cops are off then; they count once it's delivered). */
+  runViolations = 0;
 
   constructor(storage?: SaveStorage | null) {
     this.storage = storage;
@@ -778,8 +778,8 @@ export class GameSession {
           this.gps = null;
         }
         if (e === 'failed') this.gps = null;
-        // Violations during the run: the cops are alerted near the drop-off.
-        if (e === 'done' || e === 'failed') this.alertAfterRun(state.def.to);
+        // Too many violations on the way: the cops are alerted near the drop-off. Not after a failed run: it can be tried again at once.
+        if (e === 'done') this.alertAfterRun(state.def.to);
       }
       // The running HUD shows the clock and integrity: a few updates a second are plenty for React.
       if (events.length || state.phase !== before || Math.floor(state.time * 4) !== Math.floor((state.time - dt) * 4) || (state.phase === 'countdown' && Math.ceil(state.countdown) !== Math.ceil(state.countdown + dt))) changed = true;
@@ -803,7 +803,7 @@ export class GameSession {
     if (changed) this.changed();
   }
 
-  /** After a run: with violations during it, COPS ALERTED near the drop-off, and a few units waiting there. */
+  /** After a delivery: with too many violations during it (`LAY_LOW.from`), COPS ALERTED near the drop-off, and a few units waiting there. */
   private alertAfterRun(to: string) {
     const n = this.runViolations;
     this.runViolations = 0;

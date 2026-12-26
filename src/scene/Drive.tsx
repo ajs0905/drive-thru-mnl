@@ -200,6 +200,7 @@ export default function Drive({
   // Down in a cut the splashes land on its road; anywhere else at street level.
   const rainFloor = useCallback(() => (session?.car.placed ? Math.min(0, roadLevel(session.car.height, 0.2)) : 0), [session]);
   const walls = useRef<RapierCollider>(null);
+  const surface = useRef<RapierCollider>(null);
   const structures = useRef<RapierCollider>(null);
   const columns = useRef<RapierCollider>(null);
   // What blocks a cop's view; the cops' feelers feel the first and the last (kamote, copBody.ts).
@@ -219,11 +220,11 @@ export default function Drive({
         {/* Decks need road grip; their sides are thin enough that it barely matters. */}
         {solid.structures.indices.length > 0 && <TrimeshCollider ref={structures} args={[solid.structures.vertices, solid.structures.indices]} friction={1} restitution={0.1} />}
         {/* The ground where it isn't flat. */}
-        {solid.surface.indices.length > 0 && <TrimeshCollider args={[solid.surface.vertices, solid.surface.indices, SURFACE_FLAGS] as unknown as [Float32Array, Uint32Array]} friction={1} restitution={0.1} />}
+        {solid.surface.indices.length > 0 && <TrimeshCollider ref={surface} args={[solid.surface.vertices, solid.surface.indices, SURFACE_FLAGS] as unknown as [Float32Array, Uint32Array]} friction={1} restitution={0.1} />}
         {/* The parking decks' columns and posts. */}
         {solid.posts.indices.length > 0 && <TrimeshCollider ref={columns} args={[solid.posts.vertices, solid.posts.indices]} friction={0.5} restitution={0.1} />}
       </RigidBody>
-      <Car key={spec.id} spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ceilings={structures} indoors={indoors} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} />
+      <Car key={spec.id} spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ground={surface} ceilings={structures} indoors={indoors} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} />
       <primitive object={roadLights.group} />
       <primitive object={roadLights.spray.mesh} />
       {lineup && (

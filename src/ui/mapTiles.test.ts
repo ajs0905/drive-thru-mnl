@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { toCanvas, type MapViewport } from './mapCanvas';
-import { levelFor, LEVELS, TILE, tileOffset, tilesInView } from './mapTiles';
+import { inCoarse, levelFor, LEVELS, TILE, tileOffset, tilesInView } from './mapTiles';
 
 /** Where a tile pixel (u, v) lands with the transform MapTiles.draw sets up (canvas rotate, y down). */
 function placed(view: MapViewport, w: number, h: number, level: number, ix: number, iy: number, u: number, v: number): [number, number] {
@@ -35,6 +35,13 @@ describe('map tiles', () => {
       expect(b[0]).toBeCloseTo(se[0], 6);
       expect(b[1]).toBeCloseTo(se[1], 6);
     }
+  });
+
+  it('finds the piece of the coarse tile that stands in for one not drawn yet', () => {
+    // A quarter pixel a meter against two: eight to a side, from the north-west corner down.
+    expect(inCoarse(2, 0, 7)).toEqual({ ix: 0, iy: 0, x: 0, y: 0, side: TILE / 8 });
+    expect(inCoarse(2, 7, 0)).toEqual({ ix: 0, iy: 0, x: (7 * TILE) / 8, y: (7 * TILE) / 8, side: TILE / 8 });
+    expect(inCoarse(2, -1, -8)).toEqual({ ix: -1, iy: -1, x: (7 * TILE) / 8, y: (7 * TILE) / 8, side: TILE / 8 });
   });
 
   it('covers the whole canvas with the tiles in view', () => {

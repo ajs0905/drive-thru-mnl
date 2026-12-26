@@ -115,7 +115,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Main chunk | 469 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
+| Main chunk | 459 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
 | Drive chunks | 897 KB gzipped | The drive (67 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
 | Map file (`bgc.json`) | 4.04 MB, 968 KB gzipped | Rebuilt byte for byte in CI |
 | First visit | About 3.5 MB compressed | Scripts, map, models, the cars' pictures and the menu picture; return visits re-download only what changed |
@@ -149,7 +149,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1475 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1479 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 

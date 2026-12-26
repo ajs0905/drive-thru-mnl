@@ -141,10 +141,18 @@ describe('haloTexture and lampCenters', () => {
   });
   it('finds the left and right lamp centers', async () => {
     const { BufferGeometry, Float32BufferAttribute } = await import('three');
+    /** A lamp facing backward: `w` by `h`, centered at (x, y). */
+    const lamp = (x: number, y: number, w: number, h: number) => {
+      const [l, r, b, t] = [x - w / 2, x + w / 2, y - h / 2, y + h / 2];
+      return [l, b, 0, r, b, 0, r, t, 0, l, b, 0, r, t, 0, l, t, 0];
+    };
     const g = new BufferGeometry();
-    g.setAttribute('position', new Float32BufferAttribute([1, 0, 0, 1, 2, 0, -1, 0, 0, -1, 2, 0], 3));
+    // Two tail lamps, and a wide third brake light up in the middle, which isn't either's.
+    g.setAttribute('position', new Float32BufferAttribute([...lamp(1, 1, 0.2, 0.6), ...lamp(-1, 1, 0.2, 0.6), ...lamp(0, 1.9, 0.8, 0.1)], 3));
     const [left, right] = lampCenters(g);
-    expect(left.toArray()).toEqual([1, 1, 0]);
-    expect(right.toArray()).toEqual([-1, 1, 0]);
+    for (const [got, x] of [[left, 1], [right, -1]] as const) {
+      expect(got.x).toBeCloseTo(x);
+      expect(got.y).toBeCloseTo(1);
+    }
   });
 });

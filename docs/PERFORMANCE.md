@@ -18,6 +18,8 @@ Targets the game should meet once tiles and tiers are in. "Phone" means a low-mi
 
 Download budgets, checked on every build (`npm run size`, `tools/bundleBudget.ts`), gzipped: main chunk 470 kB (three.js, React and the 3D libraries, the menus, the map building and the game session; raised from 430 kB on 2026-12-12 at 443.1 kB, since Kamote Mode's cop logic and parking deck layouts run in the game session), Drive chunk 900 kB (about 836 kB of it is the Rapier physics engine; its compat build packs the WebAssembly into the JavaScript), CSS 9 kB, any other chunk 25 kB. Since the test track (`?lab`, 2026-12-21) shares Rapier with the drive, Rapier is a chunk of its own (budget 860 kB, 830 kB used) and the Drive chunk is the rest (budget 70 kB, 52 kB used): the same download, in two files. Set a few percent over the sizes on 2026-11-17, so an accidental import shows up (the traffic sim slipping into the main chunk added 8 kB). The map data (806 kB gzipped) isn't a chunk; `data:check` keeps it to what the pipeline builds. A later step: Rapier's build that ships the engine as a separate `.wasm` file, about 220 kB smaller gzipped (its WebAssembly is 803 kB gzipped as base64 text, 586 kB as a binary file) and cached on its own.
 
+The big map and the driving HUD load with the drive since 2026-12-26: about 10 kB less in the main chunk.
+
 ## Measured
 
 ### 2026-11-14, before tiles (whole map at once)

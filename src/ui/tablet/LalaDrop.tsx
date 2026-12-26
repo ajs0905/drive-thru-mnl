@@ -91,7 +91,7 @@ export function LalaDrop({ game, view, touch, dark, onTrip, onCheckpoint, onAban
     </button>
   );
   // In a chase, or while the cops are alerted: why there are no new runs.
-  const why = !game.run && game.locked && (game.chasing ? 'Lose the cops first. New runs open up once you get away.' : 'The cops are alerted. Lay low until it clears, then new runs open up.');
+  const why = !game.run && game.locked && (game.chasing ? 'Lose the cops first.' : 'Cops alerted. Lay low first.');
 
   return (
     <>

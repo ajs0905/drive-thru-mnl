@@ -119,8 +119,8 @@ function startBigMap(el: HTMLCanvasElement, me: HTMLElement | null, data: MapVie
     clamp();
     const ctx = el.getContext('2d');
     if (!ctx) return;
-    // Missing tiles are drawn a few per frame: keep going until they're all there.
-    if (!tiles.draw(ctx, view, MAP_COLORS.outside, 8)) redraw();
+    // Missing tiles are drawn a few milliseconds a frame: keep going until they're all there.
+    if (!tiles.draw(ctx, view, MAP_COLORS.outside, 6)) redraw();
     // The GPS route from where the car is on it, under the street names; the stop on top.
     const gps = game.gps;
     if (gps) drawRoute(ctx, gps.route.points, gps.route.acc, gps.s, view, 5 * dpr);
@@ -204,6 +204,8 @@ function startBigMap(el: HTMLCanvasElement, me: HTMLElement | null, data: MapVie
   el.addEventListener('pointercancel', up);
   el.addEventListener('wheel', wheel, { passive: false });
   window.addEventListener('resize', redraw);
+  // The phone took the canvas's graphics memory back and gave it again: it's blank.
+  el.addEventListener('contextrestored', redraw);
   let first = true;
   return {
     // Each time it opens: centered on the car again, at about 900 m across the first time (never closer than the whole map fits).
@@ -230,6 +232,7 @@ function startBigMap(el: HTMLCanvasElement, me: HTMLElement | null, data: MapVie
       el.removeEventListener('pointercancel', up);
       el.removeEventListener('wheel', wheel);
       window.removeEventListener('resize', redraw);
+      el.removeEventListener('contextrestored', redraw);
     },
   };
 }
