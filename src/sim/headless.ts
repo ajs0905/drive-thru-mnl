@@ -13,6 +13,7 @@ import { PLAYER_CARS } from '../car/playerCars';
 import { restLift, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, resetOnGround, setupWheels, stepVehicle, type DriveState, type VehicleController } from '../car/vehicle';
 import { buildCollision, SURFACE_FLAGS } from '../geometry/collision';
+import { setHills } from '../geometry/hills';
 import { GameCar, NEW_LIFT, playerHandling } from '../physics/playerCar';
 import { decodeKeys, keysOf, type Replay } from './replay';
 
@@ -50,6 +51,7 @@ const STARTER = PLAYER_CARS['hot-hatch'];
 
 /** A world with the map's static collision and the car at `start` (three.js space); `oldPhysics`: on the ray-cast vehicle, to compare. */
 export function createSim(rapier: Rapier, map: Parameters<typeof buildCollision>[0], start: Replay['start'], spec: CarSpec = STARTER, oldPhysics = false): SimCar {
+  setHills(map.hills);
   const world = new rapier.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / 60;
   const solid = buildCollision(map, { surfaceY: SURFACE });

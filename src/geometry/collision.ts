@@ -229,7 +229,7 @@ function addDeck(structures: Builder, road: Road, surface: number, drivable: boo
 }
 
 /** The parts of the map collisions are built from (the optional ones may be missing). */
-export type CollisionInput = Pick<MapData, 'buildings' | 'roads'> & Partial<Pick<MapData, 'playable' | 'barriers' | 'trees' | 'fixtures' | 'junctions' | 'pillars' | 'dressing' | 'terrain'>>;
+export type CollisionInput = Pick<MapData, 'buildings' | 'roads'> & Partial<Pick<MapData, 'playable' | 'barriers' | 'trees' | 'fixtures' | 'junctions' | 'pillars' | 'dressing' | 'terrain' | 'hills'>>;
 
 export function buildCollision(map: CollisionInput, opts: CollisionOptions): CollisionWorld {
   const walls = new Builder();

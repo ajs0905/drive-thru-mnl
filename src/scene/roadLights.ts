@@ -61,7 +61,7 @@ export class RoadLights {
   private readonly red = new Float32Array(LIT_CARS);
 
   constructor() {
-    const quad = lightQuad();
+    const quad = lightQuad(2);
     const mesh = (material: InstancedMesh['material'], count: number, shape = quad) => {
       const out = new InstancedMesh(shape, material, count);
       for (let i = 0; i < count; i++) {

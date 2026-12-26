@@ -11,6 +11,7 @@
 import { AddEquation, BufferAttribute, BufferGeometry, CustomBlending, OneFactor, OneMinusSrcColorFactor, ShaderMaterial, type Side } from 'three';
 import { GROUND_NOISE, groundNoise, PUDDLES } from './groundNoise';
 import { BEAM_SIDE } from './carSurroundings';
+import { HILL_GLSL, HILL_UNIFORMS } from './hillShader';
 import { LOOK, LOOK_UNIFORM, LOOK_VERTEX } from './look';
 
 /** How high the street lights' pools lie (m, over the highest crossing), and how far over the road under its wheels a car's lights do. */
@@ -20,11 +21,17 @@ export const CAR_LIGHT_LIFT = 0.045;
 /** Whether the street lights and headlights show at all right now. */
 export const lampsOn = () => LOOK.now.lamps > 0.02;
 
-/** A 2 x 2 square on the ground round its middle, facing up. */
-export function lightQuad(): BufferGeometry {
+/** A 2 x 2 square on the ground round its middle, facing up; `n` pieces each way, so a wide light follows the ground's bend. */
+export function lightQuad(n = 1): BufferGeometry {
   const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array([-1, 0, -1, -1, 0, 1, 1, 0, 1, 1, 0, -1]), 3));
-  g.setIndex([0, 1, 2, 0, 2, 3]);
+  const [p, t]: number[][] = [[], []];
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+    p.push((i / n) * 2 - 1, 0, (j / n) * 2 - 1);
+    const k = j * (n + 1) + i;
+    if (i < n && j < n) t.push(k, k + n + 1, k + n + 2, k, k + n + 2, k + 1);
+  }
+  g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3));
+  g.setIndex(t);
   return g;
 }
 
@@ -35,7 +42,10 @@ export function lightQuad(): BufferGeometry {
  */
 const FAN = [
   [-1, 0.26],
+  [-0.625, 0.54],
   [-0.25, 0.82],
+  [0.167, 0.88],
+  [0.583, 0.94],
   [1, 1],
 ];
 export function beamFan(): BufferGeometry {
@@ -47,16 +57,18 @@ export function beamFan(): BufferGeometry {
 
 const FLAT = `
   vec4 world = place * vec4(position, 1.0);
+  world.y += hillAt(world.xz);
   vWorld = world.xyz;
   gl_Position = projectionMatrix * viewMatrix * world;`;
 
 /** `vertex` sets vWorld and gl_Position (from `place`), `fragment` the light `c` (from vAt, -1 to 1 across the quad, and vTint). */
 function light(vertex: string, fragment: string, side: Side = 0, varyings = ''): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms: { look: LOOK_UNIFORM, groundNoise: { value: groundNoise() } },
+    uniforms: { look: LOOK_UNIFORM, ...HILL_UNIFORMS, groundNoise: { value: groundNoise() } },
     vertexShader: `#include <common>
 #include <logdepthbuf_pars_vertex>
 ${LOOK_VERTEX}
+${HILL_GLSL}
 varying vec2 vAt;
 varying vec3 vTint;
 varying vec3 vWorld;
@@ -131,6 +143,7 @@ export const glowMaterial = () =>
   light(
     `
   vWorld = place[3].xyz;
+  vWorld.y += hillAt(vWorld.xz);
   vec4 mv = viewMatrix * vec4(vWorld, 1.0);
   mv.xy += position.xz * vec2(1.0, 0.8) * max(length(place[0].xyz), -mv.z * 0.0035);
   gl_Position = projectionMatrix * mv;`,
@@ -152,6 +165,7 @@ export const coneMaterial = () =>
   float wide = mix(0.071, 1.0, down);
   vWorld = lamp - vec3(0.0, down * (lamp.y - 0.3), 0.0);
   vWorld.xz += vec2(-away.y, away.x) * position.x * wide * length(place[0].xyz);
+  vWorld.y += hillAt(lamp.xz);
   // Across in shares of the cone's foot: its straight sides stay straight over both triangles.
   vAt = vec2(position.x * wide, down);
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
@@ -175,6 +189,7 @@ export const beamMaterial = () =>
   vSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz) * 2.0);
   vLamp = pow(lookLamps, 1.2);
   vec4 world = place * vec4(position.x, 0.0, position.z, 1.0);
+  world.y += hillAt(world.xz);
   vWorld = world.xyz;
   gl_Position = projectionMatrix * viewMatrix * world;`,
     `float z = (vAt.y * 0.5 + 0.5) * vSize.y;
@@ -232,7 +247,7 @@ export const streakMaterial = (ground: number) =>
   vec2 to = lamp.xz - cameraPosition.xz;
   float dist = max(length(to), 0.01);
   vec2 dir = to / dist;
-  float high = max(lamp.y - ground, 0.05), eye = max(cameraPosition.y - ground, 0.3);
+  float high = max(lamp.y - ground, 0.05), eye = max(cameraPosition.y - hillAt(cameraPosition.xz) - ground, 0.3);
   float hit = dist * eye / (eye + high);
   hit = mix(hit, dist * 0.86, smoothstep(2.2, 5.0, high));
   float low = 1.0 - smoothstep(1.3, 2.2, high);
@@ -240,7 +255,7 @@ export const streakMaterial = (ground: number) =>
   float along = position.z * 0.5 + 0.5;
   float wide = length(place[0].xyz) * (0.55 + 0.01 * hit);
   vec2 p = cameraPosition.xz + dir * mix(from, upto, along) + vec2(-dir.y, dir.x) * position.x * wide;
-  vWorld = vec3(p.x, ground, p.y);
+  vWorld = vec3(p.x, ground + hillAt(p), p.y);
   vAt = vec2(position.x, mix(from, upto, along) - hit);
   vSpan = vec2(hit - from, mix(1.0, 1.9, low) * (upto - hit));
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);

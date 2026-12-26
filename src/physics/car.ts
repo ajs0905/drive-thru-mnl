@@ -29,6 +29,7 @@
  * steer, handbrake. Pure: no engine, three.js or React.
  */
 import type { DriveInput } from '../car/controls';
+import { hillPull } from '../geometry/hills';
 import { axles, inertiaOf, type Handling } from './handling';
 import { combine, gripFor, lateralShare } from './tire';
 import { add, clamp, cross, dot, flatten, length, lerp, normalize, rotate, scale, sub, unrotate, v3, type Quat, type Vec3 } from './vec';
@@ -151,6 +152,25 @@ const GRIP_BY_SPEED: [number, number][] = [
 /** The tail stepping out on the gas (handling.ts `Feel.tail`): all of it up to `full` m/s, none from `none`, and none left of it once it slides `most` rad (short of `DRIFT.slide`), so it never turns into a drift by itself. */
 export const TAIL = { full: 20, none: 45, most: 0.17 };
 
+/**
+ * The handbrake that drags (handling.ts `handbrake`, the player's cars): the share of the rear tires' grip it
+ * takes along, how hard turning is held back while it's on and more with the steering let go (a second), so the
+ * tail stops coming round. Pulled into a turn, the tail steps out at once: a push round (`kick`) for `kicks` s. Let go, the car is pulled straight for `catches` s (as hard as its grip comes back, its
+ * swing damped `swing` a second), and a slide only goes on as a drift past `on` rad with the wheel turned over `turn`.
+ */
+const DRAG_BRAKE = { along: 0.75, turning: 0.6, loose: 5, on: 0.45, turn: 0.5, catches: 0.6, swing: 2.5, kicks: 0.3 };
+/**
+ * On a hill. Off the gas a car is held where it stands: nothing pulls it under `still` m/s, all of it from `rolls` on.
+ * The most a crest or a dip lifts or presses it (m/s^2), and how fast it's felt (a second), so it never jolts.
+ */
+const HILL = { still: 0.4, rolls: 2.5, most: 2, felt: 10 };
+/**
+ * Braking never spins the player's cars, whatever they're steered into or stand on: past `from` rad of slide they're turned back
+ * (`back`, rad/s^2 for each rad) and their swing is taken out (`swing`, a second). The handbrake is for sliding.
+ */
+const STRAIGHT_BRAKES = { from: 0.14, back: 45, swing: 7 };
+/** The brake pedal only starts to reverse once the car is under this speed whichever way it moves (m/s): spun round, it still brakes. */
+const REVERSES = 1.5;
 /** In the air the car falls this much faster than gravity (m/s^2), and a landing takes this share of its pitch and roll out. */
 export const AIR = { fall: 3, landing: 0.5 };
 
@@ -297,6 +317,12 @@ export class CarModel {
   private entry = 0;
   /** The rear's sideways grip in a drift (1: all of it), as the game's drift has it. */
   private grip = 1;
+  /** How long since the handbrake was let go it's still pulled straight (s). */
+  private catching = 0;
+  /** How much lighter (or less than 0: heavier) the hill makes it (m/s^2). */
+  private away = 0;
+  /** How long the handbrake has been held in this slide (s). */
+  private pulledFor = 0;
   /** The steering input's average over `STEER_OPEN.window` (unsigned). */
   private held = 0;
   /** Wheels on the ground last step. */
@@ -435,6 +461,7 @@ export class CarModel {
     this.drifting = false;
     this.amount = 0;
     this.grip = 1;
+    this.catching = this.pulledFor = this.away = 0;
     this.held = 0;
     this.loose = -LOOSE.back;
     this.hitFor = 0;
@@ -483,7 +510,7 @@ export class CarModel {
     this.lastSpin = spin;
 
     // --- Pedals: the brake reverses once stopped (held a moment), the gas then brakes.
-    if (input.brake > 0.1 && along < 0.5 && input.throttle < 0.1) this.brakeHeld += dt;
+    if (input.brake > 0.1 && along < 0.5 && (!h.handbrake || flat < REVERSES || this.reversing) && input.throttle < 0.1) this.brakeHeld += dt;
     else if (input.brake <= 0.1) this.brakeHeld = 0;
     if (!this.reversing && this.brakeHeld > STOPPING.hold) this.reversing = true;
     if (this.reversing && input.throttle > 0.1 && along > -0.8) this.reversing = false;
@@ -524,6 +551,7 @@ export class CarModel {
     // --- Drift: the handbrake starts it.
     this.updateDrift(input, flat, bodySlip, dt);
 
+    const dragging = input.handbrake && h.handbrake && flat > DRIFT.end ? h.handbrake : null;
     // --- Drivetrain: engine speed from the road speed, shifting, torque at the wheels.
     const e = h.engine;
     const r = h.wheelRadius;
@@ -552,6 +580,9 @@ export class CarModel {
     const torque = e.torque * W * this.pace.power * tw.power * torqueShare(e, Math.min(pulling, e.red)) * gas * (this.shiftLeft > 0 ? lerp(0.15, 1, smooth) : 1) * (rpm >= e.red * 1.02 ? 0 : 1);
     let driveTotal = ((torque * ratio(this.gear) * 0.9) / r) * governor * (this.reversing ? -1 : 1) * (opts.driftMode || this.amount === 0 ? 1 : flat >= this.entry ? 0 : lerp(1, DRIFT.drive, this.amount));
     // Surging smoothly: the pull comes on over a moment instead of in one yank.
+    // The clutch is in.
+    if (dragging) driveTotal = 0;
+    this.pulledFor = dragging ? this.pulledFor + dt : 0;
     if (smooth > 0) driveTotal = Math.min(driveTotal, M * Math.min(SMOOTH.most / smooth, Math.max(0, this.pulled) + (SMOOTH.jerk * dt) / smooth));
     // And a higher gear takes it down over a moment too.
     if (smooth > 0 && gas > 0.5 && governor > 0 && !this.reversing) driveTotal = Math.max(driveTotal, Math.min(SMOOTH.most * governor, this.pulled - (SMOOTH.jerk * 2 * dt) / smooth) * M);
@@ -649,6 +680,14 @@ export class CarModel {
     if (touching === 0) ch.applyImpulse(v3(0, -AIR.fall * M * dt, 0), com);
     this.onGround = touching;
 
+    // --- The hill it's on (geometry/hills.ts): the slope pulls it down along its nose as hard as it stands on it, and over a crest or in a dip it
+    // gets lighter or heavier. Its tires hold it sideways, and on the brakes it stops as on level ground: those are what a slope would spoil.
+    const hill = hillPull(pos.x, -pos.z, v.x, -v.z);
+    const stands = Math.min(1.5, loads.reduce((sum, l) => sum + l, 0) / (M * 9.81)) * (gas < 0.05 ? clamp((flat - HILL.still) / (HILL.rolls - HILL.still), 0, 1) : 1) * (1 - Math.max(brakePedal, input.handbrake ? 1 : 0));
+    const downhill = hill.east * fwd.x - hill.north * fwd.z;
+    this.away += (clamp(hill.away, -HILL.most, HILL.most) - this.away) * Math.min(1, HILL.felt * dt);
+    ch.applyImpulse(add(scale(fwd, downhill * stands * M * dt), v3(0, this.away * M * dt, 0)), com);
+
     // --- Two wheels or more off the ground (a hit, a curb, a ramp): pitch and roll are damped, so the car lands on its wheels instead of tipping over.
     if (h.assists.steady > 0 && hits.filter((x) => !x).length >= 2) {
       const k = h.assists.steady * STEADY.air;
@@ -707,8 +746,10 @@ export class CarModel {
       // Sideways: from the slip angle.
       const slip = Math.atan2(vLat, Math.max(Math.abs(vLong), 2.5));
       let latMu = 1;
+      const dragged = dragging && !wh.front;
       // The rear's grip in a drift (the handbrake takes it, it comes back once let go).
-      if (!wh.front) latMu *= Math.min(1 - (1 - this.grip) * clamp(tw.driftHelp * setup.drift, 0, 1.5), driftGrip) * yawGrip * (1 - out);
+      if (dragged) latMu *= dragging.bite;
+      else if (!wh.front) latMu *= Math.min(1 - (1 - this.grip) * clamp(tw.driftHelp * setup.drift, 0, 1.5), driftGrip) * yawGrip * (1 - out);
       let lateral = -Math.sign(slip) * lateralShare(curve, slip) * limit * latMu * turnGrip;
       // Never more than it takes to stop the wheel's sideways motion this step (steady at low speed).
       const mSide = 1 / (1 / M + dot(side, cross(invI(cross(arm, side)), arm)));
@@ -724,7 +765,8 @@ export class CarModel {
       // ABS: never locks, and keeps the grip the corner needs (as the old car did: braking never stopped it turning), at least `ABS_FLOOR` of it for braking.
       if (h.assists.abs) brake = Math.min(brake, 0.99 * Math.max(limit * ABS_FLOOR, Math.sqrt(Math.max(0, limit * limit - lateral * lateral))));
       // The handbrake locks the rear at drift speed; slower, it only brakes (no slide).
-      if (!wh.front && input.handbrake) brake += flat > DRIFT.from ? h.brakes.handbrake * W / 2 : Math.min(h.brakes.handbrake * W / 2, limit * 0.9);
+      if (dragged) brake = Math.min(h.brakes.handbrake * W, limit * DRAG_BRAKE.along);
+      else if (!wh.front && input.handbrake) brake += flat > DRIFT.from ? h.brakes.handbrake * W / 2 : Math.min(h.brakes.handbrake * W / 2, limit * 0.9);
       if (engineBrake && driven[i] > 0) brake += (engineBrake * driven[i]) / 2;
       // A brake can't push back more than it takes to stop the wheel this step.
       const brakeForce = -Math.sign(vLong) * Math.min(brake, (mRoll * Math.abs(vLong)) / dt);
@@ -759,6 +801,29 @@ export class CarModel {
       const spinning = slipping && Math.abs(drive) > limit;
       const locked = slipping && brake > limit;
       ws.spin += (locked ? 0 : (vLong + (spinning ? Math.sign(drive) * 6 : 0)) / r) * dt;
+    }
+
+    if (dragging && flat > 1 && hits.some((x) => x)) {
+      ch.applyImpulse(scale(normalize(flatten(v, up)), -dragging.drag * M * dt), com);
+      const kick = this.pulledFor < DRAG_BRAKE.kicks ? clamp(input.steer, -1, 1) * dragging.kick * clamp((flat - DRIFT.from) / 9, 0, 1) : 0;
+      ch.applyTorqueImpulse(scale(up, (kick - yawRate * (Math.abs(input.steer) < 0.1 ? DRAG_BRAKE.loose : DRAG_BRAKE.turning)) * inertia[1] * dt));
+    }
+
+    // Braking in a slide.
+    if (h.handbrake && !input.handbrake && brakePedal > 0.1 && !this.reversing && hits.some((x) => x)) {
+      const slide = Math.atan2(sideways, along);
+      const past = Math.abs(slide) - STRAIGHT_BRAKES.from;
+      if (past > 0) {
+        const k = brakePedal * clamp((flat - 2) / 4, 0, 1) * Math.min(1, past / STRAIGHT_BRAKES.from);
+        ch.applyTorqueImpulse(scale(up, (DRIFT_SIGN * Math.sign(slide) * Math.min(past, 0.6) * STRAIGHT_BRAKES.back - yawRate * STRAIGHT_BRAKES.swing) * k * inertia[1] * dt));
+      }
+    }
+
+    // Let go: the car snaps straight, less while it's still steered into a corner.
+    if (dragging) this.catching = DRAG_BRAKE.catches;
+    else if (this.catching > 0) {
+      this.catching -= dt;
+      if (h.handbrake && flat > 4 && hits.some((x) => x)) ch.applyTorqueImpulse(scale(up, (DRIFT_SIGN * bodySlip * h.handbrake.back * 1.5 - (Math.abs(input.steer) < 0.1 ? yawRate * DRAG_BRAKE.swing : 0)) * (1 - 0.6 * Math.abs(input.steer)) * inertia[1] * dt));
     }
 
     this.own = scale(own, dt / M);
@@ -843,15 +908,15 @@ export class CarModel {
     // Ours, as the live game: with the steering let go it ends (the car straightens up).
     if (!this.drifting) {
       // (A cop in a chase only on the handbrake: sliding, it gets its grip back instead.)
-      this.drifting = flat > DRIFT.from && (input.handbrake || (this.pace.top === null && this.hitFor <= 0 && Math.abs(slip) > DRIFT.slide && Math.abs(input.steer) >= 0.1));
+      this.drifting = flat > DRIFT.from && (input.handbrake || (this.pace.top === null && this.hitFor <= 0 && Math.abs(slip) > (this.h.handbrake ? DRAG_BRAKE.on : DRIFT.slide) && Math.abs(input.steer) >= 0.1));
       if (this.drifting && this.amount === 0) this.entry = flat;
-    } else this.drifting = flat > DRIFT.end && (input.handbrake || (Math.abs(slip) * gas > DRIFT.slide && Math.abs(input.steer) >= 0.1));
+    } else this.drifting = flat > DRIFT.end && (input.handbrake || (this.h.handbrake ? Math.abs(slip) * gas > DRAG_BRAKE.on && Math.abs(input.steer) >= DRAG_BRAKE.turn : Math.abs(slip) * gas > DRIFT.slide && Math.abs(input.steer) >= 0.1));
     this.amount = clamp(this.amount + (this.drifting ? DRIFT.rise : -this.h.feel.fade) * dt, 0, 1);
     // Out of drift mode it never speeds back up: the drive stops at the slowest it's been in this drift.
     if (this.amount > 0) this.entry = Math.min(this.entry, flat + 0.5);
     // The handbrake at drift speed takes the rear's grip; let go, it comes back at `recover` a second.
     if (input.handbrake && flat > DRIFT.from) this.grip = lerp(d.rearGrip, this.h.feel.handbrakeFast, clamp((flat - DRIFT.calm) / (DRIFT.fast - DRIFT.calm), 0, 1));
-    else this.grip = Math.min(1, this.grip + d.recover * dt);
+    else this.grip = Math.min(1, this.grip + (this.h.handbrake?.back ?? d.recover) * dt);
   }
 
 }

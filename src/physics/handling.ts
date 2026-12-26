@@ -109,6 +109,14 @@ export interface Handling {
    * the gas keeps a drift's speed (`keep`, m/s^2).
    */
   drift: { rearGrip: number; recover: number; keep: number };
+  /**
+   * The player's cars: the handbrake drags the rear tires instead of locking them, since a locked wheel has no
+   * bite sideways and glides on like on ice. `bite`: the share of the rear's sideways grip it leaves; `kick`: how
+   * hard the tail steps out when it's pulled (rad/s^2); `drag`: how much it slows the car on top of its tires (m/s^2);
+   * `back`: how fast the grip returns once let go (a second).
+   * The cops still lock theirs, for their U-turns.
+   */
+  handbrake?: { bite: number; kick: number; drag: number; back: number };
   feel: Feel;
 }
 
@@ -188,7 +196,8 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
     aero: { drag: 0.42, downforce: 0.15 },
     assists: { stability: 0.6, traction: 1, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.5, turnIn: 1 },
     drift: { rearGrip: 0.3, recover: 1.6, keep: 1.5 },
-    feel: { fade: 2.6, straighten: 3.5 },
+    handbrake: { bite: 0.42, kick: 4, drag: 3, back: 7 },
+    feel: { fade: 6, straighten: 6 },
   }),
   // Heavy, long and slow: the least grip, and it leans.
   jeepney: car(PLAYER_CARS.jeepney, {
@@ -204,7 +213,8 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
     aero: { drag: 0.8, downforce: 0 },
     assists: { stability: 0.7, traction: 1, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.6, turnIn: 0.7 },
     drift: { rearGrip: 0.35, recover: 1.6, keep: 1.2 },
-    feel: { corner: 1.05, gas: 1.6 },
+    handbrake: { bite: 0.48, kick: 3, drag: 3, back: 6 },
+    feel: { corner: 1.05, gas: 1.6, fade: 6, straighten: 6 },
   }),
   // A delivery van: tall and narrow, but lighter and handier than the jeepney.
   'fb-van': car(PLAYER_CARS['fb-van'], {
@@ -220,6 +230,8 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
     aero: { drag: 0.65, downforce: 0 },
     assists: { stability: 0.7, traction: 1, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.6, turnIn: 0.8 },
     drift: { rearGrip: 0.35, recover: 1.6, keep: 1.2 },
+    handbrake: { bite: 0.48, kick: 3, drag: 3, back: 6 },
+    feel: { fade: 6, straighten: 6 },
   }),
   // A rally sedan: all-wheel drive, so it digs out of corners where the others spin a tire.
   'compact-coupe': car(PLAYER_CARS['compact-coupe'], {
@@ -235,7 +247,8 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
     aero: { drag: 0.42, downforce: 0.3 },
     assists: { stability: 0.6, traction: 0.95, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.5, turnIn: 1 },
     drift: { rearGrip: 0.3, recover: 1.6, keep: 2 },
-    feel: { corner: 1.35, gas: 1, loose: [0.45, 0.2], handbrakeFast: 0.7, fade: 2.8, straighten: 3.5, settle: 1.3 },
+    handbrake: { bite: 0.44, kick: 4, drag: 3, back: 7 },
+    feel: { corner: 1.35, gas: 1, loose: [0.45, 0.2], handbrakeFast: 0.7, fade: 6.5, straighten: 6, settle: 1.3 },
   }),
   // Light and rear-wheel drive: the liveliest to turn, with a tail that follows the gas.
   'sports-coupe': car(PLAYER_CARS['sports-coupe'], {
@@ -251,7 +264,8 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
     aero: { drag: 0.38, downforce: 0.35 },
     assists: { stability: 0.5, traction: 0.95, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.35, turnIn: 1 },
     drift: { rearGrip: 0.3, recover: 1.4, keep: 2.1 },
-    feel: { tail: 0.15, loose: [0.75, 0.42], handbrakeFast: 0.55, fade: 1.5, straighten: 2, settle: 0.9 },
+    handbrake: { bite: 0.4, kick: 5.5, drag: 2.5, back: 5 },
+    feel: { tail: 0.15, loose: [0.75, 0.42], handbrakeFast: 0.55, fade: 4, straighten: 4, settle: 0.9 },
   }),
   // Heavy with a big slow-turning engine: strong from low speed, less keen to change direction.
   'muscle-car': car(PLAYER_CARS['muscle-car'], {
@@ -267,7 +281,8 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
     aero: { drag: 0.42, downforce: 0.4 },
     assists: { stability: 0.6, traction: 0.96, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.5, turnIn: 0.9 },
     drift: { rearGrip: 0.3, recover: 1.6, keep: 2 },
-    feel: { gas: 1.6, tail: 0.3, loose: [0.7, 0.35], fade: 1.8 },
+    handbrake: { bite: 0.42, kick: 4, drag: 3, back: 6 },
+    feel: { gas: 1.6, tail: 0.3, loose: [0.7, 0.35], fade: 5, straighten: 5 },
   }),
   // Fast and sharp: lots of grip, and settled when it does slide.
   supercar: car(PLAYER_CARS.supercar, {
@@ -283,7 +298,8 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
     aero: { drag: 0.36, downforce: 0.8 },
     assists: { stability: 0.6, traction: 0.97, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.55, turnIn: 1 },
     drift: { rearGrip: 0.5, recover: 3, keep: 1.8 },
-    feel: { corner: 1.5, gas: 1.3, loose: [0.35, 0.1], handbrakeFast: 0.8, fade: 4, straighten: 5, settle: 2 },
+    handbrake: { bite: 0.5, kick: 3.5, drag: 3.5, back: 9 },
+    feel: { corner: 1.5, gas: 1.3, loose: [0.35, 0.1], handbrakeFast: 0.8, fade: 8, straighten: 7, settle: 2 },
   }),
   // The best at everything: all-wheel drive, the lightest for its power, the most downforce.
   hypercar: car(PLAYER_CARS.hypercar, {
@@ -299,7 +315,8 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
     aero: { drag: 0.34, downforce: 1 },
     assists: { stability: 0.65, traction: 0.97, countersteer: 0.5, abs: true, steady: 0.85, steer: 1, yawControl: 0.6, turnIn: 1 },
     drift: { rearGrip: 0.55, recover: 3.5, keep: 1.8 },
-    feel: { corner: 1.65, gas: 1.15, loose: [0.3, 0.08], handbrakeFast: 0.85, fade: 5, straighten: 6, settle: 2.2 },
+    handbrake: { bite: 0.52, kick: 3, drag: 3.5, back: 10 },
+    feel: { corner: 1.65, gas: 1.15, loose: [0.3, 0.08], handbrakeFast: 0.85, fade: 9, straighten: 8, settle: 2.2 },
   }),
 };
 

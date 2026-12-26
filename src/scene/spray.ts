@@ -4,6 +4,7 @@
  * shader does the rest from its birth.
  */
 import { InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial } from 'three';
+import { HILL_GLSL, HILL_UNIFORMS } from './hillShader';
 import { lightQuad } from './lightMaterials';
 import { LOOK_UNIFORM, LOOK_VERTEX } from './look';
 import { WEATHER } from './weather';
@@ -30,10 +31,11 @@ export class RoadSpray {
     g.setAttribute('flow', this.flow);
     g.instanceCount = PUFFS;
     const material = new ShaderMaterial({
-      uniforms: { look: LOOK_UNIFORM, clock: this.clock },
+      uniforms: { look: LOOK_UNIFORM, ...HILL_UNIFORMS, clock: this.clock },
       vertexShader: `#include <common>
 #include <logdepthbuf_pars_vertex>
 ${LOOK_VERTEX}
+${HILL_GLSL}
 attribute vec4 place;
 attribute vec4 flow;
 uniform float clock;
@@ -47,6 +49,7 @@ void main() {
   if (age < 0.0 || age > 1.0) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
   float t = age * 0.75;
   vec3 p = place.xyz + flow.xyz * (1.0 - exp(-t * 3.0)) / 3.0 - vec3(0.0, 1.6 * t * t, 0.0);
+  p.y += hillAt(p.xz);
   float s = mix(0.16, 0.95, sqrt(age)) * (0.6 + 0.4 * flow.w);
   vec4 mv = viewMatrix * vec4(p, 1.0);
   mv.xy += position.xz * vec2(1.15, 0.8) * s;

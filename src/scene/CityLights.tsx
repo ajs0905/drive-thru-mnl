@@ -38,7 +38,7 @@ function lensGeometry(): BufferGeometry {
 
 function build(pieces: Dressing[], moved?: MovedProps) {
   const lights = streetLights(pieces);
-  const [quad, strip] = [lightQuad(), lensGeometry()];
+  const [quad, strip] = [lightQuad(4), lensGeometry()];
   const lensMaterial = new MeshBasicMaterial({ toneMapped: false, side: 2 });
   const layer = (geometry: BufferGeometry, material: Material, order: number) => {
     const m = new InstancedMesh(geometry, material, lights.length);

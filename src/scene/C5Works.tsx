@@ -6,7 +6,9 @@ import type { MapData } from '../map/types';
 import { c5Works, type Works, type WorksSign } from '../geometry/c5Works';
 import type { P3 } from '../geometry/civil';
 import type { Mat } from '../geometry/civilTiles';
+import { hill, HILLS } from '../geometry/hills';
 import { civilMaterials, type WorksDetail } from './civilMaterials';
+import { laid, LAID_DEPTH } from './hillShader';
 import { lampsOn, lightQuad, poolMaterial, ROAD_LIGHT_Y } from './lightMaterials';
 import { LOOK_UNIFORM } from './look';
 
@@ -66,6 +68,19 @@ function tufts(list: Works['tufts']): InstancedMesh {
 const CELL = { full: 320, half: 320, plain: 640 };
 const NEAR = 420;
 
+/** Its shapes are all small enough to follow the ground (geometry/hills.ts) from corner to corner. */
+function overHills(g: BufferGeometry) {
+  if (!HILLS.on) return;
+  const [p, n] = [g.getAttribute('position').array, g.getAttribute('normal').array];
+  for (let i = 0; i < p.length; i += 3) {
+    const at = hill(p[i], -p[i + 2]);
+    p[i + 1] += at.h;
+    const [x, y, z] = [n[i] - at.east * n[i + 1], n[i + 1], n[i + 2] + at.north * n[i + 1]];
+    const l = 1 / (Math.hypot(x, y, z) || 1);
+    [n[i], n[i + 1], n[i + 2]] = [x * l, y * l, z * l];
+  }
+}
+
 function build(map: MapData, anisotropy: number, detail: WorksDetail) {
   const group = new Group();
   const near = new Group();
@@ -85,12 +100,14 @@ function build(map: MapData, anisotropy: number, detail: WorksDetail) {
       const g = new BufferGeometry();
       g.setAttribute('position', take(b.p, 3));
       g.setAttribute('normal', take(b.n, 3));
+      overHills(g);
       g.setAttribute('uv', take(b.uv, 2));
       g.setAttribute('color', take(b.c, 3));
       if (name === 'grass' && detail === 'full') g.setAttribute('soil', take(b.soil, 1));
       g.computeBoundingBox();
       bounds.union(g.boundingBox!);
-      const m = new Mesh(g, materials[name as Mat]);
+      const m = new Mesh(g, laid(materials[name as Mat]));
+      m.customDepthMaterial = LAID_DEPTH;
       m.castShadow = detail !== 'plain' && ['cast', 'plaster', 'wall', ...(detail === 'full' ? ['paint'] : [])].includes(name);
       m.receiveShadow = true;
       m.name = name;
@@ -110,7 +127,7 @@ function build(map: MapData, anisotropy: number, detail: WorksDetail) {
   if (made.glows.length) {
     group.add(new Mesh(quads(made.glows), new MeshBasicMaterial({ color: '#fff0cf', side: 2 })));
     // The covered lane's lights on its road, at night.
-    const pool = new InstancedMesh(lightQuad(), poolMaterial(), made.glows.length);
+    const pool = new InstancedMesh(lightQuad(4), poolMaterial(), made.glows.length);
     pool.renderOrder = 2;
     pool.frustumCulled = false;
     made.glows.forEach(([a, , c], i) => pool.setMatrixAt(i, new Matrix4().compose(new Vector3((a[0] + c[0]) / 2, a[2] + 1.24 - LANE_DEEP + ROAD_LIGHT_Y, -(a[1] + c[1]) / 2), new Quaternion(), new Vector3(11, 1, 11))));

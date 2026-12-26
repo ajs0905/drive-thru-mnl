@@ -25,6 +25,7 @@ import {
 import type { Chunk } from '../geometry/chunks';
 import { PROP_SHAPE, type Prop, type PropShape } from '../geometry/props';
 import { TREE_MODELS, treeMesh } from '../geometry/treeShapes';
+import { flatten } from './hillShader';
 import { propInstanceColor } from './cityGeometry';
 import { dropGroup, geometryFromArrays } from './meshUtils';
 
@@ -112,7 +113,7 @@ export function Props({ cells, maxDistance }: { cells: Chunk<Prop[]>[]; maxDista
     [props],
   );
   const controls = useThree((st) => st.controls) as unknown as { target?: Vector3 } | null;
-  useFrame(({ camera }) => props.update(controls?.target ?? camera.position, maxDistance));
+  useFrame(({ camera }) => props.update(flatten(controls?.target ?? camera.position), maxDistance));
   return (
     <>
       {props.meshes.map((m, i) => (

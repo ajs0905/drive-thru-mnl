@@ -9,6 +9,8 @@ import { playerSpec } from '../../car/playerCars';
 import type { CarDef } from '../../game/cars';
 import { prepareCarModel } from '../../scene/carModel';
 
+/** The car stands out past the city's hills (scene/hillShader.ts lifts everything there), on level ground. */
+const FAR = 6000;
 /** Degrees per pixel dragged. */
 const DRAG = 0.8;
 const turn = (deg: number) => ((deg % 360) + 360) % 360;
@@ -28,13 +30,13 @@ function Model({ id, angle }: { id: string; angle: number }) {
   // Further back for a tall or long one, looking at its middle.
   useEffect(() => {
     const back = Math.max(1, roof / 1.75, half / 2.35);
-    camera.position.set(0, 1.5 * back, 8.6 * back);
-    camera.lookAt(0, Math.max(0.62, roof * 0.45), 0);
+    camera.position.set(FAR, 1.5 * back, 8.6 * back);
+    camera.lookAt(FAR, Math.max(0.62, roof * 0.45), 0);
     invalidate();
   }, [camera, half, roof, invalidate]);
   useEffect(() => invalidate(), [angle, model, invalidate]);
   return (
-    <group rotation-y={((angle - 48) * Math.PI) / 180}>
+    <group position-x={FAR} rotation-y={((angle - 48) * Math.PI) / 180}>
       <primitive object={model.root} />
       <mesh rotation-x={-Math.PI / 2} position-y={0.005} scale={[spec.halfExtents[0] + 0.25, half + 0.27, 1]}>
         <circleGeometry args={[1, 40]} />

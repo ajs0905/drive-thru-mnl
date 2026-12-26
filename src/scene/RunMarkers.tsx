@@ -14,6 +14,7 @@ import { yawForHeading } from '../car/spawn';
 import { ARRIVE } from '../game/run';
 import type { GameSession } from '../game/session';
 import { ROAD_Y } from './cityGeometry';
+import { HILL_GLSL, HILL_UNIFORMS } from './hillShader';
 
 const COLORS = { pickup: '#ffd23f', dropoff: '#2fe07f' };
 /** The curtain's height (m), the outline's width (m), and how bright the fill is next to the outline. */
@@ -27,15 +28,18 @@ const WARM_FRAMES = 3;
 function glowMaterial(look: 'curtain' | 'line' | 'fill'): ShaderMaterial {
   const alpha = look === 'curtain' ? 'pow(1.0 - vUv.y, 1.8) * 0.5' : look === 'line' ? '0.85' : BAY.fill.toFixed(2);
   return new ShaderMaterial({
-    uniforms: { color: { value: new Color(COLORS.pickup) }, strength: { value: 1 } },
+    uniforms: { ...HILL_UNIFORMS, color: { value: new Color(COLORS.pickup) }, strength: { value: 1 } },
     // The depth chunks matter: without reversed depth (most phones) the scene uses a
     // logarithmic depth buffer, and a shader writing plain depth ends up behind the road.
     vertexShader: `#include <common>
 #include <logdepthbuf_pars_vertex>
+${HILL_GLSL}
 varying vec2 vUv;
 void main() {
   vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 at = modelMatrix * vec4(position, 1.0);
+  at.y += hillAt(at.xz);
+  gl_Position = projectionMatrix * viewMatrix * at;
   #include <logdepthbuf_vertex>
 }`,
     fragmentShader: `#include <logdepthbuf_pars_fragment>

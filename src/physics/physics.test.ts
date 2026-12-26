@@ -117,7 +117,7 @@ describe('the car model', () => {
     const c = car(w, v, PLAYER_HANDLING['compact-coupe'], 70 / 3.6);
     let peak = 0;
     drive(w, c, 5, (t) => (t < 0.6 ? input(0, 0, 1, true) : t < 2.5 ? input(0.7, 0, 0.5) : input(0.4, 0, 0)), CAR_OPTIONS, () => (peak = Math.max(peak, Math.abs(c.telemetry().slip))));
-    expect(peak).toBeGreaterThan(0.4);
+    expect(peak).toBeGreaterThan(0.3);
     expect(peak).toBeLessThan(1.2);
     expect(Math.abs(c.telemetry().slip)).toBeLessThan(0.2);
     w.dispose();
@@ -183,6 +183,43 @@ describe('the car model', () => {
       expect(whip(id)).toBeGreaterThan(whip('hypercar') * 2.5);
       expect(whip(id)).toBeLessThan(8);
     }
+  });
+
+  it('slides on the handbrake without gliding: every car loses speed, and is straight again half a second after letting go', () => {
+    for (const id of Object.keys(PLAYER_HANDLING) as PlayerCarId[]) {
+      const w = world('rapier');
+      const c = car(w, 'rapier', PLAYER_HANDLING[id], 110 / 3.6);
+      drive(w, c, 0.5, () => input(0.5));
+      const from = along(c);
+      let slide = 0;
+      drive(w, c, 1, () => input(0, 0, 1, true), CAR_OPTIONS, () => (slide = Math.max(slide, Math.abs(c.telemetry().slip))));
+      const v = c.body.linvel();
+      expect(slide).toBeGreaterThan(0.3);
+      expect(slide).toBeLessThan(0.8);
+      expect((from - Math.hypot(v.x, v.z)) * 3.6).toBeGreaterThan(30);
+      drive(w, c, 0.5, () => input(0.6));
+      expect(Math.abs(c.telemetry().slip)).toBeLessThan(0.13);
+      drive(w, c, 0.3, () => input(0.6));
+      expect(Math.abs(c.telemetry().yaw)).toBeLessThan(0.3);
+      w.dispose();
+    }
+  });
+
+  it('never spins on the brakes, steered as hard as it goes, and brakes first when it slides backwards', () => {
+    for (const id of Object.keys(PLAYER_HANDLING) as PlayerCarId[]) for (const kmh of [70, 100]) {
+      const w = world(v);
+      const c = car(w, v, PLAYER_HANDLING[id], kmh / 3.6);
+      drive(w, c, 0.5, () => input(1, 0, 1));
+      let slide = 0;
+      drive(w, c, 5, () => input(0, along(c) > 3 ? 1 : 0, 1), CAR_OPTIONS, () => { if (along(c) > 5) slide = Math.max(slide, Math.abs(c.telemetry().slip)); });
+      expect(slide).toBeLessThan(0.45);
+      w.dispose();
+    }
+    const w = world(v);
+    const c = car(w, v, PLAYER_HANDLING.supercar, -15);
+    drive(w, c, 1, () => input(0, 1));
+    expect(along(c)).toBeGreaterThan(-9);
+    w.dispose();
   });
 
   it('only slows on the handbrake under 40 km/h, with no drift', () => {

@@ -21,6 +21,7 @@ import { parkedCarShape } from '../geometry/parkedCarShape';
 import type { GameSession } from '../game/session';
 import type { MapData } from '../map/types';
 import { parkingRoom, TrafficSim, type Agent } from '../traffic/sim';
+import { flatten } from './hillShader';
 import { colorAll, showInstances } from './instances';
 import { haloMaterial, TRAFFIC_LAMPS, trafficGeometries, trafficMaterial } from './carPaint';
 import { CarSurroundings } from './carSurroundings';
@@ -72,7 +73,7 @@ export function Traffic({ game, map, count, near, car, session, walls, shades = 
   );
 
   useBeforePhysicsStep((w) => stepTraffic(sim, bodies, w, rapier, car.current, session?.cops.values(), session?.copColliders));
-  useFrame(({ camera, clock }, dt) => draw(sim, bodies, built, camera.position, near, clock.elapsedTime, Math.min(dt, 0.1), { rapier, walls, shades, spray }));
+  useFrame(({ camera, clock }, dt) => draw(sim, bodies, built, flatten(camera.position), near, clock.elapsedTime, Math.min(dt, 0.1), { rapier, walls, shades, spray }));
   return (
     <>
       {built.meshes.map((m, i) => (

@@ -286,6 +286,16 @@ export interface Terrain {
   outline?: Ring;
 }
 
+/** The real ground (geometry/hills.ts): heights every `s` m, row by row from south to north. Each row is its first height, the step to the next, then how much every step changes from the one before (cm). */
+export interface HillGrid {
+  x0: number;
+  y0: number;
+  s: number;
+  nx: number;
+  ny: number;
+  h: number[];
+}
+
 export interface MapData {
   version: 7;
   origin: { lat: number; lon: number };
@@ -312,6 +322,8 @@ export interface MapData {
   parked?: ParkedCar[];
   /** Construction yards, lot interiors, park and sidewalk furniture (placed by rule). */
   dressing?: Dressing[];
+  /** How high the ground lies; every other height in the map is over it. */
+  hills?: HillGrid;
   /** Where the ground lies lower than the streets (pipeline/levels.ts). */
   terrain?: Terrain;
   roadworks?: Roadwork[];

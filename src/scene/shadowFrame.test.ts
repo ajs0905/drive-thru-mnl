@@ -1,5 +1,6 @@
+import { Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { normalBiasFor, shadowHalfSize, snapToTexel } from './shadowFrame';
+import { normalBiasFor, shadowHalfSize, snapToMap } from './shadowFrame';
 
 describe('shadowHalfSize', () => {
   it('grows with distance between sensible limits', () => {
@@ -9,12 +10,21 @@ describe('shadowHalfSize', () => {
   });
 });
 
-describe('snapToTexel', () => {
-  it('moves the shadow square in whole texels', () => {
+describe('snapToMap', () => {
+  it('moves the shadow square in whole texels as the light sees it, uphill too', () => {
     const texel = (2 * 100) / 1000; // 0.2 m
-    const v = snapToTexel(12.345, 100, 1000);
-    expect(v / texel).toBeCloseTo(Math.round(v / texel));
-    expect(Math.abs(v - 12.345)).toBeLessThanOrEqual(texel / 2);
+    const dir = new Vector3(-0.5, 0.4, 0.3).normalize();
+    // As three.js turns the light's camera.
+    const [right, up] = [new Vector3(), new Vector3()];
+    new Matrix4().lookAt(dir, new Vector3(), new Vector3(0, 1, 0)).extractBasis(right, up, new Vector3());
+    for (const at of [new Vector3(12.345, 0, -7), new Vector3(12.6, 3.21, -7.9)]) {
+      const p = at.clone();
+      const n = snapToMap(p, dir, 100, 1000);
+      for (const [i, a] of [right, up].entries()) {
+        expect(p.dot(a) / texel).toBeCloseTo(n[i], 4);
+        expect(Math.abs(p.dot(a) - at.dot(a))).toBeLessThanOrEqual(texel / 2 + 1e-9);
+      }
+    }
   });
 });
 

@@ -86,6 +86,8 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | Algorithm | Used for |
 | :--- | :--- |
 | Ray-cast vehicle with slip-angle drift control | The car's arcade handling: drifts, anti-spin, automatic gears |
+| Slope forces from a smooth height grid | Hills under a flat world: cars pick up speed downhill and get light over a crest |
+| Least squares by conjugate gradients | Streets cut level into the hills, from curb to curb |
 | Static triangle meshes from the map | Solid buildings, walls, drivable flyover decks and the sunken part of C5 (124,894 triangles) |
 | Bodies that turn real just before a hit | Traffic that's cheap on its lane and crashes like a car |
 | Filtered ray casting | Keeping the chase camera out of walls |
@@ -113,9 +115,9 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Main chunk | 467 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
+| Main chunk | 469 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
 | Drive chunks | 897 KB gzipped | The drive (67 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
-| Map file (`bgc.json`) | 3.69 MB, 879 KB gzipped | Rebuilt byte for byte in CI |
+| Map file (`bgc.json`) | 4.04 MB, 968 KB gzipped | Rebuilt byte for byte in CI |
 | First visit | About 3.5 MB compressed | Scripts, map, models, the cars' pictures and the menu picture; return visits re-download only what changed |
 | Pipeline | 19 steps, under 20 s | Node + TypeScript, run by the developer, never by players |
 
@@ -147,7 +149,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
-| Automated tests | 1466 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
+| Automated tests | 1475 unit and physics tests | Including an autopilot that drives up a real flyover ramp in Rapier |
 | Map QA | 33 checks | A CI gate: counts can only go down |
 | Golden replays | 3 cargo runs | Played back in the real physics in CI, must end within 5 cm |
 
@@ -166,7 +168,7 @@ flowchart LR
     direction TB
     OSM[("OpenStreetMap<br/>exports")] --> STEPS["19 steps: heights,<br/>flyovers, junctions,<br/>parking, lights, signs"]
     STEPS --> QA["Map QA: 33 checks"]
-    QA --> MAP[("bgc.json, 879 KB<br/>committed to Git")]
+    QA --> MAP[("bgc.json, 968 KB<br/>committed to Git")]
   end
   subgraph HOST["2. Hosting: GitHub to Vercel"]
     direction TB
@@ -254,6 +256,7 @@ Three.js via React Three Fiber, TypeScript and Vite; Rapier physics via `@react-
 
 - Code: **MIT License**, see [LICENSE](LICENSE)
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License (ODbL); the processed map in `public/data/` is a derived database under the same license
+- Ground heights produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved (read through [Open-Meteo](https://open-meteo.com), CC BY 4.0). The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-90
 - Polygon triangulation: [earcut](https://github.com/mapbox/earcut)
 - Cars: the eight you drive are original models made for this game; the six traffic and parked models are from the [Free Low Poly Vehicles Pack](https://rgsdev.itch.io/free-low-poly-vehicles-pack) by Rgsdev (CC0), converted with `tools/parked-cars-to-glb.ts`
 - Traffic cone and concrete barrier: [City Kit Roads](https://kenney.nl/assets/city-kit-roads) by Kenney (CC0), baked with `tools/kenney-to-ts.ts`

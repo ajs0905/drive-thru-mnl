@@ -28,10 +28,12 @@ const GROUND = /* glsl */ `
     float graze = 1.0 - clamp(-dot(toward, groundN), 0.0, 1.0);
     float sunlit = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(dot(diffuseColor.rgb, vec3(1.0)), 1e-3) * 1.6, 0.0, 1.0);
     float sheen = graze * graze * graze;
-    sheen *= sheen * lookSheen * sunlit;
+    // Less and less on a steep bank, so it doesn't stop at a line.
+    float level = smoothstep(0.6, 0.92, groundN.y);
+    sheen *= sheen * lookSheen * sunlit * level;
     if (sheen > 0.004) outgoingLight += lookLight(lookSky(normalize(reflect(toward, groundN) + vec3(0.0, 0.03, 0.0)))) * sheen * mix(0.6, 0.24, grain);
     float dist = length(vLookDir);
-    float wetness = lookWetAt(dist);
+    float wetness = lookWetAt(dist) * level;
     if (wetness > 0.0) {
       float near = 1.0 - smoothstep(12.0, 45.0, dist);
       // Grass and planting soak it up: no puddles there.

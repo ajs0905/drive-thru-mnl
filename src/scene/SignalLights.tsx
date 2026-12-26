@@ -17,6 +17,7 @@ import { ARMS, DRESSING } from '../geometry/dressing';
 import type { GameSession } from '../game/session';
 import type { Dressing } from '../map/types';
 import type { Lamp, Signals } from '../traffic/signals';
+import { flatten, inSight } from './hillShader';
 import { showInstances } from './instances';
 import { haloMaterial } from './carPaint';
 import type { ParkedPoses } from './parkedPoses';
@@ -70,7 +71,7 @@ export function SignalLights({ game, pieces, near, paused, knock, knockPoses }: 
 
   useFrame(({ camera }, dt) => {
     frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    drawLights(built, signals, camera.position, Math.min(near, LIGHTS.reach), paused ? 0 : Math.min(dt, 0.1), knockPoses);
+    drawLights(built, signals, flatten(camera.position), Math.min(near, LIGHTS.reach), paused ? 0 : Math.min(dt, 0.1), knockPoses);
   });
 
   return (
@@ -146,7 +147,7 @@ function drawLights(built: Built, signals: Signals, camera: Vector3, near: numbe
   for (const i of built.near) {
     const h = built.heads[i];
     // Only the heads in view (the list is everything in reach, refilled every few meters).
-    if (!frustum.intersectsSphere(ball.set(h.lenses[1], 1.2))) continue;
+    if (!inSight(frustum, ball.set(h.lenses[1], 1.2))) continue;
     const pole = signals.poles[h.pole];
     const lit = signals.lamp(pole.junction, pole.phase);
     for (let l = 0; l < 3; l++) {

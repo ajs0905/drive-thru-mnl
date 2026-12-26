@@ -7,6 +7,7 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, InstancedBufferAttri
 import { carParts, type CarParts } from '../car/carParts';
 import { PARKED_MODELS } from '../car/parked';
 import { restoreShine } from './carModel';
+import { HILL_GLSL, HILL_UNIFORMS } from './hillShader';
 import { withCarShine } from './carShine';
 
 /** Lambert with vertex colors where instance color replaces the painted parts, plus the shine. */
@@ -105,16 +106,19 @@ function pick(g: BufferGeometry, keep: (triangle: number) => boolean): BufferGeo
  */
 export function haloMaterial(pull = 0.35): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms: { pull: { value: pull } },
+    uniforms: { ...HILL_UNIFORMS, pull: { value: pull } },
     vertexShader: `#include <common>
 #include <logdepthbuf_pars_vertex>
+${HILL_GLSL}
 uniform float pull;
 varying vec2 vUv;
 varying vec3 vGlow;
 void main() {
   vUv = uv;
   vGlow = instanceColor;
-  vec4 mv = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+  vec4 mv = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+  mv.y += hillAt(mv.xz);
+  mv = viewMatrix * mv;
   mv.xyz += normalize(-mv.xyz) * pull;
   mv.xy += position.xy * length(instanceMatrix[0].xyz);
   gl_Position = projectionMatrix * mv;

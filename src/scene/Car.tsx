@@ -29,6 +29,7 @@ import { kick, STILL, stepBody } from '../car/bodyMotion';
 import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, roomFor, roomier, shakeOffset, shiftIn, speedFov, stepBounce, stepTilt, turnToward, viewDirection, type Spring, type Vec3 } from '../car/chaseCamera';
 import { GameCar, NEW_LIFT, playerHandling } from '../physics/playerCar';
 import { OLD_PHYSICS } from './physicsChoice';
+import { hillAt } from '../geometry/hills';
 import { DECK } from '../geometry/parkingDecks';
 import { inputFromKeys, KEY_BINDINGS, NO_KEYS, type DriveInput } from '../car/controls';
 import { headingOfDirection, yawForHeading } from '../car/spawn';
@@ -207,7 +208,8 @@ export function Car({
       camera.updateProjectionMatrix();
       if (!v.placed) return;
       camera.position.set(v.pos.x - v.dir[0] * EXIT_VIEW.back, v.pos.y + EXIT_VIEW.up, v.pos.z - v.dir[1] * EXIT_VIEW.back);
-      camera.lookAt(v.pos);
+      camera.position.y += hillAt(camera.position.x, -camera.position.z);
+      camera.lookAt(v.pos.x, v.pos.y + hillAt(v.pos.x, -v.pos.z), v.pos.z);
     };
   }, [get]);
 
@@ -427,7 +429,11 @@ export function Car({
     const camera = state.camera as PerspectiveCamera;
     const [sx, sy] = shakeOffset(v.shake, state.clock.elapsedTime);
     camera.position.set(from.x + dir.x * v.clip - dir.z * sx, from.y + dir.y * v.clip + sy + compressedLift(v.clip - room.back), from.z + dir.z * v.clip + dir.x * sx);
-    camera.lookAt(...cam.lookAt);
+    v.toCamera.copy(camera.position).sub(v.pos).normalize();
+    // Up on the hills with everything that's drawn.
+    camera.position.y += hillAt(camera.position.x, -camera.position.z);
+    const look: [number, number, number] = [cam.lookAt[0], cam.lookAt[1] + hillAt(cam.lookAt[0], -cam.lookAt[2]), cam.lookAt[2]];
+    camera.lookAt(...look);
     // Leaning slightly into turns (new physics, not looking back or in a wreck).
     if (v.tilt && !swing && !(s.keys.lookBack || (session?.touch.lookBack ?? false))) camera.rotateZ(-v.tilt);
     const fov = (car ? livelyFov : speedFov)(v.speed);
@@ -441,7 +447,7 @@ export function Car({
     // longer running) the camera tipped down toward the wheels. The target also centers the
     // sun's shadows and the prop distances.
     const controls = state.controls as unknown as { target?: Vector3 } | null;
-    controls?.target?.set(...cam.lookAt);
+    controls?.target?.set(...look);
 
     // Contact shadow on the ground under the wheels that touch it.
     let y = 0;
@@ -469,7 +475,6 @@ export function Car({
     setReverseLights(model, reversing);
     // Standing still at night, a foot is on the brake.
     roadLights?.set(slot.current, { x: v.pos.x, z: v.pos.z, fx: v.fwd.x, fz: v.fwd.z, half: spec.halfExtents[2], ground: n > 0 ? y / n : null, braking: braking || Math.abs(speed) < 0.5, walls: around.walls, dark, siren: spec.sirens ? glow : undefined }, dt);
-    v.toCamera.copy(camera.position).sub(v.pos).normalize();
     const facing = dark ? 0 : v.fwd.dot(v.toCamera);
     updateHalos(model, braking, -facing, facing, reversing);
     // The speedometer and the game read the speed over the ground (a drift reads its real speed, not only the forward part).

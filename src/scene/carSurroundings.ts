@@ -6,6 +6,7 @@
  */
 import type { Collider, Ray } from '@dimforge/rapier3d-compat';
 import type { RefObject } from 'react';
+import { hillAt } from '../geometry/hills';
 import { LIGHT_DIR, LOOK as SKY_LOOK } from './look';
 
 /** Rapier, for its rays. */
@@ -13,8 +14,8 @@ interface Rapier {
   Ray: new (origin: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }) => Ray;
 }
 
-/** Between looks (s), how fast the beams and the sun follow (per second), and how far the sun's ray goes (m). */
-const LOOK = { every: 0.12, rate: 14, sun: 700 };
+/** Between looks (s), how fast the beams and the sun follow (per second), and how far the sun's ray goes (m), a straight piece at a time. */
+const LOOK = { every: 0.12, rate: 14, sun: [0, 50, 130, 300, 700] };
 /** The three headlight rays: straight ahead, and this much to each side (m across for a meter ahead). */
 export const BEAM_SIDE = 0.5;
 /** From this far inside the front bumper, this high (m). */
@@ -64,8 +65,15 @@ export class CarSurroundings {
         }
       }
       if (shade && SKY_LOOK.now.light.shadows) {
-        Object.assign(from, { x, y: ground + 0.5, z });
-        this.inSun = reach(LIGHT_DIR.x, LIGHT_DIR.y, LIGHT_DIR.z, LOOK.sun) >= 0 ? 0 : 1;
+        // The walls stand on level ground here (geometry/hills.ts), so the ray bends the other way: lower where the ground is higher.
+        const here = hillAt(x, -z);
+        const spot = (t: number) => ({ x: x + LIGHT_DIR.x * t, y: ground + 0.5 + LIGHT_DIR.y * t + here - hillAt(x + LIGHT_DIR.x * t, -z - LIGHT_DIR.z * t), z: z + LIGHT_DIR.z * t });
+        this.inSun = 1;
+        for (let i = 1; i < LOOK.sun.length && this.inSun; i++) {
+          const [a, b] = [spot(LOOK.sun[i - 1]), spot(LOOK.sun[i])];
+          Object.assign(from, a);
+          if (reach(b.x - a.x, b.y - a.y, b.z - a.z, Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z)) >= 0) this.inSun = 0;
+        }
       } else this.inSun = 1;
     }
     const k = Math.min(1, dt * LOOK.rate);

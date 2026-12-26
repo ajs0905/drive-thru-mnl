@@ -8,20 +8,20 @@ import { LOOKS } from './looks';
 import { RoadLights } from './roadLights';
 
 describe('shadowQuad', () => {
-  it('is two triangles on the ground, facing up, one meter across', () => {
+  it('is a small grid on the ground, facing up, one meter across', () => {
     const g = shadowQuad();
     const pos = g.getAttribute('position');
     const idx = g.getIndex()!;
-    expect(idx.count).toBe(6);
+    expect(idx.count).toBe(54);
     for (let i = 0; i < idx.count; i += 3) {
       const [a, b, c] = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
       // y of the cross product (b - a) x (c - a) is positive for a face seen from above
       const cross = (pos.getZ(b) - pos.getZ(a)) * (pos.getX(c) - pos.getX(a)) - (pos.getX(b) - pos.getX(a)) * (pos.getZ(c) - pos.getZ(a));
-      expect(cross).toBeCloseTo(1);
+      expect(cross).toBeCloseTo(1 / 9);
     }
     for (let i = 0; i < pos.count; i++) {
       expect(pos.getY(i)).toBe(0);
-      expect(Math.abs(pos.getX(i))).toBe(0.5);
+      expect(Math.abs(pos.getX(i))).toBeLessThanOrEqual(0.5);
     }
   });
 });

@@ -16,6 +16,7 @@ import { COP_IDS, COP_LOD, COPS, lineupSpots } from '../car/cops';
 import { lampFlash, sirenGlow, SIRENS } from '../car/sirens';
 import { headingOfDirection } from '../car/spawn';
 import type { FindReset } from '../car/vehicle';
+import { flatten, onHills } from './hillShader';
 import { contactShadow, placeShadow, placeSunShadow, prepareCarModel, setLampFlash, sunShadowMesh, updateHalos, updateSirens, type CarModel } from './carModel';
 
 const URLS = COP_IDS.flatMap((id) => [COPS[id].model, COPS[id].farModel!]).map((path) => `${import.meta.env.BASE_URL}${path}`);
@@ -52,7 +53,7 @@ export function CopLineup({
       const [x, z, yaw] = spots[i];
       const pose = findReset?.(x, groundY, z, headingOfDirection(Math.sin(yaw), Math.cos(yaw)));
       const surface = pose && Math.hypot(pose.x - x, pose.z - z) < SURFACE_REACH ? pose.y : groundY;
-      const lod = new LOD();
+      const lod = onHills(new LOD());
       lod.name = `cop-${id}`;
       lod.addLevel(near.root, 0);
       lod.addLevel(far.root, COP_LOD.far);
@@ -83,7 +84,7 @@ export function CopLineup({
     cars.forEach((c, i) => {
       // Out of step with each other, like separate cars.
       sirenGlow(state.clock.elapsedTime + i * SIRENS.period * 0.37, reduceFlashing ? 'steady' : 'flash', glow);
-      const facing = c.forward.dot(toCamera.copy(state.camera.position).sub(c.lod.position).normalize());
+      const facing = c.forward.dot(toCamera.copy(flatten(state.camera.position)).sub(c.lod.position).normalize());
       for (const m of c.models) {
         updateSirens(m, glow);
         setLampFlash(m, lampFlash(state.clock.elapsedTime + i * SIRENS.period * 0.37, !reduceFlashing), false);

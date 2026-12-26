@@ -5,6 +5,7 @@
 import { addAfterEffect, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, Vector3 } from 'three';
+import { HILL_GLSL, HILL_UNIFORMS } from './hillShader';
 import { lightQuad } from './lightMaterials';
 import { LensDrops } from './lensDrops';
 import { LOOK_UNIFORM, LOOK_VERTEX } from './look';
@@ -31,10 +32,11 @@ const FLOOR = { value: 0 };
 
 function material(vertex: string, fragment: string, drift: { value: Vector3 }) {
   return new ShaderMaterial({
-    uniforms: { look: LOOK_UNIFORM, drift, rainFloor: FLOOR },
+    uniforms: { look: LOOK_UNIFORM, ...HILL_UNIFORMS, drift, rainFloor: FLOOR },
     vertexShader: `#include <common>
 #include <logdepthbuf_pars_vertex>
 ${LOOK_VERTEX}
+${HILL_GLSL}
 attribute vec4 seed;
 uniform vec3 drift;
 uniform float rainFloor;
@@ -84,7 +86,7 @@ export function Rain({ full, floor }: { full: boolean; floor?: () => number }) {
   float dist = distance(p, cameraPosition);
   float quick = min(length(fall - drift) / 17.0, 1.9);
   p += way * position.z * (0.2 + 0.22 * seed.w) * quick + side * position.x * max(0.005, dist * 0.0009);
-  vFade = smoothstep(0.8, 2.6, dist) * (1.0 - smoothstep(box.x * 0.3, box.x * 0.52, dist)) * step(rainFloor + 0.1, p.y);
+  vFade = smoothstep(0.8, 2.6, dist) * (1.0 - smoothstep(box.x * 0.3, box.x * 0.52, dist)) * step(rainFloor + hillAt(p.xz) + 0.1, p.y);
   vFade *= mix(1.0, smoothstep(9.0, 14.0, dist), lookRoof) / quick;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);`,
         `  float a = (1.0 - vAt.x * vAt.x) * smoothstep(-1.0, 0.2, vAt.y) * smoothstep(1.0, 0.7, vAt.y) * vFade * mix(0.6, 0.42, lookNight);`,
@@ -99,7 +101,7 @@ export function Rain({ full, floor }: { full: boolean; floor?: () => number }) {
   // A new spot each time, on the ground round the camera.
   vec2 at = fract(seed.xy + vec2(lookHash(vec2(floor(beat), seed.x * 91.0)), lookHash(vec2(seed.y * 57.0, floor(beat)))));
   vec2 spot = mod(at * 44.0 - cameraPosition.xz, 44.0) - 22.0 + cameraPosition.xz;
-  vec3 p = vec3(spot.x, rainFloor + 0.24, spot.y);
+  vec3 p = vec3(spot.x, rainFloor + hillAt(spot) + 0.24, spot.y);
   float dist = distance(p, cameraPosition);
   vec2 away = normalize(p.xz - cameraPosition.xz);
   float s = (0.05 + 0.05 * seed.w) * (0.45 + vLife);

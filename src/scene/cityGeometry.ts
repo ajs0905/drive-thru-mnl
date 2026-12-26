@@ -5,21 +5,22 @@
 import { addFlatPolygon, addWalls, FLOOR_HEIGHT, windowCode, WINDOWS } from '../geometry/extrude';
 import { addFormedBuilding, buildingForm, CIVIC, COMMERCIAL, HOUSES, RESIDENTIAL, UTILITY } from '../geometry/buildingForm';
 import { addEdgeFence } from '../geometry/edgeFence';
-import { hexToRgb, MeshBuilder, shade, srgbToLinear, type RGB } from '../geometry/meshBuilder';
+import { hexToRgb, MeshBuilder, shade, srgbToLinear, to3, type RGB, type Vec3 } from '../geometry/meshBuilder';
 import type { Area, BarrierKind, Building, MapData, Point, Road, RoadClass } from '../map/types';
 import { addDeckStructure, addDisc, addPillar, addRoadRibbon, addSidewalk, addZebra, cutBackPieces, deckJoins, DECKS, MARK, markCode, type DeckStyle } from '../geometry/road';
 import { laneCount, RANK, sidewalkBands } from '../map/roads';
 import type { Vec4 } from '../geometry/meshBuilder';
-import { ChunkedBuilder, chunkKey, type Chunk } from '../geometry/chunks';
+import { CHUNK_SIZE, ChunkedBuilder, chunkKey, type Chunk } from '../geometry/chunks';
 import { idUnit } from '../map/hash';
 import { roofProps } from '../geometry/roofProps';
 import type { Prop, PropKind } from '../geometry/props';
 import { fixtureProps, treeModelProps, treeProps } from '../geometry/streetProps';
 import { treeTint, type TreeModel } from '../geometry/treeShapes';
 import { addBarrier, addBarrierBand, BARRIER_POSTS, BARRIER_THICKNESS, postsAlong } from '../geometry/barrier';
-import { polygonArea, vertexCentroid, withWinding } from '../geometry/polygon';
+import { distanceToRing, pointInRing, polygonArea, ringBounds, vertexCentroid, withWinding } from '../geometry/polygon';
 import { decksOf } from '../geometry/parkingDecks';
 import { groundAt } from '../geometry/terrain';
+import { hillAt, HILLS, levelFloor } from '../geometry/hills';
 
 export const EDGE_HEIGHT = 6;
 
@@ -125,7 +126,7 @@ export const SIDEWALK_Y = 0.1;
 export const PATCH_Y = 0.14;
 export const CROSSING_Y = 0.235;
 /** How much higher each drawing layer of overlapping same-class roads is (m); 8 layers stay under crossings. */
-export const ROAD_LIFT = 0.004;
+export const ROAD_LIFT = 0.006;
 const SIDEWALK_WIDTH: Record<RoadClass, number> = { major: 3, minor: 2, service: 1.5, path: 0 };
 
 
@@ -174,7 +175,13 @@ export function landuseHeights(areas: Area[]): Map<Area, number> {
     .map((a) => ({ a, size: polygonArea(a.rings) }))
     .sort((x, y) => y.size - x.size);
   const out = new Map<Area, number>();
-  ranked.forEach(({ a }, i) => out.set(a, 0.02 + (0.04 * i) / Math.max(1, ranked.length)));
+  // One step up for what lies in a bigger one, with room for the hills' slack (MeshBuilder's `hills`); a hair more by rank.
+  const boxes = ranked.map(({ a }) => ringBounds(a.rings[0] ?? []));
+  ranked.forEach(({ a }, i) => {
+    const b = boxes[i];
+    const on = boxes.slice(0, i).some((q, k) => q.minX < b.maxX && q.maxX > b.minX && q.minY < b.maxY && q.maxY > b.minY && a.rings[0].some((p) => pointInRing(p, ranked[k].a.rings[0])));
+    out.set(a, (on ? 0.042 : 0.018) + (0.004 * i) / ranked.length);
+  });
   return out;
 }
 
@@ -184,6 +191,24 @@ function areaY(a: Area, landuseY: Map<Area, number>): number {
   if (a.kind === 'plaza') return 0.08;
   if (a.kind === 'park') return 0.07;
   return landuseY.get(a) ?? 0.02;
+}
+
+/** Is a spot in or near the drivable area, where the ground is seen up close? By squares of 40 m. */
+function nearPlay(map: MapData): ((x: number, y: number) => boolean) | undefined {
+  const ring = map.playable;
+  if (!ring || !HILLS.on) return undefined;
+  const [s, b] = [40, ringBounds(ring)];
+  const [x0, y0] = [b.minX - 2 * s, b.minY - 2 * s];
+  const [nx, ny] = [Math.ceil((b.maxX - x0) / s) + 2, Math.ceil((b.maxY - y0) / s) + 2];
+  const cells = new Uint8Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const p: Point = [x0 + (i + 0.5) * s, y0 + (j + 0.5) * s];
+    cells[j * nx + i] = pointInRing(p, ring) || distanceToRing(p, ring) < 1.5 * s ? 1 : 0;
+  }
+  return (x, y) => {
+    const [i, j] = [Math.floor((x - x0) / s), Math.floor((y - y0) / s)];
+    return i >= 0 && j >= 0 && i < nx && j < ny && cells[j * nx + i] === 1;
+  };
 }
 
 /** Palette hex -> linear RGB for vertex colors. */
@@ -205,6 +230,8 @@ export interface CityMeshes {
   scenery: LayerChunk[];
   roads: LayerChunk[];
   ground: LayerChunk[];
+  /** The bare ground under all of it, level again far out. */
+  base: LayerChunk[];
   /** Concrete for flyovers and footbridges (deck edges, barriers, pillars), plus walls, fences and hedges. */
   structures: LayerChunk[];
   /** See-through outline along the playable edge, for the map view (the car's wall is invisible, in collision.ts). */
@@ -221,15 +248,24 @@ export interface CityMeshes {
   ms: number;
 }
 
-export function buildCity(map: MapData): CityMeshes {
+/** How much farther what lies on the hills may stray from them, by the works' detail (quality.ts): fewer triangles on Medium, a good part fewer on Low. */
+const COARSE = { full: 1, half: 1.5, plain: 2.2 };
+export function buildCity(map: MapData, detail: keyof typeof COARSE = 'full'): CityMeshes {
   const t0 = performance.now();
   const buildings = new ChunkedBuilder({ aux: true });
   const scenery = new ChunkedBuilder({ aux: true });
-  const roads = new ChunkedBuilder({ aux: true });
-  const ground = new ChunkedBuilder();
-  const edge = new MeshBuilder();
-  const fence = new MeshBuilder({ aux: true });
-  const structures = new ChunkedBuilder();
+  // How far each may stray from the hills (m): under half of what lies between it and the next layer.
+  const near = nearPlay(map);
+  // On hills they're many more triangles, so in smaller squares: more of what's off screen is skipped.
+  const k = COARSE[detail];
+  const size = HILLS.on ? CHUNK_SIZE / 2 : CHUNK_SIZE;
+  const roads = new ChunkedBuilder({ aux: true, hills: 0.007 * k, near }, size);
+  const ground = new ChunkedBuilder({ hills: 0.016 * k, near }, size);
+  const base = new ChunkedBuilder({ hills: 0.05 * k, near }, size);
+  const edge = new MeshBuilder({ hills: 0.1 });
+  const fence = new MeshBuilder({ aux: true, hills: 0.03 });
+  const structures = new ChunkedBuilder({ hills: 0.02 * k, near });
+  addBase(base);
 
   // Kamote Mode's parking decks stand in for their buildings (scene/ParkingDecks.tsx draws them).
   const decks = new Set(decksOf(map).map((d) => d.site.id));
@@ -247,7 +283,13 @@ export function buildCity(map: MapData): CityMeshes {
       colors.windows = windowCode(WINDOWS.office, variant, Math.floor(form.podium.height / FLOOR_HEIGHT), true);
       colors.towerWindows = windowCode(WINDOWS.glass, variant, Math.floor((b.h - form.podium.height) / FLOOR_HEIGHT));
     }
-    if (b.rings[0]?.length) addFormedBuilding((b.scenery ? scenery : buildings).at(b.rings[0][0]), b.rings, b.h - (b.minH ?? 0), colors, form, base);
+    if (!b.rings[0]?.length) continue;
+    const mb = (b.scenery ? scenery : buildings).at(b.rings[0][0]);
+    const floor = levelFloor(b.rings[0]);
+    mb.level = floor.y;
+    if (floor.drop > 0.02 && !b.minH) mb.foot = { base, drop: floor.drop + 0.2 };
+    addFormedBuilding(mb, b.rings, b.h - (b.minH ?? 0), colors, form, base);
+    mb.level = mb.foot = null;
   }
 
   const concrete = { color: col(PALETTE.concrete), underside: col(PALETTE.concreteUnder) };
@@ -281,7 +323,7 @@ export function buildCity(map: MapData): CityMeshes {
   }
 
   const out = {
-    props: propCells([...drawn.flatMap(roofProps), ...(map.fixtures ?? []).flatMap(fixtureProps)]),
+    props: propCells([...drawn.flatMap(onRoof), ...(map.fixtures ?? []).flatMap(fixtureProps)]),
     /** Tree models (Medium and High). */
     trees: propCells((map.trees ?? []).flatMap(treeModelProps)),
     /** Trunk plus one crown per tree (Low). */
@@ -290,6 +332,7 @@ export function buildCity(map: MapData): CityMeshes {
     scenery: scenery.build(),
     roads: roads.build(),
     ground: ground.build(),
+    base: base.build(),
     structures: structures.build(),
     edge: edge.build(),
     fence: fence.build(),
@@ -297,10 +340,39 @@ export function buildCity(map: MapData): CityMeshes {
   return {
     ...out,
     triangles:
-      buildings.triangleCount + scenery.triangleCount + roads.triangleCount + ground.triangleCount +
+      buildings.triangleCount + scenery.triangleCount + roads.triangleCount + ground.triangleCount + base.triangleCount +
       structures.triangleCount + edge.triangleCount + fence.triangleCount,
     ms: performance.now() - t0,
   };
+}
+
+/** A building's roof pieces, up on its level floor (everything drawn is lifted by the ground right under it). */
+const onRoof = (b: Building): Prop[] => {
+  const floor = levelFloor(b.rings[0] ?? []).y;
+  return roofProps(b).map((p) => (HILLS.on ? { ...p, base: p.base + floor - hillAt(p.x, p.y) } : p));
+};
+
+/** How far the bare ground reaches, past the haze (m), and how far it lies under the rest, so big areas don't flicker against it from far away. */
+const BASE = { far: 16000, y: -0.15, cell: 160 };
+/** The bare ground: laid over the hills where there are any, one big square round them. */
+function addBase(cells: ChunkedBuilder) {
+  const up: Vec3 = [0, 1, 0];
+  const white: RGB = [1, 1, 1];
+  const square = (x0: number, y0: number, x1: number, y1: number) => {
+    const mb = cells.at([(x0 + x1) / 2, (y0 + y1) / 2]);
+    const [a, b, c, d] = [to3(x0, y0, BASE.y), to3(x1, y0, BASE.y), to3(x1, y1, BASE.y), to3(x0, y1, BASE.y)];
+    mb.triangle(a, b, c, up, white);
+    mb.triangle(a, c, d, up, white);
+  };
+  const [w, h] = HILLS.on ? [(HILLS.nx - 1) * HILLS.s, (HILLS.ny - 1) * HILLS.s] : [0, 0];
+  const [x0, y0] = HILLS.on ? [HILLS.x0, HILLS.y0] : [0, 0];
+  const [nx, ny] = [Math.ceil(w / BASE.cell), Math.ceil(h / BASE.cell)];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) square(x0 + i * BASE.cell, y0 + j * BASE.cell, x0 + (i + 1) * BASE.cell, y0 + (j + 1) * BASE.cell);
+  const [x1, y1, f] = [x0 + nx * BASE.cell, y0 + ny * BASE.cell, BASE.far];
+  square(-f, -f, f, y0);
+  square(-f, y1, f, f);
+  square(-f, y0, x0, y1);
+  square(x1, y0, f, y1);
 }
 
 /** Groups props by grid cell (the cell of each prop's own position), in a stable order. */

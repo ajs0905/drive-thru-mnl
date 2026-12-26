@@ -5,12 +5,13 @@
  * moves (Sun.tsx), so a moving car would leave its shadow behind. Drawn here they follow
  * every frame, and show on Low too.
  *
- * Each is one flat square of 2 triangles, scaled to the car's footprint (`instanceMatrix` or
+ * Each is one square of 18 triangles laid on the ground, scaled to the car's footprint (`instanceMatrix` or
  * the mesh's own scale, in meters). The vertex shader grows it by the soft edge and the
  * fragment shader works out how far a pixel is from the footprint's rounded outline, so the
  * edge is equally soft all round whatever the car's size, with no texture.
  */
 import { BufferAttribute, BufferGeometry, ShaderMaterial } from 'three';
+import { HILL_GLSL, HILL_UNIFORMS } from './hillShader';
 import { LOOK_FRAGMENT, LOOK_UNIFORM, LOOK_VERTEX } from './look';
 
 /** Under the car: nearly black out to the wheels (and over the foot of the tires, so no light on the road catches them), gone a forearm past it (inner and reach: m from the outline). */
@@ -34,11 +35,19 @@ export const SHADOW_LIFT = { contact: 0.05, sun: 0.04 };
 /** The contact shadow is drawn after every light on the road (renderOrder 2): it stays dark under a car whatever shines round it. */
 export const OVER_LIGHTS = 3;
 
-/** A 1 x 1 m square on the ground, facing up. */
+/** A 1 x 1 m square on the ground, facing up, cut in 3 x 3 so it bends with a slope instead of sinking into it. */
+const CUTS = 3;
 export function shadowQuad(): BufferGeometry {
   const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array([-0.5, 0, -0.5, -0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 0, -0.5]), 3));
-  g.setIndex([0, 1, 2, 0, 2, 3]);
+  const [at, index]: number[][] = [[], []];
+  for (let i = 0; i <= CUTS; i++) for (let j = 0; j <= CUTS; j++) at.push(i / CUTS - 0.5, 0, j / CUTS - 0.5);
+  for (let i = 0; i < CUTS; i++) for (let j = 0; j < CUTS; j++) {
+    const a = i * (CUTS + 1) + j;
+    const b = a + CUTS + 1;
+    index.push(a, a + 1, b + 1, a, b + 1, b);
+  }
+  g.setAttribute('position', new BufferAttribute(new Float32Array(at), 3));
+  g.setIndex(index);
   return g;
 }
 
@@ -47,10 +56,11 @@ const n = (v: number) => v.toFixed(3);
 /** A flat shadow material: `vertex` sets vAt (m from the car's middle, in its frame), vHalf and the world point, `fragment` the darkness `a`. */
 function groundShadow(varyings: string, vertex: string, fragment: string, color: string): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms: { look: LOOK_UNIFORM },
+    uniforms: { look: LOOK_UNIFORM, ...HILL_UNIFORMS },
     vertexShader: `#include <common>
 #include <logdepthbuf_pars_vertex>
 ${LOOK_VERTEX}
+${HILL_GLSL}
 varying vec2 vAt;
 varying vec2 vHalf;
 varying float vFar;
@@ -64,6 +74,7 @@ void main() {
   vHalf = size * 0.5;
   ${vertex}
   vec3 world = place[3].xyz + place[0].xyz * (vAt.x / size.x) + place[2].xyz * (vAt.y / size.y);
+  world.y += hillAt(world.xz);
   vec4 mv = viewMatrix * vec4(world, 1.0);
   vFar = length(mv.xyz);
   gl_Position = projectionMatrix * mv;

@@ -41,7 +41,7 @@ flowchart LR
   RAW2 --> PIPE
   PA[data/playable-area.geojson<br/>drawn in geojson.io] --> PIPE
   RAW --> PIPE[Offline pipeline<br/>pipeline/*.ts, Node]
-  PIPE --> OUT[public/data/bgc.json<br/>3.69 MB, 879 KB gzipped]
+  PIPE --> OUT[public/data/bgc.json<br/>4.04 MB, 968 KB gzipped]
   PIPE --> QA[npm run qa<br/>map problem counts]
   OUT --> CDN[Vercel static hosting]
   CDN --> RT[Browser runtime<br/>React Three Fiber]
@@ -211,6 +211,7 @@ Details of each step and the data sources: [DATA.md](DATA.md).
 | `pillars[]` | Pillars under decks and posts under raised buildings: `p`, `top`, `size`, `rot`, and `cap` (the point under the deck an outrigger pillar's cap beam reaches to). Drawn and made solid as given. |
 | `parked[]` | Parked cars: `p` (center on the ground), `rot` (heading), `v` (model, index into `PARKED_MODELS` in `src/car/parked.ts`), `c` (paint, index into `PARKED_PAINTS`). Optional. |
 | `dressing[]` | Street and lot furniture, street lights, traffic lights and road signs: `k` (kind, sized in `src/geometry/dressing.ts`), `p` (for poles, the pole), `rot` (direction of its length; for poles, of the arm; signs face (-sin, cos) of it), `c` (paint for containers; for signs which face: the speed, an index into `SIGN_SPEEDS`, or a one-way arrow's side). Optional. |
+| `hills` | How high the ground lies (`x0`, `y0`, cell size `s`, `nx`, `ny`, `h` in cm, each row a height, a step, then how much every step changes). Every other height in the map is over it. Optional. |
 | `terrain`, `roadworks[]` | Where the ground lies lower than the streets: a height grid (`x0`, `y0`, cell size `s`, `nx`, `ny`, heights `h`) with the outline of the hole in the flat ground, and the loose pieces of the road works there. Optional. |
 | `district` | The area's region and name (`Metro Manila`, `Bonifacio Global City`), from the playable area's properties, shown on the full map. Optional. |
 | `stats` | Counts from the pipeline, shown in the HUD. |
@@ -313,6 +314,7 @@ flowchart LR
 - **Merged meshes per layer, split into 1.2 km grid cells**, not one per building or road: playable buildings, scenery buildings, roads, ground and bridge structures each become one mesh per cell (`src/geometry/chunks.ts`), with one shared material per layer. Rooftop details, street fixtures and trees are instanced per cell (`src/scene/Props.tsx`, one mesh per shape or tree model), the filler city per direction sector; walls and fences join the flyover concrete layer. Cells off screen or outside the shadow map's area are skipped, and props and trees farther than a tier-dependent distance are hidden. About **50 to 80 draw calls**. Colors are per vertex. See [ADR 0003](decisions/0003-merged-meshes-per-layer.md).
 - **Trade-off:** everything stays on the GPU, and cells are coarse. Tiles take this further: smaller cells, loaded and unloaded as the camera moves.
 - **Render on demand:** frames are drawn only when something changes (camera input, the camera settling, shadows catching up), so an idle view costs nothing. `?render=always` draws continuously, for benchmarks; driving will too.
+- **Hills** (`geometry/hills.ts`, `scene/hillShader.ts`, [ADR 0039](decisions/0039-hills-under-a-flat-world.md)): the world is flat for every rule in the game, and lifted onto the real ground when it's drawn. Merged meshes are laid over it when they're built; instanced and moving things, lights and shadows are lifted in the vertex shader; streets are level across (`pipeline/levelHills.ts`); the camera goes up with them.
 - **C5 by SM Aura** (`scene/C5Works.tsx`, `scene/civilMaterials.ts`, a chunk of its own): shapes swept along the real roads (`geometry/civil.ts`), one mesh per material and 320 m square. The pictures of asphalt, concrete, grass and pavers are painted by code when it loads. High has bumps, Medium and Low use the city's own ground material, and Low has fewer shapes.
 - **Layering without flicker:** flat layers sit at small fixed heights (ground 0.02 to 0.09 m, sidewalks 0.10 m, footpaths 0.12 m, gap patches 0.14 m, roads 0.18 to 0.22 m by class, zebra crossings 0.235 m: within a tire's tread of the flat ground the wheels stand on, 0.2 m) on top of a base plane at -0.15 m, plus polygon offset. Junction polygons replace overlapping road ends, so roads of different classes no longer fight at intersections.
 - **Style:** flat low-poly, vertex colors, no photo textures (C5's are painted by code).
@@ -449,6 +451,8 @@ One page each in [decisions/](decisions/):
 | [0036](decisions/0036-own-car-model.md) | Our own car model on Rapier's bodies, for the player, the cops, and traffic and parked cars once hit | Accepted |
 | [0037](decisions/0037-streets-below-street-level.md) | Streets below street level: heights by hand, a ground grid, its own collider | Accepted |
 | [0038](decisions/0038-merges-that-ease-in.md) | Merges that ease in: one rule for roads that join at a small angle | Accepted |
+| [0039](decisions/0039-hills-under-a-flat-world.md) | Hills under a flat world: drawn over the real ground, felt as forces | Accepted |
+| [0040](decisions/0040-a-handbrake-that-drags.md) | A handbrake that drags the tires instead of locking them | Accepted |
 
 ## 12. Roadmap through the architecture
 

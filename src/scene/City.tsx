@@ -7,6 +7,7 @@ import { createFenceMaterial, createOutlineMaterial } from './edgeMaterial';
 import { groundMaterial, openGround } from './groundMaterial';
 import { createRoadMaterial } from './roadMaterial';
 import { Props } from './Props';
+import { laid, LAID_DEPTH } from './hillShader';
 
 function toGeometry(arrays: LayerArrays, auxName = 'roadAux'): BufferGeometry {
   const g = new BufferGeometry();
@@ -33,18 +34,18 @@ function ChunkMesh({
   const geometry = useMemo(() => toGeometry(arrays, auxName), [arrays, auxName]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   if (arrays.position.length === 0) return null;
-  return <mesh geometry={geometry} material={material} castShadow={cast} receiveShadow />;
+  return <mesh geometry={geometry} material={material} castShadow={cast} receiveShadow customDepthMaterial={LAID_DEPTH} />;
 }
 
 /** The playable edge: the fence on the ground, and the see-through outline for the map view (fades out up close). */
 function Edge({ outline, fence, showOutline }: { outline: LayerArrays; fence: LayerArrays; showOutline: boolean }) {
   const geometries = useMemo(() => ({ outline: toGeometry(outline), fence: toGeometry(fence, 'edgeAux') }), [outline, fence]);
-  const materials = useMemo(() => ({ outline: createOutlineMaterial(), fence: createFenceMaterial() }), []);
+  const materials = useMemo(() => ({ outline: laid(createOutlineMaterial()), fence: laid(createFenceMaterial()) }), []);
   useEffect(() => () => Object.values(geometries).forEach((g) => g.dispose()), [geometries]);
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
   return (
     <>
-      {fence.position.length > 0 && <mesh geometry={geometries.fence} material={materials.fence} castShadow receiveShadow />}
+      {fence.position.length > 0 && <mesh geometry={geometries.fence} material={materials.fence} castShadow receiveShadow customDepthMaterial={LAID_DEPTH} />}
       {outline.position.length > 0 && <mesh geometry={geometries.outline} material={materials.outline} renderOrder={10} visible={showOutline} />}
     </>
   );
@@ -54,12 +55,12 @@ function Edge({ outline, fence, showOutline }: { outline: LayerArrays; fence: La
 function useMaterials(terrain?: Terrain) {
   const materials = useMemo(
     () => ({
-      buildings: createBuildingMaterial(),
-      roads: createRoadMaterial(),
+      buildings: laid(createBuildingMaterial()),
+      roads: laid(createRoadMaterial()),
       // Small polygon offsets so land use never flickers against roads drawn over it.
-      ground: openGround(groundMaterial(new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })), terrain),
-      base: openGround(groundMaterial(new MeshLambertMaterial({ color: PALETTE.baseGround })), terrain),
-      structures: groundMaterial(new MeshLambertMaterial({ vertexColors: true })),
+      ground: openGround(laid(groundMaterial(new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }))), terrain),
+      base: openGround(laid(groundMaterial(new MeshLambertMaterial({ color: PALETTE.baseGround }))), terrain),
+      structures: laid(groundMaterial(new MeshLambertMaterial({ vertexColors: true }))),
     }),
     [terrain],
   );
@@ -73,6 +74,7 @@ export function City({
   propsDistance,
   treeDistance,
   treeModels,
+  detail,
   showEdgeOutline = true,
 }: {
   map: MapData;
@@ -80,25 +82,20 @@ export function City({
   propsDistance: number;
   treeDistance: number;
   treeModels: boolean;
+  /** Fewer triangles on the hills (Low). */
+  detail: Parameters<typeof buildCity>[1];
   /** The see-through edge outline (map view; hidden while driving). */
   showEdgeOutline?: boolean;
 }) {
-  const meshes = useMemo(() => buildCity(map), [map]);
+  const meshes = useMemo(() => buildCity(map, detail), [map, detail]);
   const materials = useMaterials(map.terrain);
   useEffect(() => onBuilt?.(meshes), [meshes, onBuilt]);
 
-  const b = map.bounds;
-  // Big enough to reach past the haze, so the ground fades into the sky.
-  const size = Math.max(b.maxX - b.minX, b.maxY - b.minY) + 30000;
-  const cx = (b.minX + b.maxX) / 2;
-  const cz = -(b.minY + b.maxY) / 2;
-
   return (
     <group>
-      {/* Base ground sits a bit below 0 so big land-use areas don't flicker against it from far away. */}
-      <mesh rotation-x={-Math.PI / 2} position={[cx, -0.15, cz]} material={materials.base} receiveShadow>
-        <planeGeometry args={[size, size]} />
-      </mesh>
+      {meshes.base.map((c) => (
+        <ChunkMesh key={`f${c.key}`} arrays={c.arrays} material={materials.base} />
+      ))}
       {meshes.ground.map((c) => (
         <ChunkMesh key={`g${c.key}`} arrays={c.arrays} material={materials.ground} />
       ))}

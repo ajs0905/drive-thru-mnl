@@ -76,6 +76,7 @@ import { type FindReset, type ResetPose } from '../car/vehicle';
 import type { GameSession } from '../game/session';
 import { COP_HP, smokeStage } from '../kamote/takedowns';
 import { type Unit } from '../kamote/units';
+import { flatten, onHills } from './hillShader';
 import { contactShadow, placeShadow, placeSunShadow, prepareCarModel, setBrakeLights, setLampFlash, setReverseLights, sitOnRoad, sunShadowMesh, updateHalos, updateSirens, type CarModel } from './carModel';
 import { CarSurroundings } from './carSurroundings';
 import { lampsOn } from './lightMaterials';
@@ -129,7 +130,7 @@ export function CopCar({
   const [nearGltf, farGltf] = useLoader(GLTFLoader, [spec.model, spec.farModel ?? spec.model].map((m) => `${import.meta.env.BASE_URL}${m}`));
   const { models, lod } = useMemo(() => {
     const [near, far] = [nearGltf, farGltf].map((g) => sitOnRoad(prepareCarModel(g.scene, false, spec.blueSirens), OLD_PHYSICS ? null : spec));
-    const l = new LOD();
+    const l = onHills(new LOD());
     l.addLevel(near.root, 0);
     l.addLevel(far.root, nearest);
     return { models: [near, far], lod: l };
@@ -192,7 +193,7 @@ export function CopCar({
       });
     }
     at.fwd.set(0, 0, 1).applyQuaternion(at.quat);
-    const facing = at.fwd.dot(at.toCamera.copy(state.camera.position).sub(at.cop).normalize());
+    const facing = at.fwd.dot(at.toCamera.copy(flatten(state.camera.position)).sub(at.cop).normalize());
     const lights = made.lights;
     // Smoke off the hood as it loses HP; a burst and the thickest once it's disabled.
     const hood = at.from.copy(at.fwd).multiplyScalar(spec.halfExtents[2] * 0.6).add(at.cop);

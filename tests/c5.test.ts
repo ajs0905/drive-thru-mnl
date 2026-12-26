@@ -62,8 +62,8 @@ describe('C5 in its cut', () => {
   const through = (part: C5Part, car: keyof typeof PLAYER_CARS = 'hot-hatch') => {
     const line = partLine(parts, part).filter((p) => pointInRing(p, map.playable!));
     const l = new Line(line);
-    const [a, b] = [l.point(20, 1.5), l.point(24, 1.5)];
-    const points = line.map((_, i) => l.point(l.at[i], 1.5));
+    const [a, b] = [l.point(20, 1), l.point(24, 1)];
+    const points = line.map((_, i) => l.point(l.at[i], 1));
     const route = new Line(points);
     const start = parts.filter((r) => r.part === part).map((r) => ({ r, f: new Line(r.points).find(a) })).sort((x, y) => Math.abs(x.f.o) - Math.abs(y.f.o))[0];
     const sim = createSim(RAPIER, map, startAt(a, Math.atan2(b[1] - a[1], b[0] - a[0]), PLAYER_CARS[car], false, heightOn(start.r, new Line(start.r.points), start.f.u)), PLAYER_CARS[car]);

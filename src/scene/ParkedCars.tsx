@@ -16,6 +16,7 @@
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { BufferAttribute, Color, Euler, Frustum, InstancedMesh, Matrix4, Quaternion, Sphere, Vector3, type Camera } from 'three';
+import { inSight } from './hillShader';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PARKED_MODELS, PARKED_PAINTS } from '../car/parked';
 import { parkedCarShape } from '../geometry/parkedCarShape';
@@ -150,7 +151,7 @@ const sphere = new Sphere(new Vector3(), VIEW_MARGIN);
 function viewOf(camera: Camera): (x: number, z: number) => boolean {
   camera.updateMatrixWorld();
   frustum.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  return (x, z) => frustum.intersectsSphere(sphere.set(sphere.center.set(x, 1, z), VIEW_MARGIN));
+  return (x, z) => inSight(frustum, sphere.set(sphere.center.set(x, 1, z), VIEW_MARGIN));
 }
 
 const m4 = new Matrix4();

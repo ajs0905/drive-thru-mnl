@@ -82,6 +82,8 @@ export function AboutPage({ closing, onClose }: { closing: boolean; onClose: () 
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           OpenStreetMap contributors
         </a>
+        <br />
+        Ground heights produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved
         <br />v{APP_VERSION}
       </p>
     </Page>

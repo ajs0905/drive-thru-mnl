@@ -4,7 +4,7 @@
  * With shadows on, the shadow map covers a square around where the camera is looking
  * (the controls' target), sized by how far away the camera is, so close-ups get
  * sharp shadows and overviews still get some. The square moves in whole shadow-map
- * texels, which keeps shadow edges from crawling as the camera pans. The city doesn't
+ * texels, seen from the sun, which keeps shadow edges from crawling as the camera pans or goes uphill. The city doesn't
  * move, so the shadow map is only re-rendered when that square moves or resizes, and
  * while the camera keeps moving at most every `shadowEvery` frames (the light stays
  * put in between, so shadows don't slide). The same goes for the sun moving across the sky.
@@ -15,7 +15,7 @@ import { useEffect, useMemo } from 'react';
 import { DirectionalLight, HemisphereLight, SRGBColorSpace, Vector3, type Camera } from 'three';
 import { LIGHT_DIR, LOOK } from './look';
 import { WEATHER } from './weather';
-import { normalBiasFor, shadowHalfSize, snapToTexel } from './shadowFrame';
+import { normalBiasFor, shadowHalfSize, snapToMap } from './shadowFrame';
 
 const SUN_DISTANCE = 2500;
 /** Lightning: how much it adds to the light from all round, by day and at night. No light of its own: shadows drawn again for a flash would stutter. */
@@ -83,17 +83,16 @@ function useSun(shadowMap: number, shadowEvery: number) {
         shown.x = NaN; // drawn afresh when the sun is back
         return false;
       }
-      focus.x = snapToTexel(focus.x, half, shadowMap);
-      focus.z = snapToTexel(focus.z, half, shadowMap);
       const resized = Math.abs(half - shown.half) > half * 0.05;
-      const moved = focus.x !== shown.x || focus.z !== shown.z;
+      const newHalf = resized ? half : shown.half;
+      const [x, z] = snapToMap(focus, LIGHT_DIR, newHalf, shadowMap);
+      const moved = x !== shown.x || z !== shown.z;
       const turned = shown.dir.dot(LIGHT_DIR) < TURNED;
       if (!resized && !moved && !turned) return false;
       // Throttled while moving: the light stays where its shadow map was rendered until the next update.
       if (clock.frame - shown.frame < shadowEvery) return true;
-      const newHalf = resized ? half : shown.half;
       place(newHalf);
-      Object.assign(shown, { half: newHalf, x: focus.x, z: focus.z, frame: clock.frame });
+      Object.assign(shown, { half: newHalf, x, z, frame: clock.frame });
       shown.dir.copy(LIGHT_DIR);
       light.shadow.needsUpdate = true;
       return false;

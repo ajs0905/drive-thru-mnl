@@ -10,6 +10,7 @@ import { downloadShare, loadMap, type MapSource } from './map/loadMap';
 import { BACKDROP, BACKDROP_PORTRAIT, LOADING_MAP, PORTRAIT_QUERY, backdropReady } from './ui/backdrop';
 import type { MapData } from './map/types';
 import { City } from './scene/City';
+import { showHills } from './scene/hillShader';
 import { Dressing } from './scene/Dressing';
 import { Debris } from './scene/Debris';
 import { DebrisStore } from './scene/breakaway';
@@ -19,7 +20,6 @@ import { stallCars } from './car/parked';
 import { propItem } from './scene/deckProps';
 import { ParkedCars } from './scene/ParkedCars';
 import { ParkedPoses } from './scene/parkedPoses';
-import { Roadblocks } from './scene/Roadblocks';
 import { roadblocksFor } from './geometry/roadblocks';
 import { PALETTE, ROAD_Y, type CityMeshes } from './scene/cityGeometry';
 import { initialGraphics, graphicsName, presetGraphics, presetOf, saveGraphics, settingsOf, type Graphics } from './scene/graphics';
@@ -58,6 +58,7 @@ const loadResults = () => import('./ui/results/Results');
 const Results = lazy(loadResults);
 // Kamote Mode's parking decks, drawn once the city is up (their meshes and textures are made on the spot).
 const ParkingDecks = lazy(() => import('./scene/ParkingDecks'));
+const Roadblocks = lazy(() => import('./scene/Roadblocks').then((m) => ({ default: m.Roadblocks })));
 const C5Works = lazy(() => import('./scene/C5Works'));
 const Drive = lazy(loadDrive);
 
@@ -74,6 +75,8 @@ const DRIVE_CAR = carFromLink(PARAMS.get('drive'));
 const COP_LINEUP = PARAMS.has('cops');
 /** For testing: `?at=c5` starts on C5's service road by SM Aura, a little before the road works (car/spots.ts). */
 const START_AT = PARAMS.get('at');
+/** For testing: `?hills=0.5` halves the ground's hills, `?hills=0` is flat. */
+const HILLS_SHARE = PARAMS.has('hills') ? Number(PARAMS.get('hills')) || 0 : 1;
 /** For testing Kamote Mode's chase: `?chase` starts one a moment after driving starts (as Go live in KamoteCam does), `?chase=5` at that alert level. 0: none. */
 const AUTO_CHASE = PARAMS.has('chase') ? Math.max(1, Number(PARAMS.get('chase')) || 1) : 0;
 /** For testing: `?rain` rains from the start, `?rain=heavy` harder, `?rain=coming` with the clouds first (scene/weather.ts). */
@@ -330,6 +333,7 @@ export default function App() {
       .then(({ map, source }) => {
         if (stale) return;
         // Kamote Mode: nothing in the way of the parking decks' entrances.
+        showHills(map.hills, HILLS_SHARE);
         setState({ status: 'ready', map: clearEntrances(map), source });
         if (source === 'sample') console.warn('Sample data. Run `npm run pipeline` for the real map.');
         // The loading screen first: the build keeps the page too busy to paint for a while.
@@ -682,7 +686,7 @@ export default function App() {
   const world = useMemo(
     () => (
       <>
-        {map && buildNow && <City map={map} onBuilt={onBuilt} propsDistance={settings.propsDistance} treeDistance={settings.treeDistance} treeModels={settings.treeModels} showEdgeOutline={mapView} />}
+        {map && buildNow && <City map={map} onBuilt={onBuilt} propsDistance={settings.propsDistance} treeDistance={settings.treeDistance} treeModels={settings.treeModels} detail={settings.works} showEdgeOutline={mapView} />}
         {map?.terrain && buildNow && (
           <Suspense fallback={null}>
             <C5Works map={map} detail={settings.works} />

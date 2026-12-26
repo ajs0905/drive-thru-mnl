@@ -11,6 +11,8 @@ import { createProjection, MAP_SCALE } from '../src/geo/projection';
 import type { MapData, Point, Ring } from '../src/map/types';
 import { clipToPlayable } from './clip';
 import { correctHeights } from './corrections';
+import { hillGrid, type GroundFile } from './hills';
+import { levelHills } from './levelHills';
 import { elevateRoads } from './elevation';
 import { levelRoads, settleFurniture } from './levels';
 import { layerRoads } from './roadLayers';
@@ -169,6 +171,8 @@ map = { ...map, dressing: [...(map.dressing ?? []), ...sidewalks.dressing], stat
 const signs = placeSigns(map);
 map = { ...map, dressing: [...(map.dressing ?? []), ...signs.dressing], stats: { ...map.stats, signs: signs.stats } };
 if (levelled.terrain) map = settleFurniture({ ...map, terrain: levelled.terrain });
+// The hills go in last: every other height is over them.
+if (playablePath && existsSync('data/ground.json')) map = { ...map, hills: hillGrid(levelHills(readJson<GroundFile>('data/ground.json'), map)) };
 if (map.stats.clip) {
   const sceneryLeft = cleared.buildings.filter((b) => b.scenery).length;
   map.stats.clip = { ...map.stats.clip, playableBuildings: cleared.buildings.length - sceneryLeft, sceneryBuildings: sceneryLeft };

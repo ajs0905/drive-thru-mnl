@@ -11,6 +11,7 @@
  * applied there too, as the last step, with no extra pass.
  */
 import { Color, ShaderChunk, ShaderLib, Vector3, type Material, type WebGLProgramParametersWithUniforms } from 'three';
+import './hillShader';
 import { direction, mixLooks, STUDIO, SUNSET_BEARING, type LiveLook, type Look, type Rgb } from './looks';
 
 /** Where things are in the array (each is three numbers). */

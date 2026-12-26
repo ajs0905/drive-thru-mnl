@@ -9,7 +9,7 @@
  * neighbouring cell is still culled correctly.
  */
 import type { Point } from '../map/types';
-import { MeshBuilder } from './meshBuilder';
+import { MeshBuilder, type BuilderOptions } from './meshBuilder';
 
 export const CHUNK_SIZE = 1200;
 
@@ -24,10 +24,10 @@ export interface Chunk<T> {
 
 export class ChunkedBuilder {
   private builders = new Map<string, MeshBuilder>();
-  private readonly opts: { aux?: boolean };
+  private readonly opts: BuilderOptions;
   private readonly size: number;
 
-  constructor(opts: { aux?: boolean } = {}, size = CHUNK_SIZE) {
+  constructor(opts: BuilderOptions = {}, size = CHUNK_SIZE) {
     this.opts = opts;
     this.size = size;
   }

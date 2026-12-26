@@ -7,6 +7,7 @@ Where the map comes from and what the pipeline does to it. For how this fits int
 | What | Where | License |
 | --- | --- | --- |
 | Roads, buildings, land use, water; walls, fences, trees, gates | [OpenStreetMap](https://www.openstreetmap.org), exported with [overpass-turbo](https://overpass-turbo.eu) | [ODbL](https://www.openstreetmap.org/copyright). Shown as "© OpenStreetMap contributors" in the game and README. |
+| Ground heights | [Copernicus DEM](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM) (GLO-90), read at 284 spots through [Open-Meteo](https://open-meteo.com) | Free license with a notice (in the README's credits and on the game's How It's Built page); Open-Meteo: CC BY 4.0 |
 | Playable area outline | Drawn by hand in [geojson.io](https://geojson.io) | Part of this repo |
 
 ODbL lets us use and adapt the data, including in a public project, as long as it's attributed and the processed database is shared under the same license.
@@ -20,7 +21,8 @@ ODbL lets us use and adapt the data, including in a public project, as long as i
 | [`data/barriers.overpassql`](../data/barriers.overpassql) | Second query, same box: walls, fences, hedges, guard rails, gates, booms, bollards, trees, and traffic signals |
 | `data/raw/bgc-barriers.geojson` | Its raw export (550 KB, 1,634 features). Optional: without it the map has no walls or trees. |
 | [`data/playable-area.geojson`](../data/playable-area.geojson) | 15-point polygon around BGC, 3.51 km². Where the car can drive. Its `region` and `district` properties name the area for the full map's header (`district` in the map data). |
-| `public/data/bgc.json` | The processed map the game loads (3.69 MB, 879 KB gzipped). Generated: don't edit by hand. |
+| [`data/ground.json`](../data/ground.json) | The ground's height (cm, over a middle level) every 20 m, rows from south to north. Worked out once, see [Ground](#ground). |
+| `public/data/bgc.json` | The processed map the game loads (4.04 MB, 968 KB gzipped). Generated: don't edit by hand. |
 | `public/data/sample.json` | Tiny map built from the test fixture, used when `bgc.json` is missing |
 | `data/qa-baseline.json` | Accepted map QA counts; CI fails if a count goes above it |
 
@@ -211,6 +213,17 @@ Stop, one-way and speed limit signs on a 2.75 m post, as dressing, so they're dr
 - **Speed limit** on the avenues, 22 m past a junction on the right-hand curb, facing the traffic leaving it, longest roads first and at most one per direction within 260 m, on roads at least 60 m long. The speed is the road's tag, else 60 km/h on primary and trunk roads and 40 on the rest, rounded down to a sign there is (20, 30, 40, 50, 60, 80).
 - A sign slides up to 6 m further along the curb where it would stand in a road (a driveway's mouth included, 0.6 m kept), on a footpath, in a building or junction paving, against a wall, beside a crossing's band, outside the playable area, or crowd other furniture or a parked car (0.4 m kept). Placed last, so it keeps clear of everything else.
 - Result: 271 stop signs, 221 one-way signs and 60 speed limit signs (skipped: a speed limit sign already within 260 m 55, stop signs on roads too short to slide along 34, another road 31, and a few outside the playable area, in buildings, at crossings and on footpaths).
+
+## Ground
+
+`data/ground.json` goes into the map as `hills`, the last step of the build (`pipeline/hills.ts`, rows written as changes from step to step, which pack smallest). It isn't part of the export: it was worked out once, from readings of the Copernicus elevation model.
+
+- **Read in the open.** The model is a surface: rooftops and trees count as ground. So it was read at 235 spots on roads and open lots away from tall buildings, plus 49 farther out.
+- **Smoothed.** A smooth surface through the readings, on which what sticks up counts for less. Half the readings are within 1.7 m of it, 90% within 5.6 m.
+- **By hand:** High Street evened out with the blocks round it (a dip in the readings there isn't real); C5 level from side to side, since its cut has its own heights; the five parking decks level.
+- **Stretched** 1.2 times like the map, then 2.6 times steeper than real, with the steepest parts eased. Why: [ADR 0039](decisions/0039-hills-under-a-flat-world.md).
+
+- **Leveled across the roads** (`pipeline/levelHills.ts`, every build): a street along a hillside would lean, so the ground is worked out again every 10 m to be level from sidewalk to sidewalk, bend gently along each road, and stay as steep along it as it was. A smaller road gives way where a bigger one crosses; C5's works and the parking decks keep their ground. Half the spots on the roads lean under 0.3%, 95% under 2.3%.
 
 ## Projection
 

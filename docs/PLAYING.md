@@ -9,7 +9,7 @@ Related: [README](../README.md), [ARCHITECTURE.md](ARCHITECTURE.md) (how each pa
 | Action | Keyboard | Phone (held sideways) |
 | --- | --- | --- |
 | Drive | W A S D or the arrow keys (hold the brake to stop, keep holding to reverse) | Steering arrows bottom left, brake and gas bottom right |
-| Handbrake and drift | Space (tap it mid-turn, stay on the gas to hold the slide; held going straight it stops the car about as fast as the brake) | Handbrake button above the speedometer |
+| Handbrake and drift | Space (pull it in a turn: the tail steps out, the car slows as it slides, and straightens up when you let go; held going straight it slows the car hard) | Handbrake button above the speedometer |
 | Look back | Hold L | Hold the BACK button above the gas |
 | Reset the car | R (also after two seconds stuck upside down) | RESET button beside the pedals |
 | Map | M | Tap the minimap |
@@ -122,6 +122,7 @@ Added to the address, for development and bug reports:
 | `?time=day`, `?time=sunset`, `?time=night` | Hold a time of day, whatever the setting says |
 | `?rain`, `?rain=heavy`, `?rain=coming` | Rain from the start (a shower or a downpour), or with the clouds still on their way. It doesn't stop |
 | `?render=always` | Draw every frame, even when nothing changes |
+| `?hills=0.5`, `?hills=0` | Half the hills, or flat ground (drawing and driving) |
 | `?at=c5` | Start on the service road above C5, by SM Aura, 120 m before the road works you can jump down from |
 | `?drive=mnl12` | Drive another car than the one picked, for testing (owned or not, nothing is bought), by its number: `mnl01`, `mnl06`, `mnl09`, `mnl10`, `mnl11`, `mnl12`, `mnl13` or `mnl14` (their ids, like `supercar`, work too), or a Kamote Mode cop car: `patrol-sedan`, `patrol-hatch`, `highway-sedan`, `light-suv`, `heavy-suv`, `ram-pickup` or `armored-truck` |
 | `?chase` | Start a Kamote Mode chase a moment after driving starts (as Go live in KamoteCam does): a patrol car comes after you from behind. `?chase=5` starts at that alert level (the manhunt without the 20 minutes) |

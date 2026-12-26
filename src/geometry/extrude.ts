@@ -68,6 +68,7 @@ export function decodeWindows(code: number): { kind: number; variant: number; fl
  * [meters along this wall, meters above the base, wall length, windows].
  */
 export function addWalls(mb: MeshBuilder, ring: Ring, base: number, top: number, color: RGB, windows = 0) {
+  const down = mb.foot?.base === base ? mb.foot.drop : 0;
   for (let i = 0; i < ring.length; i++) {
     const [ax, ay] = ring[i];
     const [bx, by] = ring[(i + 1) % ring.length];
@@ -77,12 +78,12 @@ export function addWalls(mb: MeshBuilder, ring: Ring, base: number, top: number,
     if (len < 1e-6) continue;
     // Outward = right of the edge direction in map space: (dy, -dx). In three.js: (dy, 0, dx).
     const n: Vec3 = [dy / len, 0, dx / len];
-    const a0 = to3(ax, ay, base);
-    const b0 = to3(bx, by, base);
+    const a0 = to3(ax, ay, base - down);
+    const b0 = to3(bx, by, base - down);
     const a1 = to3(ax, ay, top);
     const b1 = to3(bx, by, top);
     const h = top - base;
-    const [u0, u1, v0, v1]: Vec4[] = [[0, 0, len, windows], [len, 0, len, windows], [0, h, len, windows], [len, h, len, windows]];
+    const [u0, u1, v0, v1]: Vec4[] = [[0, -down, len, windows], [len, -down, len, windows], [0, h, len, windows], [len, h, len, windows]];
     mb.triangle(a0, b0, b1, n, color, [u0, u1, v1]);
     mb.triangle(a0, b1, a1, n, color, [u0, v1, v0]);
   }
