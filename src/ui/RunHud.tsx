@@ -1,16 +1,16 @@
 /**
- * What's going on, on the HUD. In the middle of the top, under the street's sign:
+ * What's going on, on the HUD, at the middle of the top: one bar, the street's sign hanging
+ * under it, then the notes.
  *
- * - A cargo run's strip: the drop-off, the clock against the time to beat, the cargo, the
- *   violations against how many alert the cops, and a button to end the run. What a crash cost pops under it ("-12% CARGO").
- * - Notes that drop in and go: COPS ALERTED after a run with violations (with the time left
+ * - On a cargo run the bar has the drop-off, the violations against how many alert the cops,
+ *   the clock against the time to beat, the cargo, and a button to end the run. What a crash cost pops under it ("-12% CARGO").
+ * - In a chase it has its time, the alert level, how many cops are after the player, and how
+ *   it's going: BUSTED while a cop sees the player, EVADE while losing them, COOLDOWN while they search.
+ * - Notes drop in and go: COPS ALERTED after a run with violations (with the time left
  *   to lay low), a new alert level, an ambush ahead, a disabled cop car, and the violations
  *   that count (what each adds to the alert level, or the time it adds to laying low).
  *
- * In a chase, the LIVE card (its time, the alert level, how many cops are after the player) by the
- * minimap on a phone and at the top left on a computer; one bar at the bottom, BUSTED while
- * a cop sees the player, EVADE while losing them, COOLDOWN while they search; and a faint
- * red tint while a cop sees the player. And the countdown, GO! and CHECKPOINT over the road.
+ * And a faint red tint while a cop sees the player, the countdown, GO! and CHECKPOINT over the road.
  *
  * Re-renders only when the game session says something changed (a few times a second while
  * a run or a chase is on).
@@ -29,7 +29,7 @@ import './hud.css';
 /** Seconds of COPS ALERTED that the rule under it shows for, and the most notes at once. */
 const LAY_LOW_HINT = 6;
 const MOST_NOTES = 2;
-/** The LIVE card's bars: one for each alert level but the last. The manhunt isn't on the card until it starts. */
+/** The alert level's bars: one for each level but the last. The manhunt isn't there until it starts. */
 const LEVELS = Array.from({ length: TOP_LEVEL - 1 }, (_, i) => i + 1);
 
 type Color = 'orange' | 'red' | 'green';
@@ -45,88 +45,88 @@ function Note({ color, tag, role = 'status', children }: { color: Color; tag: st
   );
 }
 
-/** The bottom bar of a chase. */
+/** How a chase is going. */
 function barOf(chase: ChaseState): { kind: string; label: string; fill: number } {
   if (chase.seen) return { kind: 'busted', label: 'BUSTED', fill: chase.bust };
   if (chase.cooling) return { kind: 'cooldown', label: 'COOLDOWN', fill: chase.cooldown };
   return { kind: 'evade', label: 'EVADE', fill: chase.evade };
 }
 
-/** The LIVE card and the bar. They stay as they were under the stamp when the chase ends. */
-function ChaseHud({ game, chase }: { game: GameSession; chase: ChaseState }) {
+/** A chase's bar. It stays as it was under the stamp when the chase ends. */
+function ChaseBar({ game, chase }: { game: GameSession; chase: ChaseState }) {
   // The result's pictures and font, so the stamp comes down whole.
   useEffect(preloadResults, []);
   const units = game.units.active.length;
-  const bar = barOf(chase);
+  const now = barOf(chase);
   return (
-    <>
-      <div className={game.chasing && chase.seen ? 'chase-tint seen' : 'chase-tint'} aria-hidden="true" />
-      <div className="live" role="status" aria-label={`${chase.level === TOP_LEVEL ? 'Manhunt' : `Alert level ${chase.level}`}, ${units} ${units === 1 ? 'unit' : 'units'}`}>
-        <div className="live-top">
-          <i />
-          <b className="caps">LIVE</b>
-          <span className="caps">{clock(chase.time)}</span>
-        </div>
-        {chase.level === TOP_LEVEL ? (
-          // In place of the level and its bars.
-          <b className="live-manhunt">MANHUNT</b>
-        ) : (
-          <>
-            <b>{`ALERT ${chase.level}`}</b>
-            {/* The levels reached are full; the next one fills with the heat toward it. */}
-            <div className="live-bars">
-              {LEVELS.map((n) => (
-                <i key={n}>
-                  <i style={{ transform: `scaleX(${n <= chase.level ? 1 : n === chase.level + 1 ? heatFill(chase).toFixed(3) : 0})` }} />
-                </i>
-              ))}
-            </div>
-          </>
-        )}
-        <div className="live-cops">
-          <CopCar />
+    <div className={`bar chase ${now.kind}`} role="status" aria-label={`${chase.level === TOP_LEVEL ? 'Manhunt' : `Alert level ${chase.level}`}, ${units} ${units === 1 ? 'unit' : 'units'}, ${now.label} ${Math.round(now.fill * 100)}%`}>
+      <span className="bar-tag">
+        <b>LIVE</b>
+        <b>{clock(chase.time)}</b>
+      </span>
+      {chase.level === TOP_LEVEL ? (
+        // In place of the level and its bars.
+        <span className="bar-alert manhunt">
+          <b>MANHUNT</b>
+        </span>
+      ) : (
+        <span className="bar-alert">
+          <b>{`ALERT ${chase.level}`}</b>
+          {/* The levels reached are full; the next one fills with the heat toward it. */}
+          <span className="bar-levels">
+            {LEVELS.map((n) => (
+              <i key={n}>
+                <i style={{ transform: `scaleX(${n <= chase.level ? 1 : n === chase.level + 1 ? heatFill(chase).toFixed(3) : 0})` }} />
+              </i>
+            ))}
+          </span>
+        </span>
+      )}
+      <span className="bar-cops">
+        <CopCar />
+        <b>
           <em key={units} className={game.unitsChange > 0 ? 'up' : game.unitsChange < 0 ? 'down' : ''}>
             {units}
           </em>
-        </div>
-      </div>
-      <div className={`chase-bar ${bar.kind}`} role="status" aria-label={`${bar.label} ${Math.round(bar.fill * 100)}%`}>
-        <b>{bar.label}</b>
-        <i>
-          <i style={{ transform: `scaleX(${bar.fill.toFixed(3)})` }} />
-        </i>
-      </div>
-    </>
+        </b>
+      </span>
+      <span className="bar-now">
+        <b>{now.label}</b>
+      </span>
+      <i className="bar-fill">
+        <i style={{ transform: `scaleX(${now.fill.toFixed(3)})` }} />
+      </i>
+    </div>
   );
 }
 
-/** A run's strip. Its X asks whether to end the run (a popup, App.tsx). */
-function RunStrip({ game, run, onEnd }: { game: GameSession; run: RunState; onEnd: () => void }) {
+/** A run's bar. Its X asks whether to end the run (a popup, App.tsx). */
+function RunBar({ game, run, onEnd }: { game: GameSession; run: RunState; onEnd: () => void }) {
+  const broke = game.runViolations;
   return (
     <>
-      <div className="strip">
-        <span className="strip-tag">
+      <div className="bar run">
+        <span className="bar-tag">
           <TypeIcon type={run.def.type} size={16} />
-          <b className="caps strip-word">DROP-OFF</b>
         </span>
-        <b className="strip-place">{game.place(run.def.to)?.name}</b>
-        <span className={run.time > run.target ? 'strip-time late' : 'strip-time'}>
-          <b>{clock(run.time)}</b> / {clock(run.target)}
+        <span className="bar-place">
+          <b>{game.place(run.def.to)?.name}</b>
+          <small className={broke >= LAY_LOW.from ? 'low' : ''}>Violations {broke < LAY_LOW.from ? `${broke}/${LAY_LOW.from}` : broke}</small>
         </span>
-        <span className={run.integrity < 35 ? 'strip-cargo low' : 'strip-cargo'} aria-label={`Cargo ${Math.round(run.integrity)}%`}>
-          <i>
-            <i style={{ transform: `scaleX(${(run.integrity / 100).toFixed(3)})` }} />
-          </i>
+        <span className={run.time > run.target ? 'bar-time low' : 'bar-time'}>
+          <b>{clock(run.time)}</b>
+          <small>/ {clock(run.target)}</small>
+        </span>
+        <span className={run.integrity < 35 ? 'bar-cargo low' : 'bar-cargo'} aria-label={`Cargo ${Math.round(run.integrity)}%`}>
           <b>{Math.round(run.integrity)}%</b>
         </span>
-        <span className={game.runViolations >= LAY_LOW.from ? 'strip-broke low' : 'strip-broke'}>
-          Violations{' '}
-          <b key={game.runViolations}>{game.runViolations < LAY_LOW.from ? `${game.runViolations}/${LAY_LOW.from}` : game.runViolations}</b>
-        </span>
         {/* Never focused: the space bar (the handbrake) would press it again. */}
-        <button type="button" className="strip-end" aria-label="End the run" title="End the run" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={onEnd}>
+        <button type="button" className="bar-end" aria-label="End the run" title="End the run" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={onEnd}>
           <Close color="#4b5866" />
         </button>
+        <i className={run.integrity < 35 ? 'bar-fill low' : 'bar-fill'}>
+          <i style={{ transform: `scaleX(${(run.integrity / 100).toFixed(3)})` }} />
+        </i>
       </div>
       {game.cargoHit && (
         <b className="cargo-hit" key={game.cargoHit.key}>
@@ -137,7 +137,7 @@ function RunStrip({ game, run, onEnd }: { game: GameSession; run: RunState; onEn
   );
 }
 
-export function RunHud({ game, onEndRun }: { game: GameSession; onEndRun: () => void }) {
+export function RunHud({ game, onEndRun, signShown, children }: { game: GameSession; onEndRun: () => void; signShown: boolean; /** The street's sign. */ children: ReactNode }) {
   useSyncExternalStore(game.subscribe, game.getVersion);
   const run = game.run;
   const chase = game.chase;
@@ -173,22 +173,27 @@ export function RunHud({ game, onEndRun }: { game: GameSession; onEndRun: () => 
   const count = run?.phase === 'countdown' ? Math.ceil(run.countdown) : 0;
   return (
     <>
-      {chase && <ChaseHud game={game} chase={chase} />}
-      <div className="hud-top">
-        {going && <RunStrip game={game} run={going} onEnd={onEndRun} />}
-        {layLow && (
-          <div className="note" role="status">
-            <span>
-              <b className="orange">COPS ALERTED</b>
-              Lay low near {layLow.near}
-            </span>
-            {layLow.total - layLow.left < LAY_LOW_HINT && <small>Don't break any traffic rules till it clears</small>}
-            <i>
-              <i style={{ transform: `scaleX(${(layLow.left / layLow.total).toFixed(3)})` }} />
-            </i>
+      {chase && <div className={game.chasing && chase.seen ? 'chase-tint seen' : 'chase-tint'} aria-hidden="true" />}
+      <div className={chase || going ? 'hud-top with-bar' : 'hud-top'}>
+        {chase ? <ChaseBar game={game} chase={chase} /> : going && <RunBar game={game} run={going} onEnd={onEndRun} />}
+        <div className="hang">
+          {children}
+          <div className={signShown ? 'notes under-sign' : 'notes'}>
+            {layLow && (
+              <div className="note" role="status">
+                <span>
+                  <b className="orange">COPS ALERTED</b>
+                  Lay low near {layLow.near}
+                </span>
+                {layLow.total - layLow.left < LAY_LOW_HINT && <small>Don't break any traffic rules till it clears</small>}
+                <i>
+                  <i style={{ transform: `scaleX(${(layLow.left / layLow.total).toFixed(3)})` }} />
+                </i>
+              </div>
+            )}
+            {notes.slice(0, MOST_NOTES)}
           </div>
-        )}
-        {notes.slice(0, MOST_NOTES)}
+        </div>
       </div>
       {count > 0 ? (
         <div className="flash count" key={count}>

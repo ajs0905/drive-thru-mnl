@@ -1,8 +1,7 @@
 /**
  * On-screen controls for touch screens, laid out for a phone held sideways: steering on the
- * left, reset, brake and gas on the right, look back above the gas and the handbrake over
- * that and the speedometer. The
- * tablet and its apps are the HUD's, at the top right. Each button holds its control while a finger is on it (several at once), writing to the drive
+ * left with look back over it, brake and gas on the right with the handbrake over the brake,
+ * and reset under the buttons at the top right (the tablet and its apps, which are the HUD's). Each button holds its control while a finger is on it (several at once), writing to the drive
  * session the car reads every physics step.
  */
 import { useEffect, type ReactNode } from 'react';
@@ -33,12 +32,12 @@ export function TouchControls({ session, onReset }: { session: TouchTarget; /** 
         <Hold session={session} control="right" label="Steer right" className="round">
           <Chevron dir="right" />
         </Hold>
+        <Hold session={session} control="lookBack" label="Look back" className="round look">
+          <LookBack size={24} />
+          BACK
+        </Hold>
       </div>
       <div className="pedals">
-        <button type="button" className="pad round small" aria-label="Reset the car" onClick={onReset}>
-          <Reset />
-          RESET
-        </button>
         <Hold session={session} control="down" label="Brake" className="brake">
           <Lines n={3} />
           BRAKE
@@ -47,14 +46,14 @@ export function TouchControls({ session, onReset }: { session: TouchTarget; /** 
           <Lines n={5} />
           GAS
         </Hold>
-        <Hold session={session} control="lookBack" label="Look back" className="round small look">
-          <LookBack />
-          BACK
-        </Hold>
-        <Hold session={session} control="handbrake" label="Handbrake" className="round small hand">
+        <Hold session={session} control="handbrake" label="Handbrake" className="round hand">
           <Handbrake size={26} />
         </Hold>
       </div>
+      <button type="button" className="pad round reset" aria-label="Reset the car" onClick={onReset}>
+        <Reset size={15} />
+        RESET
+      </button>
     </div>
   );
 }

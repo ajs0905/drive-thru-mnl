@@ -157,6 +157,11 @@ export class GameCar {
     return Math.sign(this.model.telemetry.speed || 1) * Math.hypot(v.x, v.z);
   }
 
+  /** The engine's revs, as a share of its red line. */
+  revs(): number {
+    return this.model.telemetry.rpm / this.model.h.engine.red;
+  }
+
   /** Backing up: reverse lights on. */
   reversing(): boolean {
     return this.model.telemetry.reversing;

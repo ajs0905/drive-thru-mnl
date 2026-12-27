@@ -1,9 +1,9 @@
 /**
- * The driving HUD (hud.css): the speed on an arc gauge, the street you're on on a green
- * overhead sign (it drops in when the street changes, and goes back up), and a heading-up minimap (tap or click it,
+ * The driving HUD (hud.css): the speedometer at the bottom middle (Dial.tsx), what's going on
+ * at the top middle (RunHud.tsx) with the street you're on on a green overhead sign under it (it
+ * drops in when the street changes, and goes back up), and a heading-up minimap (tap or click it,
  * or press M, for the big map). Everything reads the car from the drive session in its
- * own animation loop, so the HUD never re-renders React every frame: the speed is
- * written straight into its element, the minimap redrawn up to 20 times a second from cached
+ * own animation loop, so the HUD never re-renders React every frame: the minimap is redrawn up to 20 times a second from cached
  * map tiles (mapTiles.ts), only when the car has moved or turned, and the
  * street looked up 4 times a second (when the sign shows: streetSign.ts).
  */
@@ -12,6 +12,7 @@ import type { GameSession } from '../game/session';
 import { headingUpRotation, type MapViewData } from '../geometry/mapView';
 import type { Point } from '../map/types';
 import type { DriveSession } from '../scene/driveSession';
+import { Dial } from './Dial';
 import { CarArrow, HudGlyph } from './icons';
 import type { AppId } from './tablet/icons';
 import { COOLDOWN } from '../kamote/chase';
@@ -29,8 +30,6 @@ const SHORTCUTS: [app: 'laladrop' | 'kamotecam' | 'showroom', name: string, key:
 
 /** Minimap: meters across, redraws per second; street sign: seconds between lookups (when it shows: streetSign.ts). */
 const HUD = { minimapMeters: 300, minimapFps: 20, streetEvery: 0.25 };
-/** The speed gauge: the speed that fills it (km/h), its arc (three quarters of the circle) and the whole circle (drawing units). */
-const GAUGE = { max: 200, arc: 197.9, round: 263.9 };
 
 export function Hud({
   session,
@@ -66,8 +65,6 @@ export function Hud({
   /** Extra HUD parts (the touch controls). */
   children?: ReactNode;
 }) {
-  const speedEl = useRef<HTMLElement>(null);
-  const arcEl = useRef<SVGCircleElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [street, setStreet] = useState<{ name: string; shown: boolean }>({ name: '', shown: false });
   const tiles = useMemo(() => {
@@ -77,20 +74,12 @@ export function Hud({
 
   useEffect(() => {
     if (!active) return;
-    const state = { frame: 0, kmh: -1, lastDraw: 0, lastStreet: 0, drawn: { x: NaN, y: 0, heading: 0, complete: false, version: -1 } };
+    const state = { frame: 0, lastDraw: 0, lastStreet: 0, drawn: { x: NaN, y: 0, heading: 0, complete: false, version: -1 } };
     const sign = new StreetSign();
     const tick = (now: number) => {
       state.frame = requestAnimationFrame(tick);
       const car = session.car;
       if (!car.placed) return;
-      const kmh = Math.round(Math.abs(car.speed) * 3.6);
-      if (kmh !== state.kmh && speedEl.current && arcEl.current) {
-        state.kmh = kmh;
-        speedEl.current.textContent = String(kmh);
-        // The arc's round end would still show as a dot at 0.
-        arcEl.current.style.opacity = kmh > 0 ? '1' : '0';
-        arcEl.current.setAttribute('stroke-dasharray', `${Math.min(1, kmh / GAUGE.max) * GAUGE.arc} ${GAUGE.round}`);
-      }
       const t = now / 1000;
       if (t - state.lastStreet >= HUD.streetEvery) {
         state.lastStreet = t;
@@ -111,13 +100,6 @@ export function Hud({
 
   return (
     <div className="hud2">
-      <div className={street.shown ? 'street' : 'street hidden'} aria-live="polite" style={{ '--n': street.name.length } as CSSProperties}>
-        <i />
-        <i />
-        <div>
-          <b>{street.name}</b>
-        </div>
-      </div>
       <div className="hud-top-right">
         {SHORTCUTS.map(([app, name, key]) => (
           <button key={app} type="button" aria-label={`Open ${name} (pauses)`} onClick={() => onTablet(app)}>
@@ -130,22 +112,20 @@ export function Hud({
           {!touch && <kbd>ESC</kbd>}
         </button>
       </div>
-      <RunHud game={game} onEndRun={onEndRun} />
+      <RunHud game={game} onEndRun={onEndRun} signShown={street.shown}>
+        <div className={street.shown ? 'street' : 'street hidden'} aria-live="polite" style={{ '--n': street.name.length } as CSSProperties}>
+          <i />
+          <i />
+          <div>
+            <b>{street.name}</b>
+          </div>
+        </div>
+      </RunHud>
       <button type="button" className="minimap" aria-label="Open the big map" onClick={onMap}>
         <canvas ref={canvas} />
         <CarArrow className="me" />
       </button>
-      <div className="gauge" role="status" aria-label="Speed in km/h">
-        <svg viewBox="0 0 100 100" aria-hidden="true">
-          <circle cx="50" cy="50" r="38" fill="#12161c" />
-          <g fill="none" strokeLinecap="round" transform="rotate(135 50 50)">
-            <circle cx="50" cy="50" r="42" stroke="#ffffff" strokeOpacity="0.35" strokeDasharray={`${GAUGE.arc} ${GAUGE.round}`} />
-            <circle ref={arcEl} cx="50" cy="50" r="42" stroke="#ff7d22" strokeDasharray={`0 ${GAUGE.round}`} />
-          </g>
-        </svg>
-        <b ref={speedEl}>0</b>
-        <small>km/h</small>
-      </div>
+      <Dial session={session} active={active} />
       {children}
     </div>
   );

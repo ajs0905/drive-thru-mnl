@@ -239,8 +239,8 @@ kbd.wide {
   gap: 14px;
 }
 .touch-controls .pedals {
-  right: max(22px, env(safe-area-inset-right));
-  bottom: 20px;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: 18px;
   gap: 12px;
   align-items: flex-end;
 }
@@ -270,39 +270,52 @@ kbd.wide {
   height: 76px;
   border-radius: 50%;
 }
-.touch-controls .round.small {
-  width: 58px;
-  height: 58px;
-  margin-bottom: 4px;
-}
-/* Look back: over the gas, in the pedals' corner. */
+/* Look back: over the steering, between the two. */
 .touch-controls .look {
   position: absolute;
-  right: 3px;
-  bottom: 114px;
+  left: 57px;
+  bottom: 86px;
+  width: 52px;
+  height: 52px;
+  gap: 2px;
+  font-size: 9px;
+  letter-spacing: 0.5px;
 }
-/* The handbrake: over the speedometer and look back, between the two. */
+/* The handbrake: over the brake. */
 .touch-controls .hand {
   position: absolute;
-  right: 48px;
-  bottom: 176px;
+  right: 93px;
+  bottom: 86px;
+  width: 60px;
+  height: 60px;
 }
-/* A very low screen (the browser's bars showing) has no room up there: beside the speedometer, over the reset button. */
-@container app (max-height: 315px) {
-  .touch-controls .hand {
-    right: 176px;
-    bottom: 74px;
-  }
+/* Always there, under the tablet's buttons and away from the pedals. */
+.touch-controls .reset {
+  position: absolute;
+  right: max(20px, env(safe-area-inset-right));
+  top: 62px;
+  width: 44px;
+  height: 44px;
+  gap: 2px;
+  font-size: 8.5px;
+  letter-spacing: 0.5px;
+  pointer-events: auto;
+}
+/* Easier to press than it looks. */
+.touch-controls .reset::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
 }
 .touch-controls .brake {
-  width: 70px;
-  height: 70px;
-  border-radius: 14px;
+  width: 74px;
+  height: 74px;
+  border-radius: 16px;
 }
 .touch-controls .gas {
-  width: 64px;
-  height: 104px;
-  border-radius: 14px;
+  width: 74px;
+  height: 102px;
+  border-radius: 16px;
   gap: 5px;
 }
 .touch-controls .lines {
@@ -313,7 +326,7 @@ kbd.wide {
 }
 .touch-controls .gas .lines {
   gap: 5px;
-  width: 28px;
+  width: 30px;
 }
 .touch-controls .lines i {
   height: 3px;
@@ -323,7 +336,7 @@ kbd.wide {
 .touch canvas {
   touch-action: none;
 }
-/* The map credit goes beside the minimap's top right corner, in two lines (clear of the street's sign). */
+/* The map credit goes beside the minimap's top right corner, in two lines (clear of the bar in the middle). */
 .touch .attribution {
   top: 14px;
   left: calc(max(16px, env(safe-area-inset-left)) + 110px);
@@ -331,6 +344,15 @@ kbd.wide {
   bottom: auto;
   width: min-content;
   font-size: 9px;
+}
+/* A small phone: under the minimap, the bar in the middle needs the room. */
+@container app (max-width: 700px) {
+  .touch .attribution {
+    top: 124px;
+    left: max(16px, env(safe-area-inset-left));
+    width: auto;
+    white-space: nowrap;
+  }
 }
 
 /* ---------- The GRAPHICS RESET card: a "sheet" ----------

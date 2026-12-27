@@ -33,12 +33,12 @@ export interface CopReport {
 export class DriveSession {
   /**
    * Written by the car every frame: map position (m), height (m), map heading (rad), forward
-   * speed (m/s); and for the cargo runs, its smoothed forward acceleration (m/s^2), drifting,
+   * speed (m/s), the gear (-1 backing up) and the engine's revs (a share of its red line), for the speedometer; and for the cargo runs, its smoothed forward acceleration (m/s^2), drifting,
    * and its crash counter, the last crash's speed change (m/s) and whether one is going on;
    * and for Kamote Mode, the street furniture knocked over or broken so far (DamageCount.tsx)
    * the crashes into a cop so far (copBody.ts), and into traffic and parked cars so far (Car.tsx).
    */
-  readonly car = { x: 0, y: 0, height: 0, heading: 0, speed: 0, placed: false, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false, damage: 0, copHits: 0, carHits: 0 };
+  readonly car = { x: 0, y: 0, height: 0, heading: 0, speed: 0, gear: 1, revs: 0, placed: false, accel: 0, drifting: false, impacts: 0, impact: 0, crashing: false, damage: 0, copHits: 0, carHits: 0 };
   /**
    * Written by each cop car on the road every frame (copBody.ts), by its unit's id
    * (kamote/units.ts): where it is (map position, heading, forward speed), whether it

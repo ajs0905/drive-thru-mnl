@@ -501,7 +501,9 @@ export function Car({
     updateHalos(model, braking, -facing, facing, reversing);
     // The speedometer and the game read the speed over the ground (a drift reads its real speed, not only the forward part).
     const shown = car ? car.groundSpeed() : speed;
-    if (session) writeCar(session, v.pos, v.fwd, shown, drive);
+    // The old physics has no engine speed: how far the car is into its gear.
+    const revs = car ? car.revs() : Math.abs(speed) / (spec.tuning.upshift[drive.gearbox.gear - 1] ?? spec.tuning.topSpeed);
+    if (session) writeCar(session, v.pos, v.fwd, shown, drive, car?.reversing() ? -1 : drive.gearbox.gear, revs);
     onSpeed?.(shown);
   });
 
@@ -526,13 +528,15 @@ export function Car({
 }
 
 /** Where the car is and what it's doing, for the HUD and the runs (map space). */
-function writeCar(session: DriveSession, pos: Vector3, fwd: Vector3, speed: number, drive: DriveState) {
+function writeCar(session: DriveSession, pos: Vector3, fwd: Vector3, speed: number, drive: DriveState, gear: number, revs: number) {
   const c = session.car;
   c.x = pos.x;
   c.y = -pos.z;
   c.height = pos.y;
   c.heading = headingOfDirection(fwd.x, fwd.z);
   c.speed = speed;
+  c.gear = gear;
+  c.revs = revs;
   c.accel = drive.accel.forward;
   c.drifting = drive.drifting;
   c.impacts = drive.impacts;
