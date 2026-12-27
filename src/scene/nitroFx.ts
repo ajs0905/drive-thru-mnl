@@ -11,6 +11,8 @@ const FX = {
   /** The flames' length (m), and how long the pop at the start takes (s). */
   flame: 0.62,
   pop: 0.22,
+  /** Once a burn is over, every light of it is gone this soon (s): enough not to blink off, too short to linger. */
+  out: 0.08,
   /** Seconds of the way back a trail keeps. */
   span: 0.2,
   /** A burn started under `slow` m/s smokes, less from `from` on, for `time` s, a puff this often (s), each living this long (s). */
@@ -226,6 +228,7 @@ export class NitroFx {
   private readonly shapes: BufferGeometry[];
   private readonly at = new Vector3();
   private time = 0;
+  private left = 0;
   private next = 0;
   private wait = 0;
   private readonly body: Object3D;
@@ -280,7 +283,8 @@ export class NitroFx {
   update({ dt, burning, since, show, speed, forward, eye }: NitroFrame) {
     this.time += dt;
     const pop = burning && !this.steady ? Math.max(0, 1 - since / FX.pop) : 0;
-    const live = burning ? Math.min(1, since / 0.08) : Math.max(0, show - 0.75) * 2;
+    this.left = burning ? 1 : Math.max(0, this.left - dt / FX.out);
+    const live = burning ? Math.min(1, since / 0.08) : this.left;
     this.flames.forEach((f, i) => {
       const lit = live > 0.02;
       f.outer.visible = f.core.visible = f.glow.visible = lit;
@@ -295,7 +299,7 @@ export class NitroFx {
       f.glow.material.color.copy(pop > 0 ? YELLOW : BLUE);
       f.glow.material.opacity = 0.55 * live;
     });
-    const level = Math.min(1, show * 1.1) * Math.min(1, speed / 14);
+    const level = Math.min(1, show * 1.1) * this.left * Math.min(1, speed / 14);
     for (const l of this.lamps) {
       this.body.localToWorld(this.at.copy(l.at));
       l.wide.update(this.at, eye, level * 0.62, dt, speed, this.time);

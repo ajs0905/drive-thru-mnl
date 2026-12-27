@@ -35,5 +35,11 @@ export const REV_BLOCKS: string[] = Array.from({ length: DIAL.blocks }, (_, i) =
 /** How many blocks are lit at `revs` (a share of the red line). */
 export const litBlocks = (revs: number) => Math.round(Math.max(0, Math.min(1, revs)) * DIAL.blocks);
 
-/** What the gear says: 1, 2, 3... or R backing up. */
-export const gearName = (gear: number) => (gear < 0 ? 'R' : String(Math.max(1, gear)));
+/** What the gear says: 1, 2, 3..., N standing still, or R backing up. */
+export const gearName = (gear: number) => (gear < 0 ? 'R' : gear === 0 ? 'N' : String(gear));
+
+/** What the speed says (km/h) at `speed` m/s. Under 1 it's 0: a car standing still wobbles by a hair (up to 0.5 km/h), and that isn't driving. */
+export const kmhShown = (speed: number) => {
+  const kmh = Math.abs(speed) * 3.6;
+  return kmh < 1 ? 0 : Math.round(kmh);
+};

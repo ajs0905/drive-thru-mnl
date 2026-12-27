@@ -7,7 +7,7 @@
 import { useEffect, useRef } from 'react';
 import { NITRO, tankPart } from '../car/nitro';
 import type { DriveSession } from '../scene/driveSession';
-import { DIAL, DIAL_EDGE, gearName, litBlocks, REV_BLOCKS, TANK } from './dialShape';
+import { DIAL, DIAL_EDGE, gearName, kmhShown, litBlocks, REV_BLOCKS, TANK } from './dialShape';
 import { Bottle } from './icons';
 
 const PARTS = Array.from({ length: NITRO.parts }, (_, i) => i);
@@ -32,12 +32,12 @@ export function Dial({
 
   useEffect(() => {
     if (!active) return;
-    const was = { frame: 0, kmh: -1, gear: 0, lit: -1, tank: -1, state: '' };
+    const was = { frame: 0, kmh: -1, gear: NaN, lit: -1, tank: -1, state: '' };
     const tick = () => {
       was.frame = requestAnimationFrame(tick);
       const car = session.car;
       if (!car.placed || !speed.current || !gear.current || !blocks.current) return;
-      const kmh = Math.round(Math.abs(car.speed) * 3.6);
+      const kmh = kmhShown(car.speed);
       if (kmh !== was.kmh) speed.current.textContent = String((was.kmh = kmh));
       if (car.gear !== was.gear) gear.current.textContent = gearName((was.gear = car.gear));
       const lit = litBlocks(car.revs);
@@ -84,7 +84,7 @@ export function Dial({
         </g>
       </svg>
       <b className="dial-gear">
-        <span ref={gear}>1</span>
+        <span ref={gear}>N</span>
       </b>
       <b className="dial-speed">
         <span ref={speed}>0</span>
