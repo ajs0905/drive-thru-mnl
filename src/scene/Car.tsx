@@ -33,6 +33,7 @@ import { OLD_PHYSICS } from './physicsChoice';
 import { hillAt } from '../geometry/hills';
 import { DECK } from '../geometry/parkingDecks';
 import { inputFromKeys, KEY_BINDINGS, NO_KEYS, type DriveInput } from '../car/controls';
+import { Nitro, NitroView, PIPES, type NitroKit } from '../car/nitro';
 import { headingOfDirection, yawForHeading } from '../car/spawn';
 import { sirenGlow } from '../car/sirens';
 import { restLift, wheelHardPoint, type CarSpec } from '../car/spec';
@@ -46,6 +47,7 @@ import { CarSurroundings } from './carSurroundings';
 import { WEATHER } from './weather';
 import { lampsOn } from './lightMaterials';
 import { mergeKeys, type DriveSession } from './driveSession';
+import type { NitroFx } from './nitroFx';
 import type { RoadLights } from './roadLights';
 import { useRoadLightSlot } from './useRoadLightSlot';
 import { knockOver, rollPush } from './takedownBodies';
@@ -91,6 +93,7 @@ export function Car({
   reduceFlashing = false,
   roadLights,
   shades = false,
+  nitro = null,
 }: {
   spec: CarSpec;
   spawn: { position: Vec3; yaw: number };
@@ -118,6 +121,8 @@ export function Car({
   roadLights?: RoadLights;
   /** Buildings throw shadows (Medium and High): a car in one throws none of its own. */
   shades?: boolean;
+  /** Its nitro, if it has any (car/nitro.ts). */
+  nitro?: NitroKit | null;
 }) {
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}${spec.model}`);
   const handling = useMemo(() => (OLD_PHYSICS ? null : playerHandling(spec)), [spec]);
@@ -137,6 +142,32 @@ export function Car({
     },
     [model, shadow, sunShadow],
   );
+
+  // Nitro: the tank and its camera, and its effects, downloaded only for a car that has it (their shaders made at once).
+  const burn = useRef<{ tank: Nitro; view: NitroView; fx: NitroFx | null; eye: Vector3 } | null>(null);
+  const get = useThree((s) => s.get);
+  useEffect(() => {
+    if (!nitro || !handling) return;
+    const own = { tank: new Nitro(nitro), view: new NitroView(), fx: null as NitroFx | null, eye: new Vector3() };
+    burn.current = own;
+    void import('./nitroFx')
+      .then(({ NitroFx }) => {
+        if (burn.current !== own) return;
+        const wheels = spec.wheels.filter((w) => !w.front).map((w) => model.wheels[w.name]);
+        const fx = new NitroFx(model.body, PIPES[spec.id] ?? [], wheels, reduceFlashing);
+        const { gl, scene, camera } = get();
+        scene.add(fx.world);
+        gl.compile(fx.world, camera, scene);
+        gl.compile(fx.onCar, camera, scene);
+        own.fx = fx;
+      })
+      // Didn't download: it drives the same, it only shows less.
+      .catch(() => {});
+    return () => {
+      burn.current = null;
+      own.fx?.dispose();
+    };
+  }, [nitro, handling, spec, model, reduceFlashing, get]);
 
   const slot = useRoadLightSlot(roadLights);
 
@@ -208,7 +239,6 @@ export function Car({
 
   // Leaving drive mode: lift the camera to an overview behind where the car stopped, so the
   // map view doesn't start inside a building.
-  const get = useThree((s) => s.get);
   useEffect(() => {
     const v = view.current;
     const camera = get().camera as PerspectiveCamera;
@@ -282,6 +312,7 @@ export function Car({
       resetOnGround(w, rapier, b, spec, spawn.position[1] - restLift(spec), { x: teleport.p[0], y: teleport.z, z: -teleport.p[1], yaw: yawForHeading(teleport.heading) }, lift);
       Object.assign(s, { lastReset: s.time, reset: false, stuck: 0 });
       cleared();
+      burn.current?.tank.fill();
     } else if (s.reset || s.stuck > STUCK_RESET) {
       // Not again while the last reset is still settling: spamming it can't stack anything.
       if (s.time - s.lastReset >= RESET.cooldown) {
@@ -297,6 +328,13 @@ export function Car({
     separate(w, b, notACar(copBody(session?.copColliders ?? NO_COPS)));
     const keys = session ? mergeKeys(s.keys, session.touch, s.held) : s.keys;
     const input = session?.hold ? HOLD : inputFromKeys(keys);
+    const tank = burn.current?.tank;
+    if (s.car && tank) {
+      tank.step(dt, keys.nitro, s.car.speed(), input.brake > 0 || input.handbrake || s.drive.drifting);
+      // Burning is full gas.
+      if (tank.burning) input.throttle = 1;
+      s.car.model.boost = tank.boost();
+    }
     if (s.car) s.car.step(input, dt);
     else if (s.vc) stepVehicle(s.vc, b, spec, s.drive, input, dt);
     // In a Kamote Mode chase, a hard crash can roll the car (kamote/takedowns.ts).
@@ -380,6 +418,8 @@ export function Car({
     v.height = first ? { y: v.pos.y, v: 0 } : stepBounce(v.height, v.pos.y, dt);
     v.tilt = car && !first ? stepTilt(v.tilt, drive.accel.left, dt) : 0;
     v.placed = true;
+    const nitroView = burn.current?.view;
+    nitroView?.step(dt, burn.current!.tank.burning, burn.current!.tank.burns);
     // Looking back: the same view turned round (the camera's own direction keeps trailing the car's).
     const s = sim.current;
     let [lx, lz] = viewDirection(v.dir, !swing && (s.keys.lookBack || (session?.touch.lookBack ?? false)));
@@ -395,7 +435,7 @@ export function Car({
       [lx, lz] = turned(lx, lz, v.side * WRECK_VIEW.turn * swing);
     } else v.side = 0;
     // New physics: the livelier view, on a soft spring over the car's height, in a little at each upshift and on a crash.
-    let cam = car ? livelyView([v.pos.x, v.height.y, v.pos.z], lx, lz, v.speed, v.pull - shiftIn(v.time - v.shiftAt) - v.punch) : chaseView([v.pos.x, v.pos.y, v.pos.z], lx, lz, v.speed, v.pull);
+    let cam = car ? livelyView([v.pos.x, v.height.y, v.pos.z], lx, lz, v.speed, v.pull - shiftIn(v.time - v.shiftAt) - v.punch + (nitroView?.back(livelyFov(v.speed)) ?? 0)) : chaseView([v.pos.x, v.pos.y, v.pos.z], lx, lz, v.speed, v.pull);
     cam = roomier(cam, lx, lz, room);
     // Under a low ceiling (a parking deck's slab over the car or over where the camera would
     // be): in close and low, under it.
@@ -453,12 +493,12 @@ export function Car({
     camera.position.set(from.x + dir.x * v.clip - dir.z * sx, from.y + dir.y * v.clip + sy + compressedLift(v.clip - room.back), from.z + dir.z * v.clip + dir.x * sx);
     v.toCamera.copy(camera.position).sub(v.pos).normalize();
     // Up on the hills with everything that's drawn.
-    camera.position.y += hillAt(camera.position.x, -camera.position.z);
+    camera.position.y += hillAt(camera.position.x, -camera.position.z) + (nitroView?.up ?? 0);
     const look: [number, number, number] = [cam.lookAt[0], cam.lookAt[1] + hillAt(cam.lookAt[0], -cam.lookAt[2]), cam.lookAt[2]];
     camera.lookAt(...look);
     // Leaning slightly into turns (new physics, not looking back or in a wreck).
     if (v.tilt && !swing && !(s.keys.lookBack || (session?.touch.lookBack ?? false))) camera.rotateZ(-v.tilt);
-    const fov = (car ? livelyFov : speedFov)(v.speed);
+    const fov = (car ? livelyFov : speedFov)(v.speed) + (nitroView?.fov ?? 0);
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -505,6 +545,13 @@ export function Car({
     const revs = car ? car.revs() : Math.abs(speed) / (spec.tuning.upshift[drive.gearbox.gear - 1] ?? spec.tuning.topSpeed);
     if (session) writeCar(session, v.pos, v.fwd, shown, drive, car?.reversing() ? -1 : drive.gearbox.gear, revs);
     onSpeed?.(shown);
+    if (burn.current) {
+      const { tank, view: seen, fx, eye } = burn.current;
+      eye.copy(camera.position);
+      eye.y -= hillAt(eye.x, -eye.z);
+      fx?.update({ dt, burning: tank.burning, since: seen.since, show: seen.show, speed: Math.abs(speed), forward: v.fwd, eye });
+      if (session) writeNitro(session, tank, seen.show);
+    }
   });
 
   return (
@@ -543,6 +590,15 @@ function writeCar(session: DriveSession, pos: Vector3, fwd: Vector3, speed: numb
   c.impact = drive.impact;
   c.crashing = drive.crashing;
   c.placed = true;
+}
+
+/** The tank, for the speedometer, the NITRO button and the blur. */
+function writeNitro(session: DriveSession, tank: Nitro, show: number) {
+  const n = session.nitro;
+  n.tank = tank.tank;
+  n.ready = tank.ready;
+  n.burning = tank.burning;
+  n.show = show;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SPEED_BLUR, speedBlurAmount } from './speedBlur';
+import { NITRO_BLUR, nitroBlur, SPEED_BLUR, speedBlurAmount } from './speedBlur';
 
 describe('speedBlurAmount', () => {
   it('is zero in city traffic speeds, up to about 95 km/h', () => {
@@ -18,5 +18,14 @@ describe('speedBlurAmount', () => {
 
   it('is the same going backwards', () => {
     expect(speedBlurAmount(-35)).toBe(speedBlurAmount(35));
+  });
+});
+
+describe('nitroBlur', () => {
+  it('is none without a burn, and grows with the speed up to its most', () => {
+    expect(nitroBlur(40, 0)).toBe(0);
+    expect(nitroBlur(5, 1)).toBeCloseTo(NITRO_BLUR.slow);
+    expect(nitroBlur(22, 1)).toBeGreaterThan(nitroBlur(15, 1));
+    expect(nitroBlur(70, 1)).toBeCloseTo(NITRO_BLUR.fast);
   });
 });

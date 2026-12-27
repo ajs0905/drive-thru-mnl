@@ -43,6 +43,7 @@ export function Hud({
   active = true,
   reduceFlashing = false,
   debug = false,
+  nitro = false,
   children,
 }: {
   session: DriveSession;
@@ -62,6 +63,8 @@ export function Hud({
   reduceFlashing?: boolean;
   /** `?debug`: a chasing cop's route and what it's doing, on the minimap. */
   debug?: boolean;
+  /** The car has nitro (car/nitro.ts): its tank round the speedometer. */
+  nitro?: boolean;
   /** Extra HUD parts (the touch controls). */
   children?: ReactNode;
 }) {
@@ -125,7 +128,7 @@ export function Hud({
         <canvas ref={canvas} />
         <CarArrow className="me" />
       </button>
-      <Dial session={session} active={active} />
+      <Dial session={session} active={active} nitro={nitro} touch={touch} />
       {children}
     </div>
   );

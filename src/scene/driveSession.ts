@@ -47,6 +47,8 @@ export class DriveSession {
    * when the car goes.
    */
   readonly cops = new Map<number, CopReport>();
+  /** Written by a car with nitro every frame (car/nitro.ts), for the HUD and the blur: how full the tank is (0 to 1), whether there's enough to start, whether it's burning, and how much of the burn shows (0 to 1). */
+  readonly nitro = { tank: 1, ready: true, burning: false, show: 0 };
   /** Held by the touch controls; merged with the keyboard's. */
   readonly touch: DriveKeys = { ...NO_KEYS };
   /** The car is held still (a run's countdown): input is ignored, the handbrake is on. */
@@ -132,5 +134,6 @@ export function mergeKeys(a: DriveKeys, b: DriveKeys, out: DriveKeys): DriveKeys
   out.right = a.right || b.right;
   out.handbrake = a.handbrake || b.handbrake;
   out.lookBack = a.lookBack || b.lookBack;
+  out.nitro = a.nitro || b.nitro;
   return out;
 }

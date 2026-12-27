@@ -28,6 +28,7 @@
  * Input is the game's (car/controls.ts `DriveInput`): gas, brake (reverse once stopped),
  * steer, handbrake. Pure: no engine, three.js or React.
  */
+import type { Boost } from '../car/nitro';
 import type { DriveInput } from '../car/controls';
 import { hillPull } from '../geometry/hills';
 import { axles, inertiaOf, type Handling } from './handling';
@@ -395,6 +396,8 @@ export class CarModel {
    * with it, so it handles the same, only heavier in a hit.
    */
   weight = 1;
+  /** Nitro's push (car/nitro.ts), as shares more; all 0 without it, and then it changes nothing. */
+  boost: Boost = { pull: 0, top: 0, grip: 0 };
   /** A chase's pace (a cop's, kamote/ai/pace.ts): its top speed (m/s; null: its own), its pull (a share of its own) and its tires' grip for pulling (a share: more pull than they were made for would only spin them). `smooth` (0 to 1): how much of a surge is smoothed out (`SMOOTH`). */
   pace: { top: number | null; power: number; grip: number; turn: number; smooth: number } = { top: null, power: 1, grip: 1, turn: 1, smooth: 0 };
   /** The speed its own tires gave it last step (m/s, world space): not a crash, however hard it pulls (playerCar.ts). */
@@ -571,13 +574,13 @@ export class CarModel {
       }
       rpm = Math.max(e.idle, toRpm(along, this.gear));
     }
-    const top = this.reversing ? e.reverseTop : (this.pace.top ?? e.top);
+    const top = this.reversing ? e.reverseTop : (this.pace.top ?? e.top) * (1 + this.boost.top);
     const speedHere = Math.abs(along);
     const smooth = this.pace.smooth;
     const governor = clamp((top - speedHere) / (top * 0.12), 0, 1);
     // Pulling away the clutch slips: the engine pulls from at least `LAUNCH` of the way to its peak torque, not from idle.
     const pulling = Math.max(rpm, e.idle + (e.peak - e.idle) * LAUNCH * gas);
-    const torque = e.torque * W * this.pace.power * tw.power * torqueShare(e, Math.min(pulling, e.red)) * gas * (this.shiftLeft > 0 ? lerp(0.15, 1, smooth) : 1) * (rpm >= e.red * 1.02 ? 0 : 1);
+    const torque = e.torque * W * this.pace.power * (1 + this.boost.pull) * tw.power * torqueShare(e, Math.min(pulling, e.red)) * gas * (this.shiftLeft > 0 ? lerp(0.15, 1, smooth) : 1) * (rpm >= e.red * 1.02 ? 0 : 1);
     let driveTotal = ((torque * ratio(this.gear) * 0.9) / r) * governor * (this.reversing ? -1 : 1) * (opts.driftMode || this.amount === 0 ? 1 : flat >= this.entry ? 0 : lerp(1, DRIFT.drive, this.amount));
     // Surging smoothly: the pull comes on over a moment instead of in one yank.
     // The clutch is in.
@@ -742,7 +745,7 @@ export class CarModel {
       if (!wh.front) mu *= setup.rear;
       const limit = mu * load;
       // Pulling (a chase's pace): more grip along, for the engine it has.
-      const alongLimit = limit * this.pace.grip;
+      const alongLimit = limit * this.pace.grip * (1 + this.boost.grip);
       // Sideways: from the slip angle.
       const slip = Math.atan2(vLat, Math.max(Math.abs(vLong), 2.5));
       let latMu = 1;

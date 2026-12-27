@@ -36,6 +36,7 @@ import { curbFinder } from '../car/curbSpot';
 import { resetSpotFinder, type ResetSpot } from '../car/resetSpot';
 import { headingOfDirection, spawnOnRoad, yawForHeading, type Spawn } from '../car/spawn';
 import type { ResetPose } from '../car/vehicle';
+import type { NitroKit } from '../car/nitro';
 import { copById } from '../car/cops';
 import { playerCarById, playerSpec } from '../car/playerCars';
 import { restLift, type CarSpec } from '../car/spec';
@@ -106,6 +107,7 @@ export default function Drive({
   lineup = false,
   reduceFlashing = false,
   shades = false,
+  nitro = null,
 }: {
   map: MapData;
   parked?: ParkedPoses;
@@ -143,6 +145,8 @@ export default function Drive({
   reduceFlashing?: boolean;
   /** Buildings throw shadows (Medium and High): a car in one throws none of its own. */
   shades?: boolean;
+  /** The player's car's nitro, if it has any (car/nitro.ts). */
+  nitro?: NitroKit | null;
 }) {
   const spec = useMemo(() => copById(car) ?? playerCarById(car) ?? playerSpec(playerCar), [car, playerCar]);
   // The car the drive started with: the start, the ground and the pools are placed for it.
@@ -224,7 +228,7 @@ export default function Drive({
         {/* The parking decks' columns and posts. */}
         {solid.posts.indices.length > 0 && <TrimeshCollider ref={columns} args={[solid.posts.vertices, solid.posts.indices]} friction={0.5} restitution={0.1} />}
       </RigidBody>
-      <Car key={spec.id} spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ground={surface} ceilings={structures} indoors={indoors} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} />
+      <Car key={spec.id} spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ground={surface} ceilings={structures} indoors={indoors} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} nitro={nitro} />
       <primitive object={roadLights.group} />
       <primitive object={roadLights.spray.mesh} />
       {lineup && (
@@ -246,7 +250,7 @@ export default function Drive({
       {game && <RunMarkers game={game} />}
       {game && map.dressing && <SignalLights game={game} pieces={map.dressing} near={signalsNear} paused={paused} knock={props?.knock} knockPoses={props?.knockPoses} />}
       {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} session={session} walls={walls} shades={shades} spray={roadLights.spray} />}
-      {speedBlur && <SpeedBlur speed={speed} />}
+      {(speedBlur || (nitro && !reduceFlashing)) && <SpeedBlur speed={speed} fast={speedBlur} nitro={nitro && !reduceFlashing ? session?.nitro : undefined} />}
       <Suspense fallback={null}>
         <WarmUp />
       </Suspense>

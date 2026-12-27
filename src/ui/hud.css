@@ -500,6 +500,54 @@
   font-weight: 800;
 }
 
+/* A car with nitro: its tank is the edge, in three parts. Gray: not enough to start. */
+.dial.nitro .dial-edge {
+  stroke: #12161c;
+  stroke-width: 4;
+}
+.dial .tank-off,
+.dial .tank {
+  fill: none;
+  stroke-width: 4;
+}
+.dial .tank-off {
+  stroke: #5b6470;
+}
+.dial .tank {
+  stroke: #3fc6f2;
+}
+.dial.low .tank {
+  stroke: #8a94a3;
+}
+.dial.burning .dial-speed {
+  color: #8fe0fb;
+}
+.dial .dial-key {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: auto;
+  bottom: calc(6 * var(--d));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@container app (max-width: 620px) {
+  .dial .dial-key {
+    left: auto;
+    right: 0;
+    bottom: calc(100% + 4px);
+  }
+}
+.dial .bottle {
+  position: static;
+  width: 17px;
+  height: 27px;
+  fill: #3fc6f2;
+}
+.dial.low .bottle {
+  fill: #8a94a3;
+}
+
 /* ---------- Minimap ---------- */
 .minimap {
   all: unset;
@@ -578,7 +626,7 @@
   overflow: visible;
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6));
 }
-.hud-top-right kbd {
+.hud2 kbd {
   box-sizing: border-box;
   min-width: 23px;
   height: 19px;

@@ -20,6 +20,9 @@ const at = (r: number, degrees: number) => {
 /** The edge: one closed line from the middle of the bottom, clockwise. */
 export const DIAL_EDGE = 'M77 49.2H10.62Q3.02 49.2 7.62 39.67A84.37 84.37 0 0 1 146.38 39.67Q150.98 49.2 143.38 49.2Z';
 
+/** The nitro tank on the edge, which counts as 300 long: each of its three parts, and the gap between two. */
+export const TANK = { part: 96.5, gap: 3.5 };
+
 /** The revs' blocks, from the left. */
 export const REV_BLOCKS: string[] = Array.from({ length: DIAL.blocks }, (_, i) => {
   const step = (2 * REVS.side) / DIAL.blocks;

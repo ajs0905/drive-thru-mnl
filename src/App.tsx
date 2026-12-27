@@ -40,6 +40,7 @@ import { loadDark, loadShowStats, loadTime, reducedMotion, saveDark, saveShowSta
 import type { SettingsState } from './ui/settingsRows';
 import { useHeldSideways, useSideways, useUpright } from './ui/sideways';
 import { TouchControls } from './ui/TouchControls';
+import { nitroFor } from './car/nitro';
 import { TripLoading } from './ui/TripLoading';
 import { isSteady, STEADY_FRAMES, TRIP, type Trip } from './ui/trip';
 import type { AppId } from './ui/tablet/icons';
@@ -76,6 +77,8 @@ const DEBUG = MAP_VIEW || PARAMS.has('debug');
 /** For testing the cars: `?drive=highway-sedan` (or another cop id) drives that cop, `?drive=mnl12` (or another player's car, by its number or its id) drives it without buying it, `?cops` parks all the cop cars behind the start. */
 const DRIVE_CAR = carFromLink(PARAMS.get('drive'));
 const COP_LINEUP = PARAMS.has('cops');
+/** For testing: `?nitro` gives the player's car nitro (car/nitro.ts), `?nitro=2` and `?nitro=3` its stronger levels. Not on the old physics. */
+const NITRO_LINK = PARAMS.has('oldphysics') ? null : PARAMS.get('nitro');
 /** For testing: `?at=c5` starts on C5's service road by SM Aura, a little before the road works (car/spots.ts). */
 const START_AT = PARAMS.get('at');
 /** For testing: `?hills=0.5` halves the ground's hills, `?hills=0` is flat. */
@@ -402,6 +405,7 @@ export default function App() {
   const runPhase = useSyncExternalStore(game.subscribe, () => game.run?.phase ?? null);
   const chasePhase = useSyncExternalStore(game.subscribe, () => game.chase?.phase ?? null);
   const playerCar = useSyncExternalStore(game.subscribe, () => game.save.car);
+  const nitro = nitroFor(DRIVE_CAR ?? playerCar, NITRO_LINK);
   // A wreck is shown in slow motion before its result.
   const wreck = useSyncExternalStore(game.subscribe, () => game.crash?.hit ?? false);
   const chaseEnded = chasePhase !== null && chasePhase !== 'chasing';
@@ -800,6 +804,7 @@ export default function App() {
                 signalsNear={settings.dressingMid}
                 car={DRIVE_CAR}
                 playerCar={playerCar}
+                nitro={nitro}
                 lineup={COP_LINEUP}
                 reduceFlashing={reduceFlashing}
                 shades={settings.shadowMap > 0}
@@ -862,8 +867,8 @@ export default function App() {
 
       {driving && viewData && streetAt && drive.step === STEP.done && !drive.waiting && (
         <Suspense fallback={null}>
-          <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onTablet={setTablet} onEndRun={() => setAskEnd(true)} game={game} touch={TOUCH} active={!holdPhysics} reduceFlashing={reduceFlashing} debug={DEBUG}>
-            {TOUCH && !tablet && !trip && !bigMap && !askEnd && !runCard && !chaseEnded && <TouchControls session={session} onReset={() => session.requestReset()} />}
+          <Hud session={session} view={viewData} streetAt={streetAt} onMap={() => setBigMap(true)} onTablet={setTablet} onEndRun={() => setAskEnd(true)} game={game} touch={TOUCH} active={!holdPhysics} reduceFlashing={reduceFlashing} debug={DEBUG} nitro={nitro !== null}>
+            {TOUCH && !tablet && !trip && !bigMap && !askEnd && !runCard && !chaseEnded && <TouchControls session={session} onReset={() => session.requestReset()} nitro={nitro ? session.nitro : null} />}
           </Hud>
         </Suspense>
       )}

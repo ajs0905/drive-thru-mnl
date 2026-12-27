@@ -7,6 +7,9 @@
  * (the sharp middle is left alone). An earlier version drew the whole scene into an
  * off-screen buffer instead (MSAA, half float, then a tone mapping pass): a full extra
  * set of screen-sized passes that cost real frame time the moment it switched on.
+ *
+ * A nitro burn (car/nitro.ts) blurs nearly the whole screen, whatever the speed, on every quality:
+ * for that the copy and the blur are drawn twice.
  */
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, type RefObject } from 'react';
@@ -22,10 +25,11 @@ import {
   type Camera,
   type WebGLRenderer,
 } from 'three';
-import { SPEED_BLUR, speedBlurAmount } from '../car/speedBlur';
+import { NITRO_BLUR, nitroBlur, SPEED_BLUR, speedBlurAmount } from '../car/speedBlur';
+import type { DriveSession } from './driveSession';
 import { SpeedBlurShader } from './speedBlurShader';
 
-export function SpeedBlur({ speed }: { speed: RefObject<number> }) {
+export function SpeedBlur({ speed, fast = true, nitro }: { speed: RefObject<number>; /** The blur at speed (a quality setting); off, only a burn's. */ fast?: boolean; /** The car's nitro, if it has any (the drive session's). */ nitro?: DriveSession['nitro'] }) {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
@@ -37,6 +41,9 @@ export function SpeedBlur({ speed }: { speed: RefObject<number> }) {
         tScreen: { value: null },
         strength: { value: 0 },
         aspect: { value: 1 },
+        mid: { value: new Vector2(0.5, 0.5) },
+        reach: { value: new Vector2(SPEED_BLUR.clearRadius, SPEED_BLUR.edgeRadius) },
+        car: { value: 0 },
       },
       vertexShader: SpeedBlurShader.vertexShader,
       fragmentShader: SpeedBlurShader.fragmentShader,
@@ -61,7 +68,7 @@ export function SpeedBlur({ speed }: { speed: RefObject<number> }) {
   }, [gl, built]);
 
   // Priority 1: this draws the frame instead of the renderer's automatic draw.
-  useFrame((_, dt) => drawFrame(built, speed.current ?? 0, dt, gl, scene, camera), 1);
+  useFrame((_, dt) => drawFrame(built, speed.current ?? 0, fast, nitro?.show ?? 0, dt, gl, scene, camera), 1);
   return null;
 }
 
@@ -76,12 +83,13 @@ interface Built {
   shown: { strength: number };
 }
 
-/** Draws one frame: the scene, then the blur over its edges when it shows. */
-function drawFrame(built: Built, speed: number, dt: number, gl: WebGLRenderer, scene: Scene, camera: Camera) {
+/** Draws one frame: the scene, then the blur over its edges when it shows, or `burn` of a nitro burn's (0 to 1). */
+function drawFrame(built: Built, speed: number, fast: boolean, burn: number, dt: number, gl: WebGLRenderer, scene: Scene, camera: Camera) {
   gl.render(scene, camera);
   const shown = built.shown;
-  shown.strength += (speedBlurAmount(speed) - shown.strength) * Math.min(1, SPEED_BLUR.rate * dt);
-  if (shown.strength < 0.002) return;
+  shown.strength += ((fast ? speedBlurAmount(speed) : 0) - shown.strength) * Math.min(1, SPEED_BLUR.rate * dt);
+  const strength = Math.max(shown.strength, nitroBlur(speed, burn));
+  if (strength < 0.002) return;
   const size = gl.getDrawingBufferSize(built.size);
   if (!built.texture || built.texture.image.width !== size.x || built.texture.image.height !== size.y) {
     built.texture?.dispose();
@@ -91,10 +99,20 @@ function drawFrame(built: Built, speed: number, dt: number, gl: WebGLRenderer, s
     built.material.uniforms.tScreen.value = built.texture;
   }
   gl.copyFramebufferToTexture(built.texture);
-  built.material.uniforms.strength.value = shown.strength;
-  built.material.uniforms.aspect.value = size.x / Math.max(1, size.y);
+  const u = built.material.uniforms;
+  const t = Math.min(1, burn * 1.2);
+  u.strength.value = strength;
+  u.aspect.value = size.x / Math.max(1, size.y);
+  u.mid.value.y = 0.5 + NITRO_BLUR.mid * t;
+  u.reach.value.set(SPEED_BLUR.clearRadius + (NITRO_BLUR.clearRadius - SPEED_BLUR.clearRadius) * t, SPEED_BLUR.edgeRadius + (NITRO_BLUR.edgeRadius - SPEED_BLUR.edgeRadius) * t);
+  u.car.value = NITRO_BLUR.car * t;
   const autoClear = gl.autoClear;
   gl.autoClear = false;
   gl.render(built.overlay, built.overlayCamera);
+  if (burn > 0.02) {
+    gl.copyFramebufferToTexture(built.texture);
+    u.strength.value = strength * NITRO_BLUR.again;
+    gl.render(built.overlay, built.overlayCamera);
+  }
   gl.autoClear = autoClear;
 }

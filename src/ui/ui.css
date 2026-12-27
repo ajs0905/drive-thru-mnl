@@ -289,6 +289,41 @@ kbd.wide {
   width: 60px;
   height: 60px;
 }
+/* Nitro: over the gas, the tank round it. */
+.touch-controls .nitro {
+  position: absolute;
+  right: 0;
+  bottom: 114px;
+  width: 74px;
+  height: 74px;
+  gap: 3px;
+  border: 0;
+}
+.touch-controls .nitro > svg {
+  position: absolute;
+  inset: 0;
+}
+.touch-controls .nitro .tank {
+  stroke: #3fc6f2;
+}
+.touch-controls .nitro .bottle {
+  position: static;
+  width: 17px;
+  height: 27px;
+  fill: #fff;
+}
+.touch-controls .nitro[data-state='burning'] {
+  background: rgba(63, 198, 242, 0.45);
+}
+.touch-controls .nitro[data-state='low'] {
+  color: rgba(255, 255, 255, 0.5);
+}
+.touch-controls .nitro[data-state='low'] .bottle {
+  fill: rgba(255, 255, 255, 0.5);
+}
+.touch-controls .nitro[data-state='low'] .tank {
+  stroke: #8a94a3;
+}
 /* Always there, under the tablet's buttons and away from the pedals. */
 .touch-controls .reset {
   position: absolute;
@@ -306,6 +341,12 @@ kbd.wide {
   content: '';
   position: absolute;
   inset: -8px;
+}
+/* A very low screen: beside NITRO, not on it. */
+@container app (max-height: 315px) {
+  .touch-controls .nitro-on.reset {
+    right: calc(max(20px, env(safe-area-inset-right)) + 82px);
+  }
 }
 .touch-controls .brake {
   width: 74px;

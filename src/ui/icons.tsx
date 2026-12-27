@@ -101,6 +101,15 @@ export function HudGlyph({ name }: { name: keyof typeof GLYPHS }) {
   );
 }
 
+/** A nitro bottle with a bolt cut out of it. */
+export function Bottle() {
+  return (
+    <svg className="bottle" viewBox="0 0 17 27" aria-hidden="true">
+      <path fillRule="evenodd" d="M6 0h5v3H6zM3.5 4.5h10V6.6A5 5 0 0 1 16 11v13a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3V11a5 5 0 0 1 2.5-4.4ZM10.2 11 5 18.3h3.2L6.8 23.4 12 16H8.8Z" />
+    </svg>
+  );
+}
+
 /** A cop car from the front, its light bar red and blue. */
 export function CopCar() {
   return (

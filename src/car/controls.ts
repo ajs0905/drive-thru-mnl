@@ -24,6 +24,8 @@ export interface DriveKeys {
   handbrake: boolean;
   /** The camera looks back past the car while held (no effect on the driving). */
   lookBack: boolean;
+  /** Nitro, on a car that has it (car/nitro.ts). */
+  nitro: boolean;
 }
 
 export interface DriveInput {
@@ -48,9 +50,9 @@ export interface DriveCommand {
   rearSideFriction: number;
 }
 
-export const NO_KEYS: DriveKeys = { up: false, down: false, left: false, right: false, handbrake: false, lookBack: false };
+export const NO_KEYS: DriveKeys = { up: false, down: false, left: false, right: false, handbrake: false, lookBack: false, nitro: false };
 
-/** Keyboard code -> the control it drives (WASD and the arrow keys, space for the handbrake, L to look back). */
+/** Keyboard code -> the control it drives (WASD and the arrow keys, space for the handbrake, L to look back, either Shift for nitro). */
 export const KEY_BINDINGS: Record<string, keyof DriveKeys> = {
   KeyW: 'up',
   ArrowUp: 'up',
@@ -62,6 +64,8 @@ export const KEY_BINDINGS: Record<string, keyof DriveKeys> = {
   ArrowRight: 'right',
   Space: 'handbrake',
   KeyL: 'lookBack',
+  ShiftLeft: 'nitro',
+  ShiftRight: 'nitro',
 };
 
 export function inputFromKeys(k: DriveKeys): DriveInput {
