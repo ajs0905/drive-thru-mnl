@@ -2,6 +2,8 @@
 import { useState, type ReactNode } from 'react';
 import { AboutText } from '../AboutText';
 import { SETTINGS_TABS, settingsRows, type SettingsState, type SettingsTab } from '../settingsRows';
+import { Padlock } from './icons';
+import { useArrows } from './keys';
 
 function Bar({ title, note }: { title: string; note?: string }) {
   return (
@@ -74,7 +76,8 @@ const KEYS: [key: string, what: string][] = [
   ['L', 'Look back'],
   ['R', 'Reset the car'],
   ['M', 'Big map'],
-  ['ESC', 'Tablet, pauses the game'],
+  ['ESC', 'Tablet and pause'],
+  ['SHIFT', 'Nitro'],
 ];
 
 const APPS: [key: string, app: string][] = [
@@ -83,29 +86,32 @@ const APPS: [key: string, app: string][] = [
   ['B', 'Showroom'],
 ];
 const KeyCard = ([key, what]: [string, string]) => (
-  <div key={key} className={key === 'ESC' ? 'gd-card two' : 'gd-card'}>
+  <div key={key} className="gd-card">
     <Key wide={key === 'SPACE'}>{key}</Key>
-    <span>{what}</span>
+    <span className="gd-what">
+      {what}
+      {what === 'Nitro' && <Padlock />}
+    </span>
   </div>
 );
 
 /** The touch screen's buttons, numbered: where each number goes on the little phone, and what its button does. */
 const TOUCH: [x: number, y: number, what: string][] = [
-  [38, 78, 'Steer left and right'],
-  [186, 88, 'RESET: back on the road'],
-  [209, 81, 'Brake and reverse'],
-  [250, 90, 'Gas'],
-  [250, 62, 'BACK: look back'],
-  [205, 43, 'Handbrake and drift'],
+  [38.5, 113, 'Steer left and right'],
+  [23, 75, 'Look back'],
+  [199, 90, 'Brake and reverse'],
+  [256, 81, 'Gas'],
+  [200, 69, 'Handbrake and drift'],
+  [229, 57, 'Nitro'],
+  [235, 38, 'Reset: back on the road'],
   [183, 15, 'LalaDrop, KamoteCam, Showroom'],
-  [246, 30, 'Tablet, pauses the game'],
-  [38, 13, 'Minimap: tap for the big map'],
+  [256, 9, 'Tablet, pauses the game'],
+  [38, 13, 'Tap for the big map'],
 ];
 
-export function GuideApp({ touch }: { touch: boolean }) {
+function Controls({ touch }: { touch: boolean }) {
   return (
     <>
-      <Bar title="How To Play" note={touch ? 'Touch controls' : 'Keyboard'} />
       {touch ? (
         <div className="gd-touch">
           <div className="gd-card">
@@ -120,15 +126,17 @@ export function GuideApp({ touch }: { touch: boolean }) {
                 <rect x="236" y="9" width="19" height="12" rx="2.5" />
                 <circle cx="25" cy="98" r="11" />
                 <circle cx="52" cy="98" r="11" />
-                <circle cx="186" cy="103" r="8" />
-                <rect x="199" y="92" width="20" height="20" rx="4" />
-                <rect x="226" y="80" width="18" height="32" rx="4" />
-                <circle cx="235" cy="64" r="8" />
-                <circle cx="220" cy="43" r="8" />
+                <circle cx="38.5" cy="75" r="8" />
+                <rect x="201" y="91" width="25" height="25" rx="5" />
+                <rect x="231" y="80" width="25" height="36" rx="5" />
+                <circle cx="214" cy="74" r="9.5" />
+                <circle cx="249" cy="38" r="7" />
+                <circle cx="243" cy="62" r="10.5" stroke="#3fc6f2" strokeWidth="2.2" />
+                <path d="M107 116q-3 0-1-3a34 34 0 0 1 52 0q2 3-1 3z" />
               </g>
               {TOUCH.map(([x, y], i) => (
                 <g key={i}>
-                  <circle cx={x} cy={y} r="6.5" fill="#1f9d55" />
+                  <circle cx={x} cy={y} r="6.5" fill={TOUCH[i][2] === 'Nitro' ? '#1487b8' : '#1f9d55'} />
                   <text x={x} y={y + 3} textAnchor="middle" fontSize="8.5" fontWeight="900" fill="#ffffff">
                     {i + 1}
                   </text>
@@ -138,7 +146,10 @@ export function GuideApp({ touch }: { touch: boolean }) {
           </div>
           <ol>
             {TOUCH.map(([, , what]) => (
-              <li key={what}>{what}</li>
+              <li key={what} className={what === 'Nitro' ? 'nitro' : ''}>
+                <span>{what}</span>
+                {what === 'Nitro' && <Padlock />}
+              </li>
             ))}
           </ol>
         </div>
@@ -185,6 +196,78 @@ export function GuideApp({ touch }: { touch: boolean }) {
           {KEYS.slice(3).map(KeyCard)}
         </div>
       )}
+    </>
+  );
+}
+
+/** The pages after Controls: each step is a picture from the game (public/how-to-play), a title and a line or two. */
+const PAGES = {
+  LalaDrop: [
+    ['run', 'Pick a run', 'Open LalaDrop, pick a run, then press Drive there.'],
+    ['route', 'Follow the blue line', 'It shows the way on your minimap. Stop in the bay to deliver.'],
+    ['cargo', 'Time and cargo', 'Deliver before the target time. Every crash damages the cargo and lowers your pay.'],
+    ['violations', 'Violations', "Don't do any violations (beating the red light, counterflow and others). See the violations in KamoteCam. At 6, the cops get alerted when you deliver."],
+  ],
+  Pursuit: [
+    ['chase', 'Getting chased', 'Break a traffic rule where a cop can see you, or go live in KamoteCam.'],
+    ['alert', 'Alert Levels', 'More violations, more cops.'],
+    ['cooldown', 'Getting away', 'Get out of sight to fill EVADE. Then stay hidden until COOLDOWN fills.'],
+    ['bay', 'Hiding bays', 'Parking decks have green hiding bays. Stop in one and COOLDOWN fills 3x faster.'],
+    ['busted', 'Busted', "Slow down near a cop or get boxed in, and the bar fills up. A full bar means you're busted and will pay the fine."],
+  ],
+  Cars: [['cars', 'Buy more cars', 'You start with MNL 01. Buy the rest in the Showroom with the money you earn.']],
+} as const;
+const TABS = ['Controls', 'LalaDrop', 'Pursuit', 'Cars'] as const;
+
+function Steps({ page }: { page: keyof typeof PAGES }) {
+  const [at, setAt] = useState(0);
+  const steps = PAGES[page];
+  const last = steps.length - 1;
+  const [img, title, text] = steps[at];
+  const go = (by: number) => setAt((i) => Math.min(last, Math.max(0, i + by)));
+  useArrows('horizontal', go);
+  return (
+    <div className="gd-steps">
+      <img src={`${import.meta.env.BASE_URL}how-to-play/${img}.webp`} width="320" height="180" alt="" />
+      <div>
+        {last > 0 && (
+          <small>
+            {at + 1} of {last + 1}
+          </small>
+        )}
+        <b>{title}</b>
+        <p>{text}</p>
+        {last > 0 && (
+          <nav>
+            <button type="button" aria-label="Previous" disabled={at === 0} onClick={() => go(-1)}>
+              <Arrow d="M15 4l-8 8 8 8" />
+            </button>
+            <button type="button" aria-label="Next" disabled={at === last} onClick={() => go(1)}>
+              <Arrow d="M9 4l8 8-8 8" />
+            </button>
+            {steps.map(([key], i) => (
+              <i key={key} className={i === at ? 'on' : ''} />
+            ))}
+          </nav>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function GuideApp({ touch }: { touch: boolean }) {
+  const [tab, setTab] = useState<(typeof TABS)[number]>('Controls');
+  return (
+    <>
+      <Bar title="How To Play" />
+      <div className="gd-tabs" role="tablist">
+        {TABS.map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>
+            {t}
+          </button>
+        ))}
+      </div>
+      {tab === 'Controls' ? <Controls touch={touch} /> : <Steps key={tab} page={tab} />}
     </>
   );
 }

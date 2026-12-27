@@ -10,8 +10,8 @@ Related: [README](../README.md), [ARCHITECTURE.md](ARCHITECTURE.md) (how each pa
 | --- | --- | --- |
 | Drive | W A S D or the arrow keys (hold the brake to stop, keep holding to reverse) | Steering arrows bottom left, brake and gas bottom right |
 | Handbrake and drift | Space (pull it in a turn: the tail steps out, the car slows as it slides, and straightens up when you let go; held going straight it slows the car hard) | Handbrake button above the brake |
-| Look back | Hold L | Hold the BACK button above the steering |
-| Reset the car | R (also after two seconds stuck upside down) | RESET button at the top right |
+| Look back | Hold L | Hold the mirror button above the steering |
+| Reset the car | R (also after two seconds stuck upside down) | The round arrow at the top right |
 | Map | M | Tap the minimap |
 | Tablet: runs, chases, cars and settings | Esc, or its button top right (also when you leave the tab). It pauses the game. In a chase it stays on its lock screen | Its button top right |
 | Straight to an app | P for LalaDrop, C for KamoteCam, B for the Showroom (again to put the tablet down), or their icons top right | Their icons top right |
@@ -117,7 +117,7 @@ Added to the address, for development and bug reports:
 | --- | --- |
 | `?q=low`, `?q=medium`, `?q=high` | Force a quality tier |
 | `?debug` | Frame rate, draw calls, triangles and build time, on the menu too. While driving, every Kamote Mode traffic violation pops up as it happens, seen by a cop or not. The minimap shows every cop car near you, with its route (light blue), where it's steering for (a yellow line and dot) and what it's doing (its spot round you and its move) |
-| `?nitro`, `?nitro=2`, `?nitro=3` | Nitro at its first, second or third level (3, 4 or 5 seconds, each stronger), on every car but MNL 13 and MNL 14. Hold Shift, or on a phone slide your thumb from GAS up to NITRO, from 40 km/h. The tank is the speedometer's edge: one of its three parts has to be full to start, and it fills back up as you drive. It does nothing while braking or in a drift, and not with `?oldphysics` |
+| `?nitro`, `?nitro=2`, `?nitro=3` | Nitro at its first, second or third level (3, 4 or 5 seconds, each stronger), on every car but MNL 13 and MNL 14. Hold Shift, or on a phone slide your thumb from the gas up to the nitro button, from 40 km/h. The tank is the speedometer's edge: one of its three parts has to be full to start, and it fills back up as you drive. It does nothing while braking or in a drift, and not with `?oldphysics` |
 | `?view=map` | Free camera map view, the one map QA's links open |
 | `?cam=x,y,z,tx,ty,tz` | Put the camera at a spot looking at another (three.js coordinates); include it with bug screenshots |
 | `?time=day`, `?time=sunset`, `?time=night` | Hold a time of day, whatever the setting says |

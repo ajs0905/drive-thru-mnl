@@ -1955,6 +1955,93 @@
 }
 
 /* How To Play and About. */
+.gd-tabs {
+  flex: none;
+  padding: 9px 12px 0;
+  display: flex;
+  gap: 6px;
+}
+.gd-tabs button {
+  height: 24px;
+  padding: 2px 11px 0;
+  border-radius: 6px;
+  background: var(--line);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink2);
+  transition: background-color 150ms ease-out;
+}
+.gd-tabs button[aria-selected='true'] {
+  background: var(--ink);
+  color: var(--surf);
+}
+.gd-steps {
+  padding: 9px 12px 0;
+  display: flex;
+  gap: 14px;
+}
+.gd-steps img {
+  flex: none;
+  border-radius: 8px;
+  background: var(--line);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.gd-steps > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.gd-steps small {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--sub);
+}
+.gd-steps b {
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+.gd-steps p {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink2);
+}
+.gd-steps nav {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.gd-steps nav button {
+  width: 34px;
+  height: 28px;
+  margin-right: 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: #1f9d55;
+  color: #ffffff;
+  transition: opacity 150ms ease-out;
+}
+.gd-steps nav button:disabled {
+  opacity: 0.35;
+}
+.gd-steps nav i {
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--quiet);
+}
+.gd-steps nav button + i {
+  margin-left: auto;
+}
+.gd-steps nav i.on {
+  width: 14px;
+  background: #1f9d55;
+}
 .gd-card {
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1962,7 +2049,8 @@
 }
 .gd-touch {
   flex: 1;
-  padding: 8px 14px 10px;
+  min-height: 0;
+  padding: 0 12px;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -1976,7 +2064,7 @@
   list-style: none;
   counter-reset: n;
   display: grid;
-  gap: 5px;
+  gap: 1px;
   font-size: 10px;
   font-weight: 800;
 }
@@ -1985,6 +2073,12 @@
   display: flex;
   align-items: center;
   gap: 7px;
+}
+.gd-touch li span {
+  padding-top: 2px;
+}
+.gd-touch li.nitro::before {
+  background: #1487b8;
 }
 .gd-touch li::before {
   content: counter(n);
@@ -2002,13 +2096,13 @@
 .gd-keys {
   flex: 1;
   min-height: 0;
-  padding: 10px 14px 12px;
+  padding: 8px 12px 10px;
   display: grid;
   grid-template: 1fr 1fr / 206px 1fr 1fr 1fr;
   gap: 8px;
 }
 .gd-keys .gd-card {
-  padding: 10px 12px 9px;
+  padding: 8px 12px 6px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -2016,8 +2110,13 @@
   font-size: 10.5px;
   font-weight: 800;
 }
-.gd-keys .two {
-  grid-column: span 2;
+.gd-what {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.gd-what svg {
+  margin-top: -3px;
 }
 .gd-apps {
   width: 100%;

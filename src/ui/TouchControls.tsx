@@ -43,14 +43,12 @@ export function TouchControls({
           <Chevron dir="right" />
         </Hold>
         <Hold session={session} control="lookBack" label="Look back" className="round look">
-          <LookBack size={24} />
-          BACK
+          <LookBack size={28} />
         </Hold>
       </div>
       <div className="pedals">
         <Hold session={session} control="down" label="Brake" className="brake">
           <Lines n={3} />
-          BRAKE
         </Hold>
         <GasPads session={session} nitro={nitro} />
         <Hold session={session} control="handbrake" label="Handbrake" className="round hand">
@@ -58,8 +56,7 @@ export function TouchControls({
         </Hold>
       </div>
       <button type="button" className={nitro ? 'pad round reset nitro-on' : 'pad round reset'} aria-label="Reset the car" onClick={onReset}>
-        <Reset size={15} />
-        RESET
+        <Reset size={21} />
       </button>
     </div>
   );
@@ -150,7 +147,6 @@ function GasPads({ session, nitro }: { session: TouchTarget; nitro: DriveSession
     <>
       <button ref={gas} type="button" className="pad gas" aria-label="Gas" {...hold}>
         <Lines n={5} />
-        GAS
       </button>
       {nitro && (
         <button ref={button} type="button" className="pad round nitro" aria-label="Nitro" {...hold}>
@@ -159,7 +155,6 @@ function GasPads({ session, nitro }: { session: TouchTarget; nitro: DriveSession
             <circle ref={ring} className="tank" cx="37" cy="37" r="34.5" pathLength={100} strokeDasharray="100 200" transform="rotate(-90 37 37)" />
           </svg>
           <Bottle />
-          NITRO
         </button>
       )}
     </>

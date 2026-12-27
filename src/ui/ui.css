@@ -251,14 +251,9 @@ kbd.wide {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
   background: rgba(12, 16, 22, 0.45);
   border: 3px solid rgba(255, 255, 255, 0.9);
   color: #fff;
-  font-family: var(--sign-font);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 1px;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -277,9 +272,6 @@ kbd.wide {
   bottom: 86px;
   width: 52px;
   height: 52px;
-  gap: 2px;
-  font-size: 9px;
-  letter-spacing: 0.5px;
 }
 /* The handbrake: over the brake. */
 .touch-controls .hand {
@@ -296,7 +288,6 @@ kbd.wide {
   bottom: 114px;
   width: 74px;
   height: 74px;
-  gap: 3px;
   border: 0;
 }
 .touch-controls .nitro > svg {
@@ -315,9 +306,6 @@ kbd.wide {
 .touch-controls .nitro[data-state='burning'] {
   background: rgba(63, 198, 242, 0.45);
 }
-.touch-controls .nitro[data-state='low'] {
-  color: rgba(255, 255, 255, 0.5);
-}
 .touch-controls .nitro[data-state='low'] .bottle {
   fill: rgba(255, 255, 255, 0.5);
 }
@@ -331,9 +319,6 @@ kbd.wide {
   top: 62px;
   width: 44px;
   height: 44px;
-  gap: 2px;
-  font-size: 8.5px;
-  letter-spacing: 0.5px;
   pointer-events: auto;
 }
 /* Easier to press than it looks. */
@@ -357,7 +342,6 @@ kbd.wide {
   width: 74px;
   height: 102px;
   border-radius: 16px;
-  gap: 5px;
 }
 .touch-controls .lines {
   display: flex;
