@@ -47,6 +47,8 @@ import { CarSurroundings } from './carSurroundings';
 import { WEATHER } from './weather';
 import { lampsOn } from './lightMaterials';
 import { mergeKeys, type DriveSession } from './driveSession';
+import type { CarFx, Scrape } from './carFx';
+import { scrapesOf } from './scrapes';
 import type { NitroFx } from './nitroFx';
 import type { RoadLights } from './roadLights';
 import { useRoadLightSlot } from './useRoadLightSlot';
@@ -169,12 +171,38 @@ export function Car({
     };
   }, [nitro, handling, spec, model, reduceFlashing, get]);
 
+  // Tire marks, tire smoke, the backfire and the sparks (carFx.ts).
+  const pushed = useRef<CarFx | null>(null);
+  const touches = useRef<Scrape[]>([]);
+  useEffect(() => {
+    if (!handling) return;
+    let live = true;
+    void import('./carFx')
+      .then(({ CarFx, BACKFIRE }) => {
+        if (!live) return;
+        const car = () => sim.current.car;
+        const wheels = spec.wheels.map((w, i) => ({ node: model.wheels[w.name], front: w.front, contact: () => car()?.model.wheels[i].contact ?? false, slipping: () => car()?.model.wheels[i].slipping ?? false, ground: () => car()?.model.contactY[i] ?? null }));
+        const fx = new CarFx(model.body, wheels, PIPES[spec.id] ?? [], BACKFIRE[spec.id] ?? 0, reduceFlashing);
+        const { gl, scene, camera } = get();
+        scene.add(fx.world);
+        gl.compile(fx.world, camera, scene);
+        gl.compile(fx.onCar, camera, scene);
+        pushed.current = fx;
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      pushed.current?.dispose();
+      pushed.current = null;
+    };
+  }, [handling, spec, model, reduceFlashing, get]);
+
   const slot = useRoadLightSlot(roadLights);
 
   const own = useRef<RapierRigidBody>(null);
   const body = bodyRef ?? own;
   const { world, rapier } = useRapier();
-  const sim = useRef({ vc: null as VehicleController | null, car: null as GameCar | null, drive: newDriveState(), keys: { ...NO_KEYS }, held: { ...NO_KEYS }, reset: false, stuck: 0, time: 0, lastReset: -Infinity, roll: newCrashRoll(), carImpacts: 0, before: [0, 0] as [number, number], good: { x: spawn.position[0], y: spawn.position[1], z: spawn.position[2], heading: 0 } });
+  const sim = useRef({ vc: null as VehicleController | null, car: null as GameCar | null, drive: newDriveState(), keys: { ...NO_KEYS }, held: { ...NO_KEYS }, reset: false, stuck: 0, time: 0, gas: 0, braked: 0, pulled: false, lastReset: -Infinity, roll: newCrashRoll(), carImpacts: 0, before: [0, 0] as [number, number], good: { x: spawn.position[0], y: spawn.position[1], z: spawn.position[2], heading: 0 } });
   const ball = useRef<Ball | null>(null);
   const view = useRef({
     dir: [0, 1] as [number, number],
@@ -200,6 +228,7 @@ export function Car({
     punch: 0,
     tilt: 0,
     shiftAt: -9,
+    revs: 0,
     time: 0,
   });
 
@@ -335,8 +364,10 @@ export function Car({
       if (tank.burning) input.throttle = 1;
       s.car.model.boost = tank.boost();
     }
+    [s.gas, s.braked, s.pulled] = [input.throttle, input.brake, input.handbrake];
     if (s.car) s.car.step(input, dt);
     else if (s.vc) stepVehicle(s.vc, b, spec, s.drive, input, dt);
+    if (s.car && pushed.current) pushed.current.scrape(scrapesOf(w, b, s.car.colliders, touches.current), dt, s.drive.impacts > s.carImpacts);
     // In a Kamote Mode chase, a hard crash can roll the car (kamote/takedowns.ts).
     const roll = crashRollStep(s.roll, s.drive.impacts, s.drive.impact, s.drive.impactSide, s.drive.crashing);
     if (session?.bigHits) rollPush(b, roll * (s.car ? TAKEDOWN.newRoll : 1));
@@ -393,10 +424,14 @@ export function Car({
     v.body = stepBody(v.body, drive.accel.forward * lean, drive.accel.left * lean, dt);
     if (drive.gearbox.upshifts > v.upshifts) {
       v.body = kick(v.body);
-      if (car && v.placed && Math.abs(speed) > 3) v.shiftAt = v.time;
+      if (car && v.placed && Math.abs(speed) > 3) {
+        v.shiftAt = v.time;
+        pushed.current?.shifted(v.revs, sim.current.gas);
+      }
     }
     poseBody(model, v.body.pitch, v.body.roll);
     v.upshifts = drive.gearbox.upshifts;
+    if (car) v.revs = car.revs();
     v.time += dt;
 
     // Chase camera: snaps behind the car the first time, then its direction trails the
@@ -545,6 +580,10 @@ export function Car({
     const revs = car ? car.revs() : Math.abs(speed) / (spec.tuning.upshift[drive.gearbox.gear - 1] ?? spec.tuning.topSpeed);
     if (session) writeCar(session, v.pos, v.fwd, shown, drive, car?.reversing() ? -1 : drive.gearbox.gear, revs);
     onSpeed?.(shown);
+    if (car && pushed.current) {
+      const t = body.current?.linvel();
+      pushed.current.update({ dt, speed: Math.abs(shown), slip: car.model.telemetry.slip, slowing: speed > 0 ? -drive.accel.forward : 0, brake: sim.current.braked, gas: sim.current.gas, handbrake: sim.current.pulled, vx: t?.x ?? 0, vz: t?.z ?? 0, wet: WEATHER.wet });
+    }
     if (burn.current) {
       const { tank, view: seen, fx, eye } = burn.current;
       eye.copy(camera.position);
