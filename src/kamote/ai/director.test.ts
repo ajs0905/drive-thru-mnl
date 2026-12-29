@@ -8,6 +8,7 @@ import type { Point } from '../../map/types';
 import { aheadSlot, slotPoint, type SlotName } from '../pursuit';
 import { assignSlots, Director, DIRECTOR, DRIVING, inPlace, SLOT_KEEP, type DirectorCop, type DirectorWorld, type Phase, type PlayName, type SetUps } from './director';
 import { LEVELS, tacticsAt } from './levels';
+import { RING } from './ring';
 
 const DT = 1 / 30;
 const NONE: SetUps = { set: () => null, busy: () => false };
@@ -167,7 +168,7 @@ describe('the rhythm', () => {
       const c = chase(level, 8, { setUps: { set: () => [99], busy: () => false } });
       const list: PlayName[] = [];
       let play = c.d.play;
-      for (let t = 0; t < 300; t += DT) {
+      for (let t = 0; t < 600; t += DT) {
         c.step();
         if (c.d.play && c.d.play !== play) list.push(c.d.play.name);
         play = c.d.play;
@@ -232,7 +233,7 @@ describe('a play', () => {
     for (let t = 0; t < 60 && !c.d.setup; t += DT) c.step();
     expect(c.d.setup).not.toBeNull();
     let struck = 0;
-    for (let t = 0; t < 40; t += DT) {
+    for (let t = 0; t < 24; t += DT) {
       c.step();
       if (c.d.phase === 'strike') struck++;
     }
@@ -246,10 +247,10 @@ describe('a play', () => {
   it('starts nothing new with the player nearly at one set up ahead', () => {
     const c = chase(4, 6, { setUps: { set: (p) => (p === 'headon' || p === 'roadblock' ? [50] : null), busy: () => true, near: () => true } });
     for (let t = 0; t < 60 && !c.d.setup; t += DT) c.step();
-    for (let t = 0; t < 20; t += DT) c.step();
-    for (let t = 0; t < 10; t += DT) {
+    for (let t = 0; t < 2; t += DT) c.step();
+    for (let t = 0; t < 22; t += DT) {
       c.step();
-      expect(c.d.phase).not.toBe('strike');
+      expect(c.d.phase).not.toBe('form');
     }
   });
 
@@ -420,11 +421,79 @@ describe('round a stopped player', () => {
       expect(c.d.phase).toBe('surround');
       const parts = c.cops.map((k) => c.d.part(k.id));
       expect(new Set(parts.map((p) => p.slot)).size).toBeGreaterThan(2);
-      expect(parts.filter((p) => p.move === 'pin').length).toBe(tacticsAt(level).pins);
+      // Level 1 only waits round them; from 2 on each has a side of the ring, and leans in there.
+      expect(parts.filter((p) => p.ring).length).toBe(level < 2 ? 0 : RING.sides[level - 1]);
+      expect(parts.filter((p) => p.move === 'pin').length).toBe(0);
       c.player.speed = 12;
       for (let t = 0; t < 1; t += DT) c.step(true);
       expect(c.d.phase).toBe('follow');
     }
+  });
+
+  it('makes a rolling block of cars set up ahead when the cops behind cannot, and closes the ring once it has stopped the player', () => {
+    const c = chase(3, 2, { seed: 7, setUps: { set: (p) => (p === 'rolling' ? [50, 51] : null), busy: () => false } });
+    Object.assign(c.w, { straight: 100, junction: Infinity });
+    for (const k of c.cops) k.p[0] = c.player.p[0] - 200;
+    let on = false;
+    for (let t = 0; t < 60 && !on; t += DT) {
+      for (const k of c.cops) k.p[0] = c.player.p[0] - 200;
+      c.step();
+      on = c.d.play?.ahead === true;
+    }
+    expect(on).toBe(true);
+    expect(c.d.play!.cops.map((k) => k.slot)).toEqual(['ahead-left', 'ahead-right']);
+  });
+
+  it('at the top levels leads one in ahead while the others go on, and makes it the play once the player is on it', () => {
+    let asked = false;
+    const c = chase(4, 4, { seed: 7, setUps: { set: (p) => (p === 'rolling' ? ((asked = true), [50, 51]) : null), busy: () => false } });
+    Object.assign(c.w, { straight: 100, junction: Infinity });
+    let meanwhile = false;
+    let on = false;
+    let lead = 200;
+    for (let t = 0; t < 40 && !on; t += DT) {
+      const was = asked;
+      if (was && !c.cops.some((k) => k.id === 50)) c.cops.push(...[50, 51].map((id): DirectorCop => ({ id, kind: 'highway-sedan', suv: false, p: [0, 0] })));
+      if (was) lead -= 12 * DT;
+      for (const k of c.cops) if (k.id >= 50) k.p = [c.player.p[0] + lead, k.id === 50 ? 1.5 : -1.5];
+      c.step();
+      if (was && c.d.play && !c.d.play.ahead) meanwhile = true;
+      on = c.d.play?.ahead === true;
+    }
+    expect(meanwhile).toBe(true);
+    expect(on).toBe(true);
+    expect(lead).toBeLessThan(120);
+  });
+
+  it('keeps each cop on its side when the player is nudged back (then given as turned round)', () => {
+    const slots = (nudged: boolean) => {
+      const c = chase(5, 6);
+      c.player.speed = 0;
+      for (let t = 0; t < 4; t += DT) c.step();
+      if (nudged) {
+        c.player.heading += Math.PI;
+        Object.assign(c.player, { speed: 0.5, turned: true });
+      }
+      c.step(true);
+      return c.cops.map((k) => c.d.part(k.id).slot);
+    };
+    expect(slots(true)).toEqual(slots(false));
+  });
+
+  it('starts a rolling block with one cop in front: it does not wait there for the other', () => {
+    const c = chase(4, 3, { seed: 3 });
+    let struck = false;
+    for (let t = 0; t < 200 && !struck; t += DT) {
+      c.step();
+      const play = c.d.play;
+      if (play?.name !== 'rolling') continue;
+      // The second one never gets past.
+      const late = play.cops.find((k) => k.slot === 'ahead-right');
+      const cop = c.cops.find((k) => k.id === late?.id);
+      if (cop) cop.p = [c.player.p[0] - 9, 2];
+      struck = c.d.phase === 'strike';
+    }
+    expect(struck).toBe(true);
   });
 
   it('gives each spot to the nearest cop, who keeps it unless another is much nearer', () => {

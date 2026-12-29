@@ -90,6 +90,8 @@ export interface CarState extends CarSignals {
   copHits?: number;
   /** Hits on traffic and parked cars so far, the player's doing (kamote/violations.ts reckless driving). */
   carHits?: number;
+  /** The camera is turned to look back. */
+  looksBack?: boolean;
   cops?: CopSighting[];
   /** Cop cars the drive found disabled since the last frame (unit ids): flipped over, or slammed into something (kamote/takedowns.ts). */
   disabled?: number[];
@@ -433,7 +435,7 @@ export class GameSession {
   /** The player for the cops: where they are and the way they're going (backing up, turned round: kamote/pursuit.ts `travelling`). */
   private get player(): PlayerSpot {
     const c = this.lastCar;
-    return c ? travelling({ p: [c.p[0], c.p[1]], heading: c.heading, speed: c.speed, z: c.height }) : { p: [0, 0], heading: 0, speed: 0, z: 0 };
+    return c ? travelling({ p: [c.p[0], c.p[1]], heading: c.heading, speed: c.speed, z: c.height, looksBack: c.looksBack }) : { p: [0, 0], heading: 0, speed: 0, z: 0 };
   }
 
   /** A chase begins: with the unit that saw it (or a new one behind the player), and the violations that started it. */

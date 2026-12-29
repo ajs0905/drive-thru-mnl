@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { fixRapierInit, rapierInit } from './rapierInit';
+import { dropRegistries, fixRapierInit, rapierInit } from './rapierInit';
 
 const pkg = 'node_modules/@dimforge/rapier3d-compat';
 
@@ -26,6 +26,13 @@ describe('the Rapier init fix', () => {
       expect(out?.code, f).toMatch(/yield [\w$]+\(\{module_or_path:[\w$]+\.toByteArray\(/);
     }
     expect(plugin.transform('yield xA(lg.toByteArray("A").buffer)', '/p/node_modules/other/rapier.mjs')).toBeNull();
+  });
+
+  it('takes the garbage collector\'s bookkeeping out of the installed Rapier (a fifth of what a chase cost)', () => {
+    const out = dropRegistries(readFileSync(`${pkg}/rapier.mjs`, 'utf8'))!;
+    expect(out).not.toContain('typeof FinalizationRegistry');
+    expect(out).toContain('!0?{register:()=>{},unregister:()=>{}}');
+    expect(dropRegistries(out)).toBeNull();
   });
 
   it('starts physics in the tests without the deprecation warning (the tests get the fix too)', async () => {

@@ -38,12 +38,12 @@ describe('busted', () => {
     expect(three).toBeCloseTo(one * (1 + 2 * CHASE.perCop), 2);
   });
 
-  it('fills faster boxed in on three sides, more at higher levels: about 2.5 s in the manhunt', () => {
+  it('fills faster boxed in on three sides, more at higher levels: about 1.3 s in the manhunt', () => {
     const at = (level: number, shut: number) => run({ ...newChase(), level }, { ...pinned, copsNear: 3, shut }, 1).state.bust;
     expect(at(5, 2)).toBeCloseTo(at(1, 3), 5);
     expect(at(4, 3)).toBeGreaterThan(at(3, 3));
-    expect(1 / at(5, 3)).toBeGreaterThan(2.2);
-    expect(1 / at(5, 3)).toBeLessThan(2.7);
+    expect(1 / at(5, 3)).toBeGreaterThan(1.1);
+    expect(1 / at(5, 3)).toBeLessThan(1.4);
   });
 
   it('counts the sides that are shut: a cop there, or a wall', () => {

@@ -27,6 +27,9 @@ export const PACE = {
   farAt: [95, 95, 60, 55, 50],
   /** How hard its tires hold a corner, by level: a share of their own grip. */
   turn: [1, 1.05, 1.22, 1.28, 1.32],
+  /** How hard it brakes, by level: a share of its own brakes and grip; `stop`: dead in front of the player (a full stop, with its brake lights on first). */
+  brake: [1, 1.1, 1.25, 1.35, 1.4],
+  stop: [1, 1.15, 1.45, 1.7, 1.95],
   /** At speed, catching up pulls harder again, by alert level: `rush` times that share more, from `rushFrom` m/s, all of it from `rushAt` (a car already going fast gains little by its usual pull). */
   rush: [0, 0.5, 2.5, 4, 5],
   rushFrom: 14,
@@ -80,6 +83,9 @@ export const slung = (was: number, dt: number): number => Math.max(was, Math.min
 
 /** How much harder than their own tires a level's cops corner, `more` of it catching up. */
 export const turnGrip = (level: number, more = 0): number => at(PACE.turn, level) * (1 + PACE.bends * clamp(more / PACE.bendsFrom, 0, 1));
+
+/** How much harder than its own brakes and tires a level's cop slows down; `stopping`: dead in front of the player. */
+export const braking = (level: number, stopping: boolean): number => at(stopping ? PACE.stop : PACE.brake, level);
 
 /** The extra pull (a share) of a level's cop, `more` of its pace catching up, going `speed` m/s (`PACE.rush`); none for a slingshot, which has its own. */
 export const rushing = (level: number, more: number, speed: number): number => at(PACE.rush, level) * more * clamp((speed - PACE.rushFrom) / (PACE.rushAt - PACE.rushFrom), 0, 1);

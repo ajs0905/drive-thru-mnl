@@ -38,6 +38,25 @@ export function knockedAbout(body: RAPIER.RigidBody, time: number) {
   KNOCKED.set(body.handle, time);
 }
 
+/** Bodies shoved by a cop since their car's last step (scene/copHits.ts), by handle. */
+const SHOVED_BY = new Set<number>();
+
+/** `body` was shoved by a cop: its tires bite for a moment (car.ts `CarModel.shoved`). */
+export function shovedAbout(body: RAPIER.RigidBody) {
+  SHOVED_BY.add(body.handle);
+}
+
+/** Cops up against a body since its car's last step (scene/copBody.ts), by handle. */
+type Pressed = CarModel['pressed'];
+const PRESSED = new Map<number, Pressed>();
+
+/** A cop is up against `body` on that side, counting `share` of one (car.ts `PINNED`). */
+export function pressedOn(body: RAPIER.RigidBody, side: keyof Pressed, share: number) {
+  const on = PRESSED.get(body.handle) ?? { ahead: 0, behind: 0, beside: 0 };
+  on[side] += share;
+  PRESSED.set(body.handle, on);
+}
+
 /** How each car was steered last step, by its body's handle: a cop leaning on it feels it fight back (scene/copHits.ts `leanPit`). */
 const STEERED = new Map<number, number>();
 export const steeringOf = (body: RAPIER.RigidBody) => STEERED.get(body.handle) ?? 0;
@@ -95,6 +114,9 @@ export class GameCar {
 
   /** `bodyShare`: the share of its mass its body is made with (a cop is made light and given the rest as added mass, for its job: `model.weight`). */
   constructor(R: Rapier, world: RAPIER.World, body: RAPIER.RigidBody, h: Handling, bodyShare = 1) {
+    // Nothing left over from another car whose body had this handle.
+    SHOVED_BY.delete(body.handle);
+    PRESSED.delete(body.handle);
     this.handling = h;
     this.body = body;
     this.model = new CarModel(h);
@@ -136,6 +158,9 @@ export class GameCar {
       this.model.knocked(knocked);
       KNOCKED.delete(this.body.handle);
     }
+    if (SHOVED_BY.delete(this.body.handle)) this.model.shoved();
+    this.model.pressed = PRESSED.get(this.body.handle) ?? { ahead: 0, behind: 0, beside: 0 };
+    PRESSED.delete(this.body.handle);
     this.model.crashing = s.crashing;
     this.model.step(this.chassis, input, dt, opts);
     const t = this.model.telemetry;

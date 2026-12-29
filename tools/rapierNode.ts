@@ -7,7 +7,7 @@
  */
 import { registerHooks } from 'node:module';
 import type RAPIER_TYPE from '@dimforge/rapier3d-compat';
-import { fixRapierInit } from './rapierInit';
+import { dropRegistries, fixRapierInit } from './rapierInit';
 
 const RAPIER_URL = /\/@dimforge\/rapier3d-compat\/(?:dist\/)?rapier\.(?:mjs|cjs)$/;
 let hooked = false;
@@ -19,8 +19,10 @@ export async function loadRapier(): Promise<typeof RAPIER_TYPE> {
       load(url, context, nextLoad) {
         const result = nextLoad(url, context);
         if (!RAPIER_URL.test(url) || result.source == null) return result;
-        const fixed = fixRapierInit(String(result.source));
-        return fixed === null ? result : { ...result, source: fixed };
+        const source = String(result.source);
+        const started = fixRapierInit(source) ?? source;
+        const fixed = dropRegistries(started) ?? started;
+        return fixed === source ? result : { ...result, source: fixed };
       },
     });
     hooked = true;

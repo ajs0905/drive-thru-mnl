@@ -13,7 +13,7 @@ import type { MapData } from '../map/types';
 import { COPS } from '../car/cops';
 import { pacedSpec, rushing, surge, turnGrip } from '../kamote/ai/pace';
 import { copRoll, crashRollStep, newCrashRoll, TAKEDOWN, weighted, WEIGHT } from '../kamote/takedowns';
-import { copHandling, copPace, GameCar, playerHandling, rolledOnPurpose } from './playerCar';
+import { copHandling, copPace, GameCar, playerHandling, rolledOnPurpose, pressedOn, shovedAbout } from './playerCar';
 
 const DT = 1 / 60;
 const SURFACE = { path: 0.12, service: 0.16, minor: 0.2, major: 0.24 };
@@ -308,5 +308,82 @@ describe('the cops on the new car model', () => {
     drive(run, { throttle: 0.6, steer: 1 }, 3);
     expect(run.maxTilt).toBeLessThan(20);
     expect(run.car.groundY()).not.toBeNull();
+  });
+});
+
+describe('knocked about', () => {
+  it('settles flat after a knock: the stiff cars do not rock by themselves', () => {
+    for (const id of ['sports-coupe', 'muscle-car', 'supercar', 'hypercar'] as const) {
+      for (const speed of [0, 8]) {
+        const run = makeCar(speed, undefined, id);
+        run.body.setAngvel({ x: 0, y: 0, z: 2 }, true);
+        run.body.setLinvel({ ...run.body.linvel(), y: 1.6 }, true);
+        drive(run, {}, 3);
+        let [most, least] = [-Infinity, Infinity];
+        for (let i = 0; i < 60; i++) {
+          drive(run, {}, DT);
+          const r = run.body.rotation();
+          const roll = (Math.asin(2 * (r.x * r.y + r.w * r.z)) * 180) / Math.PI;
+          [most, least] = [Math.max(most, roll), Math.min(least, roll)];
+        }
+        expect(most - least, `${id} at ${speed}`).toBeLessThan(0.1);
+      }
+    }
+  });
+
+  it('is pushed less far sideways by a cop, its tires biting, than by the same knock from anything else', () => {
+    const slide = (cop: boolean) => {
+      const run = makeCar(14, undefined, 'supercar');
+      const x = run.body.translation().x;
+      run.body.setLinvel({ ...run.body.linvel(), x: 8 }, true);
+      if (cop) shovedAbout(run.body);
+      drive(run, {}, 1.5);
+      return Math.abs(run.body.translation().x - x);
+    };
+    expect(slide(true)).toBeLessThan(slide(false) * 0.85);
+  });
+
+  it('lets a chaser brake harder than its own tires would', () => {
+    const stop = (brake: number) => {
+      const run = makeCop('supercar', 4, WEIGHT.base);
+      drive(run, { throttle: 1 }, 5);
+      run.car.model.pace = { ...run.car.model.pace, brake };
+      const from = run.car.speed();
+      const z = run.body.translation().z;
+      let t = 0;
+      for (; run.car.speed() > 1 && t < 8; t += DT) drive(run, { brake: 1 }, DT);
+      return (run.body.translation().z - z) / (from * from);
+    };
+    expect(stop(1.7)).toBeLessThan(stop(1) * 0.75);
+  });
+
+  /** Full gas from standing for `seconds`, with cops up against it on `side` (weighed 5.5 each, as in the manhunt) for the first `held` s. */
+  const pulls = (side: 'ahead' | 'behind' | 'beside', cops: number, held: number, seconds: number, from = 0) => {
+    const run = makeCar(0, undefined, 'supercar');
+    while (run.car.speed() < from) drive(run, { throttle: 1 }, DT);
+    for (let t = 0; t < seconds; t += DT) {
+      for (let k = 0; k < cops && t < held; k++) pressedOn(run.body, side, 5.5);
+      drive(run, { throttle: 1 }, DT);
+    }
+    return run.car.speed();
+  };
+
+  it('pulls weakly against a cop in its way, and as ever with one behind it', () => {
+    const free = pulls('ahead', 0, 0, 1.5);
+    expect(pulls('ahead', 1, 9, 1.5)).toBeLessThan(free * 0.6);
+    expect(pulls('behind', 3, 9, 1.5)).toBeCloseTo(free, 1);
+  });
+
+  it('is slowed a little by cops along its sides, and still gets away from them', () => {
+    const free = pulls('beside', 0, 0, 1.5, 10);
+    const held = pulls('beside', 3, 9, 1.5, 10);
+    expect(held).toBeLessThan(free - 1);
+    expect(held).toBeGreaterThan(12);
+  });
+
+  it('has all of its pull back at once when they let go, however many there were', () => {
+    // Held for 1 s, then free for 3 s: as fast as one that starts then, but for a moment.
+    for (const cops of [1, 4]) expect(pulls('ahead', cops, 1, 4)).toBeGreaterThan(pulls('ahead', 0, 0, 2.8));
+    expect(pulls('beside', 4, 1, 4)).toBeGreaterThan(pulls('beside', 0, 0, 2.8));
   });
 });

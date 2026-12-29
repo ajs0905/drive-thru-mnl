@@ -48,9 +48,10 @@ export const TAKEDOWN = {
    * The player into a cop's side on the new car physics: `roll` rad/s for each m/s they drove
    * into it over `from` (the speed straight into its side, just before the hit), at most
    * `most`, and held for `hold` physics steps: the player's nose, still pressed against its
-   * door, would stop it. A heavier one rolls less, by this power of its weight (`heavier`).
+   * door, would stop it. A heavier one rolls less, by this power of its weight (`heavier`); one
+   * with another cop within `beside` m, which would hold it up, `harder` and for `holdBeside` steps.
    */
-  bySide: { from: 6, roll: 0.3, most: 5, hold: 10, heavier: 0.35 },
+  bySide: { from: 6, roll: 0.3, most: 5, hold: 10, beside: 5, harder: 1.4, holdBeside: 22, heavier: 0.35 },
   /**
    * Tilted past 75 degrees (the car's up vector's height under `tiltUp`, cos 75) for
    * `tiltFor` s, just long enough for a car rolling over onto its wheels again to make it;
@@ -86,6 +87,8 @@ export const WEIGHT = {
   /** Coming at the player head on (new physics): about its own weight, so a hit at 60 km/h each stops you and throws you back 20 or so, not 50. The truck wrecks the car anyway. */
   headOn: { 'patrol-sedan': 1, 'patrol-hatch': 1, 'highway-sedan': 1, 'light-suv': 0.95, 'heavy-suv': 0.95, 'ram-pickup': 0.9, 'armored-truck': 2.4 } as Record<CopId, number>,
   roadblock: { 'patrol-sedan': 0.8, 'patrol-hatch': 0.8, 'highway-sedan': 0.85, 'light-suv': 1.4, 'heavy-suv': 3, 'ram-pickup': 3, 'armored-truck': 3 } as Record<CopId, number>,
+  /** Up against a stopped player's car, holding it there (kamote/ai/ring.ts): it doesn't budge. */
+  ring: { 'patrol-sedan': 1.6, 'patrol-hatch': 1.6, 'highway-sedan': 2.3, 'light-suv': 2.5, 'heavy-suv': 3, 'ram-pickup': 3, 'armored-truck': 3 } as Record<CopId, number>,
   ease: 3,
 };
 
@@ -228,8 +231,8 @@ export function crashDamageStep(t: CrashTally, impacts: number, impact: number, 
 }
 
 /** A cop's weight (share of its own mass) for what it's doing. */
-export function weightFor(kind: CopId, doing: 'cruise' | 'attack' | 'headOn' | 'roadblock' | 'disabled'): number {
-  return doing === 'headOn' ? WEIGHT.headOn[kind] : doing === 'attack' ? WEIGHT.attack[kind] : doing === 'roadblock' ? WEIGHT.roadblock[kind] : doing === 'disabled' ? 1 : WEIGHT.cruise;
+export function weightFor(kind: CopId, doing: 'cruise' | 'attack' | 'ring' | 'headOn' | 'roadblock' | 'disabled'): number {
+  return doing === 'headOn' ? WEIGHT.headOn[kind] : doing === 'ring' ? WEIGHT.ring[kind] : doing === 'attack' ? WEIGHT.attack[kind] : doing === 'roadblock' ? WEIGHT.roadblock[kind] : doing === 'disabled' ? 1 : WEIGHT.cruise;
 }
 
 /** A car's spec at a weight (a share of its mass): heavier, its engine and brakes stronger to match, so it drives the same. */

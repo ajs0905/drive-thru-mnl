@@ -241,7 +241,7 @@ export function CopCar({
 
   return (
     <>
-      <RigidBody ref={body} colliders={false} position={[start.x, start.y + 0.3, start.z]} rotation={[0, start.yaw, 0]} canSleep={false} ccd={OLD_PHYSICS} angularDamping={OLD_PHYSICS ? spec.tuning.angularDamping : 0.05} linearDamping={OLD_PHYSICS ? spec.tuning.linearDamping : 0}>
+      <RigidBody ref={body} colliders={false} position={[start.x, start.y + 0.3, start.z]} rotation={[0, start.yaw, 0]} ccd={OLD_PHYSICS} angularDamping={OLD_PHYSICS ? spec.tuning.angularDamping : 0.05} linearDamping={OLD_PHYSICS ? spec.tuning.linearDamping : 0}>
         <primitive object={lod} />
       </RigidBody>
       <primitive object={shadow} />

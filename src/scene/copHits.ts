@@ -10,7 +10,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { MoveName } from '../kamote/ai/moves';
 import { PUSH, pushAt } from '../kamote/tactics';
-import { knockedAbout } from '../physics/playerCar';
+import { knockedAbout, shovedAbout } from '../physics/playerCar';
 import { rollPush } from './takedownBodies';
 
 /** A body's nose and left on the ground (three.js x, z; length 1). */
@@ -112,6 +112,9 @@ export function landStrike(world: RAPIER.World, cop: RAPIER.RigidBody, player: R
     rollPush(player, side * pushAt(PUSH.ram.roll, level));
   } else if (move === 'swipe') pushCar(player, at * PUSH.swipe.share, 0, -side * pushAt(PUSH.swipe.push, level));
   else if (move === 'shunt') pushCar(player, PUSH.shunt.at, pushAt(PUSH.shunt.push, level), 0);
+  if (move !== 'shunt') shovedAbout(player);
+  // The cop itself stays planted: it's the player who's moved.
+  shovedAbout(cop);
   return true;
 }
 

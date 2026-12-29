@@ -10,12 +10,16 @@ import { COPS, type CopId } from '../car/cops';
 import { PARKED_MODELS } from '../car/parked';
 import { PLAYER_CAR_IDS, PLAYER_CARS, type PlayerCarId } from '../car/playerCars';
 import { sideRoll, TAKEDOWN, WEIGHT, weightFor } from '../kamote/takedowns';
+import type { GameSession } from '../game/session';
+import { IDLE_PART } from '../kamote/ai/director';
+import type { Unit } from '../kamote/units';
 import { copHandling, copPace, GameCar, playerHandling, steeringOf } from '../physics/playerCar';
 import { newDriver } from '../kamote/ai/driver';
 import { pursue } from '../kamote/ai/brain';
 import { pacedSpec } from '../kamote/ai/pace';
 import { CopBody } from './copBody';
 import { intoSide, landStrike, leanPit, playerHitsCop, touchAlong } from './copHits';
+import { DriveSession } from './driveSession';
 import { rubCar } from './hitCar';
 import { createParkedCar } from './parkedBodies';
 import { holdRoll } from './takedownBodies';
@@ -134,6 +138,36 @@ describe('a cop head on', () => {
     world.free();
     expect(back).toBeLessThan(5);
     expect(back).toBeGreaterThan(-28);
+  });
+});
+
+describe('a wrecked cop', () => {
+  it('lies asleep, and is shoved along when something hits it', () => {
+    const world = flat();
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, GROUND, 0).setCanSleep(true));
+    const unit = { id: 1, kind: 'highway-sedan', role: 'disabled', spot: { p: [0, 0], heading: 0, z: 0 }, part: IDLE_PART, startSpeed: 0, charge: 0 } as unknown as Unit;
+    const game = { chase: null, director: {} } as unknown as GameSession;
+    const player = playerCar(world);
+    put(player, -12, 0, Math.PI / 2, 0);
+    const cop = new CopBody(unit, body, { x: 0, y: GROUND, z: 0, yaw: 0 }, { world, rapier: RAPIER, game, session: new DriveSession(), groundY: GROUND, blockers: [{ current: null }, { current: null }, { current: null }], player: { current: player.body } });
+    const run = (seconds: number) => {
+      for (let t = 0; t < seconds; t += DT) {
+        player.step(COAST, DT);
+        cop.step();
+        world.step();
+      }
+    };
+    run(3);
+    expect(body.isSleeping()).toBe(true);
+    const from = body.translation().x;
+    put(player, -8, 0, Math.PI / 2, 50);
+    run(1);
+    expect(body.isSleeping()).toBe(false);
+    run(8);
+    expect(body.translation().x - from).toBeGreaterThan(1);
+    // And back to sleep.
+    expect(body.isSleeping()).toBe(true);
+    world.free();
   });
 });
 

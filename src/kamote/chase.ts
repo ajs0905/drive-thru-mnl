@@ -57,9 +57,13 @@ export const CHASE = {
   freeKmh: 20,
   freeDrain: 1,
   bustEase: 0.35,
-  /** Boxed in, with this many sides shut (of four; a cop within `shutNear` m, or a wall), it fills this many times as fast, by alert level: about 2.5 s with three cops there in the manhunt. */
+  /** With `grip.cops` or more that close and the player under `grip.kmh`, from level `grip.from` on it hardly drains at all (this share of the fill rate, by alert level): rocking back and forth in a box doesn't wipe it. */
+  grip: { cops: 2, kmh: 40, from: 4, drain: [0.35, 0.35, 0.35, 0.1, 0.05] },
+  /** Boxed in, with this many sides shut (of four; a cop within `shutNear` m, or a wall), it fills this many times as fast, by alert level: about 1.3 s with three cops there in the manhunt. */
   boxedSides: 3,
-  boxed: [1, 1, 1.2, 1.4, 1.65],
+  boxed: [1, 1, 1.2, 1.9, 3.2],
+  /** And up to this speed (km/h), by alert level: crawling about inside a shut box is no way out at the top ones. */
+  boxedKmh: [10, 10, 10, 20, 30],
   shutNear: 7.5,
   /** How far a cop sees (m). */
   sight: 140,
@@ -99,6 +103,8 @@ export interface PlayerSpot {
   heading: number;
   speed: number;
   z: number;
+  /** The camera is turned to look back. */
+  looksBack?: boolean;
 }
 
 export interface ChaseState {
@@ -245,8 +251,10 @@ export function stepChase(s: ChaseState, input: ChaseInput, dt: number): { state
   const kmh = Math.abs(input.speed) * 3.6;
   const near = input.copDistance < CHASE.bustNear ? Math.max(1, Math.min(CHASE.mostCops, input.copsNear ?? 1)) : 0;
   const rate = 1 / CHASE.bustTime;
-  const boxed = (input.shut ?? 0) >= CHASE.boxedSides ? CHASE.boxed[next.level - 1] : 1;
-  const want = near && kmh < CHASE.bustKmh ? rate * (1 - kmh / CHASE.bustKmh) * (1 + CHASE.perCop * (near - 1)) * boxed : -rate * (kmh > CHASE.freeKmh ? CHASE.freeDrain : CHASE.bustDrain);
+  const shut = (input.shut ?? 0) >= CHASE.boxedSides;
+  const boxed = shut ? CHASE.boxed[next.level - 1] : 1;
+  const under = shut ? CHASE.boxedKmh[next.level - 1] : CHASE.bustKmh;
+  const want = near && kmh < under ? rate * (1 - kmh / under) * (1 + CHASE.perCop * (near - 1)) * boxed : -rate * (near >= CHASE.grip.cops && kmh < CHASE.grip.kmh && next.level >= CHASE.grip.from ? CHASE.grip.drain[next.level - 1] : kmh > CHASE.freeKmh ? CHASE.freeDrain : CHASE.bustDrain);
   // Filling at once; draining, it stops where it is and sinks from there, quicker and quicker.
   const was = Math.min(0, s.busting);
   next.busting = want >= 0 ? want : was + (want - was) * Math.min(1, dt / CHASE.bustEase);

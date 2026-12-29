@@ -66,6 +66,8 @@ export class DriveSession {
   crash: { hit: boolean; time: number } | null = null;
   /** A Kamote Mode chase is on: big hits can roll the player's car (kamote/takedowns.ts). */
   bigHits = false;
+  /** The camera is turned to look back (scene/Car.tsx): no cop may come in behind in plain view then. */
+  looksBack = false;
   /** The cop cars' chassis colliders (handles), so a cop can tell another cop from traffic when it crashes (copBody.ts). */
   readonly copColliders = new Set<number>();
   /** Cop cars disabled since the game last took them (unit ids, copBody.ts). */

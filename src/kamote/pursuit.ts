@@ -80,6 +80,9 @@ export const PURSUIT = {
   turnSpeed: 2,
   /** Turning round from over `jTurnFrom` m/s: a handbrake turn (spun round on the handbrake, a little throttle) instead of stopping first. */
   jTurnFrom: 6,
+  /** A hard turn back from (nearly) standing: a run of at most `runUp` s, up to `runTo` m/s, then the same. */
+  runUp: 1.6,
+  runTo: 10,
   /** The player turned back past it: at speed it runs on this long (s), braking, before it spins round. */
   juked: 0.45,
   /** Into a sharp bend (over `sharp` rad) it swings out `wide` m first, from `early` s before it to `late` m short of it. */
@@ -139,7 +142,7 @@ export const PURSUIT = {
  * least, or half a second of speed) past it, so it runs alongside instead of cutting in.
  */
 export type SlotName = 'behind' | 'behind-left' | 'behind-right' | 'rear-left' | 'rear-right' | 'left' | 'right' | 'ahead' | 'ahead-left' | 'ahead-right';
-export type Fit = 'usual' | 'tight' | 'scout' | 'wide' | 'block';
+export type Fit = 'usual' | 'tight' | 'scout' | 'wide' | 'block' | 'wall' | 'wall3' | 'lean';
 
 /** `aheadSide`: how far to the side (m) the spots ahead-left and ahead-right are (`tight`: side by side). */
 export const SLOT = {
@@ -156,6 +159,11 @@ export const SLOT = {
   scout: { ahead: 24, aheadPerSpeed: 0.9 },
   wide: { rear: 8.5, rearSide: 3.3 },
   block: { door: 3.1, doorBack: -1.8 },
+  /** The rolling block: close in front, two abreast with no way between them, or three across a wide road. */
+  wall: { ahead: 7.5, aheadPerSpeed: 0.2, aheadSide: 1.55 },
+  wall3: { ahead: 7.5, aheadPerSpeed: 0.2, aheadSide: 2.9 },
+  /** Between plays at the top levels: up against the door, leaning on it. */
+  lean: { door: 1.75, doorBack: 0.2 },
   steerAhead: 4,
 };
 
@@ -168,7 +176,7 @@ export function aheadSlot(slot: SlotName): boolean {
 export function slotOffset(slot: SlotName, speed: number, fit: Fit = 'usual', gap: number = PURSUIT.gap): [number, number] {
   const P = PURSUIT;
   const ahead = Math.max(0, speed);
-  const s = fit === 'tight' ? { ...SLOT, ...SLOT.tight } : fit === 'scout' ? { ...SLOT, ...SLOT.scout } : fit === 'wide' ? { ...SLOT, ...SLOT.wide } : fit === 'block' ? { ...SLOT, ...SLOT.block } : SLOT;
+  const s = fit === 'tight' ? { ...SLOT, ...SLOT.tight } : fit === 'scout' ? { ...SLOT, ...SLOT.scout } : fit === 'wide' ? { ...SLOT, ...SLOT.wide } : fit === 'block' ? { ...SLOT, ...SLOT.block } : fit === 'wall' ? { ...SLOT, ...SLOT.wall } : fit === 'lean' ? { ...SLOT, ...SLOT.lean } : fit === 'wall3' ? { ...SLOT, ...SLOT.wall3 } : SLOT;
   const side = slot.endsWith('left') ? 1 : slot.endsWith('right') ? -1 : 0;
   if (slot === 'left' || slot === 'right') return [-s.doorBack, side * s.door];
   if (aheadSlot(slot)) return [s.ahead + ahead * s.aheadPerSpeed, side * s.aheadSide];
@@ -191,6 +199,8 @@ export interface Moving {
   speed: number;
   /** Half its length (m), where it's known: a PIT and a shunt go for its rear end (kamote/ai/moves.ts `PURSUIT_MOVES.half`). */
   half?: number;
+  /** Given turned round, as it's backing up (`travelling`). */
+  turned?: boolean;
 }
 
 /**
@@ -235,7 +245,7 @@ export function searchRing(ring: number, unseenFor: number): number {
  */
 export const REVERSING = 1.5;
 export function travelling<T extends Moving>(player: T): T {
-  return player.speed < -REVERSING ? { ...player, heading: wrap(player.heading + Math.PI), speed: -player.speed } : player;
+  return player.speed < -REVERSING ? { ...player, turned: true, heading: wrap(player.heading + Math.PI), speed: -player.speed } : player;
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -296,9 +306,10 @@ export function spawnAhead(graph: RoadGraph, player: Spot, ahead: number, lane =
  * middle as the player is now plus the slot's own offset, kept on the road. Null for the
  * other slots, or off the roads.
  */
-export function roadSlot(graph: RoadGraph, player: Spot & { speed: number }, slot: SlotName, fit: Fit = 'usual'): RoadSpot | null {
+export function roadSlot(graph: RoadGraph, player: Spot & { speed: number }, slot: SlotName, fit: Fit = 'usual', least = 0): RoadSpot | null {
   if (!aheadSlot(slot)) return null;
-  const [along, side] = slotOffset(slot, player.speed, fit);
+  const [far, side] = slotOffset(slot, player.speed, fit);
+  const along = Math.max(least, far);
   const here = alongRoad(graph, player, 0);
   if (!here) return null;
   const g0 = here.against ? here.pose.heading + Math.PI : here.pose.heading;

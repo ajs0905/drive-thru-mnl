@@ -84,12 +84,25 @@ export interface Driver {
   /** Going round something: on which side (+1 left), and for how long it stays with that (s). */
   passSide: number;
   passFor: number;
+  /** In the ring round a stopped player: up against their car, and how long it has stood short of it (s). */
+  leaning: boolean;
+  /** Its place in the last rolling block it was in (+1 left, -1 right, 0 the middle; null: none): turning back, side by side, they each turn their own way, the middle one reversing. */
+  abreast: number | null;
+  /** The run before a hard turn back, so far (s). */
+  run: number;
+  spun: boolean;
+  /** Reversing to its side of the ring; blocked in that, it pulls out forward and swings round for this long (s). */
+  reversing: boolean;
+  fore: number;
+  balked: number;
+  /** How many times it had to: each time it comes in another way (ring.ts `ringWay`). */
+  balks: number;
   /** Where it's steering for this step (for the `?debug` minimap). */
   aim: Point;
 }
 
 export function newDriver(): Driver {
-  return { route: null, s: 0, goal: null, direct: false, replanIn: 0, stuck: 0, backing: 0, from: [Infinity, 0], nowhere: 0, tries: 0, reckoned: null, parked: false, turning: 0, turnRest: 0, juked: 0, turnSide: 0, turnHeld: 0, swinging: false, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveRest: 0, spent: false, line: null, stopping: false, dodging: 0, dodgeSide: 0, heading: null, passSide: 0, passFor: 0, aim: [0, 0] };
+  return { route: null, s: 0, goal: null, direct: false, replanIn: 0, stuck: 0, backing: 0, from: [Infinity, 0], nowhere: 0, tries: 0, reckoned: null, parked: false, turning: 0, turnRest: 0, juked: 0, turnSide: 0, turnHeld: 0, swinging: false, mode: 'route', move: null, moveSide: 0, moveFor: 0, moveRest: 0, spent: false, line: null, stopping: false, dodging: 0, dodgeSide: 0, heading: null, passSide: 0, passFor: 0, leaning: false, abreast: null, run: 0, spun: false, reversing: false, fore: 0, balked: 0, balks: 0, aim: [0, 0] };
 }
 
 /** How far (m) the feelers reach before hitting something (Infinity: clear): well off to the left, ahead (from its front's corners and middle, the nearest), well off to the right. */
@@ -228,6 +241,16 @@ export interface Order {
   set?: boolean;
   /** No turning round now, whatever's behind it. */
   on?: boolean;
+  /** Backward, tail first, at `want`: what it's after is behind it and close. */
+  back?: boolean;
+  /** Turning back in a hurry: with too little speed for a handbrake turn it takes a short run first, instead of a slow turn in three goes. */
+  hard?: boolean;
+  /** Nothing that moves holds it up (a parked car, traffic): closing in on a stopped player, it pushes through. */
+  shove?: boolean;
+  /** The other cops don't hold it up: it shoulders past them (closing in on a stopped player). */
+  barge?: boolean;
+  /** Standing there: it holds itself on the handbrake, so it isn't rolled out of the way. */
+  hold?: boolean;
 }
 
 /** The pedals and steering for an order. `top` is the car's top speed (m/s); `feel`, what its feelers found; `others`, the cops near it. */
@@ -235,7 +258,7 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
   const P = PURSUIT;
   const { aim } = order;
   // Something in its way: round it (dodge.ts), on the line that gets it past.
-  const way = round && !order.set ? round : null;
+  const way = round && !order.set && !order.shove ? round : null;
   d.dodging = way ? DODGE.keep : Math.max(0, d.dodging - dt);
   if (way?.side) d.dodgeSide = way.side;
   else if (d.dodging <= 0) d.dodgeSide = 0;
@@ -283,12 +306,23 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
       want = Math.min(want, Math.max(0, feel.aheadSpeed ?? 0) + Math.sqrt(2 * P.closing * Math.max(0, feel.ahead - room)));
     }
     // The other cops: round them, and not into the one in front.
-    const clear = keepClear(cop, others);
+    const clear = order.barge ? { steer: 0, most: Infinity } : keepClear(cop, others);
     steer = clamp(steer + clear.steer, -1, 1);
     want = Math.min(want, clear.most);
     held = clear.most < P.stuckWant;
   }
 
+  if (order.back) {
+    // Tail first: hard on the reverse, the wheels turned to swing its back end that way.
+    const tail = wrap(err + Math.PI);
+    out.handbrake = false;
+    out.steer = clamp(-tail / P.fullLock, -1, 1);
+    out.throttle = cop.speed < -order.want - 1 ? 0.6 : 0;
+    out.brake = cop.speed > -order.want ? 1 : 0;
+    [d.turning, d.turnSide, d.backing, d.stuck] = [0, 0, 0, 0];
+    d.aim = aim;
+    return out;
+  }
   out.handbrake = false;
   out.steer = steer;
   out.throttle = 0;
@@ -298,6 +332,7 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
   // 0.6 m/s, where the brake pedal starts reversing.
   else if (want < 0.5 && cop.speed > 0.6) out.brake = 1;
   else if (cop.speed > want + 1.5 && cop.speed > 0.5) out.brake = clamp((cop.speed - want) * 0.25, 0.2, 1);
+  if (order.hold && want < 0.5) out.handbrake = true;
   turnRound(d, cop, order, err, dt, out);
   unstick(d, cop, order, steer, Math.min(feel.ahead, round?.gap ?? Infinity), held, dt, out);
   d.aim = aim;
@@ -309,18 +344,25 @@ function turnRound(d: Driver, cop: Moving, order: Order, err: number, dt: number
   const P = PURSUIT;
   d.turnRest = Math.max(0, d.turnRest - dt);
   if (order.set || order.on || d.backing > 0 || d.turnRest > 0 || !(d.turning > 0 || Math.abs(err) > (d.turnSide ? P.turnDone : P.turnFrom))) {
-    d.turnSide = 0;
+    d.turnSide = d.run = 0;
+    d.spun = false;
     return;
   }
   d.mode = 'turn';
   // One way round, to the end: with the target right behind it, the shorter way keeps changing.
-  if (!d.turnSide) [d.turnSide, d.turnHeld, d.juked] = [Math.sign(err) || 1, 0, cop.speed > P.jTurnFrom ? P.juked : 0];
+  if (!d.turnSide) [d.turnSide, d.turnHeld, d.juked] = [(Math.abs(err) > 2.4 && d.abreast) || Math.sign(err) || 1, 0, cop.speed > P.jTurnFrom ? P.juked : 0];
   if (d.juked > 0) {
     // Caught out: it goes on a moment, braking.
     d.juked -= dt;
     [out.throttle, out.brake, out.steer, out.handbrake] = [0, 1, 0, false];
     return;
   }
+  if (order.hard && d.turning === 0 && d.run < P.runUp && cop.speed > -1.5 && cop.speed < P.runTo && !d.spun) {
+    d.run += dt;
+    [out.throttle, out.brake, out.steer, out.handbrake] = [1, 0, 0.35 * d.turnSide, false];
+    return;
+  }
+  if (order.hard && cop.speed > P.jTurnFrom) d.spun = true;
   if (d.turning === 0 && cop.speed > P.jTurnFrom) {
     // Fast: spun round on the handbrake, toward what it's after.
     out.handbrake = true;

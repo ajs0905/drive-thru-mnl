@@ -194,6 +194,9 @@ export const LAUNCH = 0.8;
 /** ABS keeps the grip the corner needs and brakes with what's left, but with at least this share of the tire's grip (braking into a corner still turns the car, as the old one did). */
 const ABS_FLOOR = 0.35;
 
+/** A `calm` car (handling.ts): each wheel stops at most this share of its own sideways motion in a step, and how far its dampers hold back from overdoing it (1: one corner alone; more: with the others). */
+export const CALM = { stop: 0.25, damper: 3 };
+
 /** Getting round something (`CarModel.planted`): this much more grip sideways, and how hard a slide is straightened (a second, per radian) and its swing damped (a second). */
 export const PLANTED = { grip: 0.25, straighten: 14, damp: 4 };
 
@@ -206,6 +209,23 @@ export const SMOOTH = { jerk: 30, most: 22, level: 0.96 };
 
 /** Knocked about (`CarModel.knocked`): the assists come back over `back` s, and for `noDrift` s after them only the handbrake starts a drift. */
 export const LOOSE = { back: 0.25, noDrift: 1.6 };
+
+/**
+ * Shoved by a cop's car (`CarModel.shoved`): for `time` s the tires bite, `grip` more sideways, and
+ * the turn it was given dies down (`spin` a second), so the car is pushed across the road and
+ * held there by the cop's, not thrown off as if on ice. It eases out over the last `back` s.
+ */
+export const SHOVED = { time: 0.9, back: 0.3, grip: 1.3, spin: 7 };
+
+/**
+ * Cops up against the car (`CarModel.pressed`: how many in the way it's driving, weighed by alert
+ * level, and how many rubbing along its sides). One in the way takes `each` of its pull (1 / (1 + each * n),
+ * never under `least`), under `under` m/s, none of it `fade` m/s over that: its wheels spin against it.
+ * Ones along its sides slow it by `drag` m/s^2 each, `most` in all and never over `share` of its own pull, from `slow` m/s up to `fast`.
+ * All of it only while they touch: it comes on in `on` s and is gone `off` s after, however many
+ * there were, so an open way out is a real one.
+ */
+export const PINNED = { each: 0.9, least: 0.3, under: 15, fade: 4, on: 0.1, off: 0.2, drag: 0.5, most: 4, share: 0.45, slow: 3, fast: 26 };
 
 /** At speed, the front wheels turn at most this many times their tires' peak slip angle away from where the front of the car is going. */
 export const STEER_SLIP = 1.15;
@@ -338,6 +358,13 @@ export class CarModel {
   /** Knocked about (`knocked`): the assists that hold it straight let go for this long (s), and a slide doesn't start a drift for this long. */
   private loose = -LOOSE.back;
   private hitFor = 0;
+  /** Shoved by a cop (`SHOVED`): seconds of it left. */
+  private biting = 0;
+  /** Cops up against it (`PINNED`), this step: in front, behind, and along its sides. */
+  pressed = { ahead: 0, behind: 0, beside: 0 };
+  /** How much of its pull that takes, and how much it slows it (m/s^2), eased. */
+  private pinned = 0;
+  private rubbed = 0;
 
   /**
    * Hit so it should turn (a PIT, the player into a cop's rear corner): for `time` s the
@@ -348,6 +375,12 @@ export class CarModel {
     this.loose = Math.max(this.loose, time);
     this.hitFor = Math.max(this.hitFor, time + LOOSE.noDrift);
     if (this.drifting && this.amount < 0.5) this.drifting = false;
+  }
+
+  /** Shoved by a cop's car (`SHOVED`): the tires bite, and the slide isn't taken for a drift. */
+  shoved() {
+    this.biting = SHOVED.time;
+    this.hitFor = Math.max(this.hitFor, LOOSE.noDrift);
   }
 
   /** A roll given on purpose since the last step (a takedown, a hard crash): the steady assist leaves it be. */
@@ -399,7 +432,7 @@ export class CarModel {
   /** Nitro's push (car/nitro.ts), as shares more; all 0 without it, and then it changes nothing. */
   boost: Boost = { pull: 0, top: 0, grip: 0 };
   /** A chase's pace (a cop's, kamote/ai/pace.ts): its top speed (m/s; null: its own), its pull (a share of its own) and its tires' grip for pulling (a share: more pull than they were made for would only spin them). `smooth` (0 to 1): how much of a surge is smoothed out (`SMOOTH`). */
-  pace: { top: number | null; power: number; grip: number; turn: number; smooth: number } = { top: null, power: 1, grip: 1, turn: 1, smooth: 0 };
+  pace: { top: number | null; power: number; grip: number; turn: number; smooth: number; brake?: number; lock?: number } = { top: null, power: 1, grip: 1, turn: 1, smooth: 0 };
   /** The speed its own tires gave it last step (m/s, world space): not a crash, however hard it pulls (playerCar.ts). */
   own: Vec3 = v3(0, 0, 0);
   /** The pull it's at (m/s^2), eased in while smooth. */
@@ -467,6 +500,7 @@ export class CarModel {
     this.catching = this.pulledFor = this.away = 0;
     this.held = 0;
     this.loose = -LOOSE.back;
+    this.biting = 0;
     this.hitFor = 0;
     this.onGround = 0;
     this.lastVel = null;
@@ -529,7 +563,8 @@ export class CarModel {
     const bodySlip = Math.atan2(sideways, Math.max(Math.abs(along), 1));
     // Steering into a slide (countersteering) gets as much lock as the slide needs, so it can always be caught.
     if (input.steer * bodySlip > 0) lock = Math.max(lock, Math.min(st.lock, Math.abs(bodySlip) + 0.1));
-    const goal = clamp(input.steer, -1, 1) * lock;
+    // (A cop closing in on a stopped car turns its wheels further: kamote/ai/ring.ts `RING.lock`.)
+    const goal = clamp(input.steer, -1, 1) * lock * (this.pace.lock ?? 1);
     const rate = (Math.abs(goal) > Math.abs(this.steer) && Math.sign(goal) === Math.sign(this.steer || goal) ? st.rate : st.back) * dt;
     this.steer += clamp(goal - this.steer, -rate, rate);
     const assist = clamp(tw.assists * setup.help, 0, 2);
@@ -549,6 +584,8 @@ export class CarModel {
     // Just knocked about: the assists hold it less for a moment.
     this.loose = Math.max(-LOOSE.back, this.loose - dt);
     this.hitFor = Math.max(0, this.hitFor - dt);
+    this.biting = Math.max(0, this.biting - dt);
+    const bite = clamp(this.biting / SHOVED.back, 0, 1);
     const hold = clamp(-this.loose / LOOSE.back, 0, 1);
 
     // --- Drift: the handbrake starts it.
@@ -582,6 +619,14 @@ export class CarModel {
     const pulling = Math.max(rpm, e.idle + (e.peak - e.idle) * LAUNCH * gas);
     const torque = e.torque * W * this.pace.power * (1 + this.boost.pull) * tw.power * torqueShare(e, Math.min(pulling, e.red)) * gas * (this.shiftLeft > 0 ? lerp(0.15, 1, smooth) : 1) * (rpm >= e.red * 1.02 ? 0 : 1);
     let driveTotal = ((torque * ratio(this.gear) * 0.9) / r) * governor * (this.reversing ? -1 : 1) * (opts.driftMode || this.amount === 0 ? 1 : flat >= this.entry ? 0 : lerp(1, DRIFT.drive, this.amount));
+    // A cop in its way: its wheels spin against it.
+    const inTheWay = this.reversing ? this.pressed.behind : this.pressed.ahead;
+    const taken = Math.min(1 - PINNED.least, 1 - 1 / (1 + PINNED.each * inTheWay));
+    this.pinned += clamp(taken - this.pinned, -dt / PINNED.off, dt / PINNED.on);
+    driveTotal *= 1 - this.pinned * clamp((PINNED.under + PINNED.fade - speedHere) / PINNED.fade, 0, 1);
+    const slowed = Math.min(PINNED.most, this.pressed.beside * PINNED.drag);
+    this.rubbed += clamp(slowed - this.rubbed, (-PINNED.most * dt) / PINNED.off, (PINNED.most * dt) / PINNED.on);
+    const rub = Math.min(this.rubbed, gas > 0.1 ? (Math.abs(driveTotal) / M) * PINNED.share : PINNED.most) * clamp(speedHere / PINNED.slow - 1, 0, 1) * clamp((PINNED.fast - speedHere) / PINNED.fade, 0, 1);
     // Surging smoothly: the pull comes on over a moment instead of in one yank.
     // The clutch is in.
     if (dragging) driveTotal = 0;
@@ -660,7 +705,15 @@ export class CarModel {
       const pv = add(v, cross(w, sub(mounts[i], com)));
       const rising = dot(pv, up);
       // Firmer compressing (the mount coming down) than extending.
-      let f = this.springK[i] * W * comp[i] - this.damperC[i] * W * rising * (rising < 0 ? sus.bump : sus.rebound);
+      const c = this.damperC[i] * W * (rising < 0 ? sus.bump : sus.rebound);
+      let damping = c * rising;
+      if (h.calm) {
+        // Rocking, never more than it takes to stop its corner: a light, stiff car's dampers pushed it past level every step and it buzzed from side to side.
+        const arm = sub(mounts[i], com);
+        const rocking = dot(cross(scale(fwd, dot(w, fwd)), arm), up);
+        damping -= c * rocking * (1 - 1 / (1 + CALM.damper * c * dt * (1 / M + dot(up, cross(invI(cross(arm, up)), arm)))));
+      }
+      let f = this.springK[i] * W * comp[i] - damping;
       // The bump stop (landing a jump): it soaks the corner's fall up, mostly, instead of springing the car back into the air.
       const past = sus.free - sus.travel - centers[i];
       if (past > 0) f += this.springK[i] * W * 6 * past + ((this.nominal[i] * W / 9.81) * Math.max(0, -rising) * 0.8) / dt;
@@ -703,10 +756,12 @@ export class CarModel {
     const driven = h.wheels.map((wh) => (wh.front ? frontDrive : 1 - frontDrive));
     const drivenLoad = [0, 0];
     h.wheels.forEach((wh, i) => (drivenLoad[wh.front ? 0 : 1] += loads[i]));
-    const brakeTotal = Math.max(brakePedal, autoBrake) * h.brakes.force * W;
+    // A chaser brakes harder than its tires could (kamote/ai/pace.ts `braking`).
+    const bites = this.pace.brake ?? 1;
+    const brakeTotal = Math.max(brakePedal, autoBrake) * h.brakes.force * W * bites + rub * M;
     const bySpeed = graph(GRIP_BY_SPEED, flat);
     // Sideways only: a chaser's cornering, and holding a dodge.
-    const turnGrip = this.pace.turn * (1 + PLANTED.grip * this.planted);
+    const turnGrip = this.pace.turn * (1 + PLANTED.grip * this.planted) * (1 + SHOVED.grip * bite);
     // The gas's extra weight in the grip budget, none in a drift (there the gas keeps the speed).
     const power = 1 + (h.feel.gas - 1) * (1 - this.amount);
     // The tail stepping out on the gas.
@@ -757,7 +812,15 @@ export class CarModel {
       // Never more than it takes to stop the wheel's sideways motion this step (steady at low speed).
       const mSide = 1 / (1 / M + dot(side, cross(invI(cross(arm, side)), arm)));
       const mRoll = 1 / (1 / M + dot(roll, cross(invI(cross(arm, roll)), arm)));
-      lateral = clamp(lateral, (-mSide * Math.abs(vLat)) / dt, (mSide * Math.abs(vLat)) / dt);
+      // (All four stopping all of it at once overdo it: a grippy car rocked from side to side by itself after a knock, so a `calm` one's wheels each do a share.)
+      let stop = (mSide * Math.abs(vLat)) / dt;
+      if (h.calm) {
+        // The slide where the force acts (`at` below), so the body's own rocking isn't taken for one.
+        const from = add(arm, scale(up, -raise * dot(arm, up)));
+        const slide = dot(add(v, cross(w, from)), side);
+        stop = ((CALM.stop / (1 / M + dot(side, cross(invI(cross(from, side)), from)))) * Math.max(0, slide * Math.sign(vLat))) / dt;
+      }
+      lateral = clamp(lateral, -stop, stop);
       // Along: the drive's share (by load between the two driven wheels, like a limited-slip differential), the brakes.
       const axleLoad = drivenLoad[wh.front ? 0 : 1];
       let drive = driven[i] > 0 && axleLoad > 0 ? driveTotal * driven[i] * (load / axleLoad) : 0;
@@ -766,7 +829,7 @@ export class CarModel {
       if (h.assists.traction > 0 && Math.abs(drive) > spare) drive = lerp(drive, Math.sign(drive) * spare * 0.97, clamp(h.assists.traction * assist, 0, 1));
       let brake = brakeTotal * (wh.front ? h.brakes.front : 1 - h.brakes.front) / 2;
       // ABS: never locks, and keeps the grip the corner needs (as the old car did: braking never stopped it turning), at least `ABS_FLOOR` of it for braking.
-      if (h.assists.abs) brake = Math.min(brake, 0.99 * Math.max(limit * ABS_FLOOR, Math.sqrt(Math.max(0, limit * limit - lateral * lateral))));
+      if (h.assists.abs) brake = Math.min(brake, 0.99 * bites * Math.max(limit * ABS_FLOOR, Math.sqrt(Math.max(0, limit * limit - lateral * lateral))));
       // The handbrake locks the rear at drift speed; slower, it only brakes (no slide).
       if (dragged) brake = Math.min(h.brakes.handbrake * W, limit * DRAG_BRAKE.along);
       else if (!wh.front && input.handbrake) brake += flat > DRIFT.from ? h.brakes.handbrake * W / 2 : Math.min(h.brakes.handbrake * W / 2, limit * 0.9);
@@ -776,7 +839,7 @@ export class CarModel {
       let fAlong: number;
       let fAcross: number;
       let slipping = false;
-      if (brake > limit && Math.abs(vLong) > 1) {
+      if (brake > limit * bites && Math.abs(vLong) > 1) {
         // Locked: it slides the way the contact is going.
         const pvFlat = add(scale(roll, vLong), scale(side, vLat));
         const dir = normalize(pvFlat);
@@ -785,7 +848,7 @@ export class CarModel {
         fAcross = clamp(dot(dir, side) * k, (-mSide * Math.abs(vLat)) / dt, (mSide * Math.abs(vLat)) / dt);
         slipping = true;
       } else {
-        const c = combine((drive > brake ? alongLimit : limit) * turnGrip, drive + brakeForce, lateral, curve.slide, Math.sign(drive + brakeForce) === Math.sign(vLong) && Math.abs(drive) > brake ? power : 1);
+        const c = combine((drive > brake ? alongLimit : limit * bites) * turnGrip, drive + brakeForce, lateral, curve.slide, Math.sign(drive + brakeForce) === Math.sign(vLong) && Math.abs(drive) > brake ? power : 1);
         fAlong = c.along;
         fAcross = c.across;
         slipping = c.slipping;
@@ -867,6 +930,7 @@ export class CarModel {
       if (Math.abs(extra) > 0.12 && Math.sign(extra) === Math.sign(yawRate)) ch.applyTorqueImpulse(scale(up, -(extra - Math.sign(extra) * 0.12) * h.assists.stability * assist * hold * 6 * izz * dt));
     }
 
+    if (bite > 0 && anyOn) ch.applyTorqueImpulse(scale(up, -yawRate * SHOVED.spin * bite * izz * dt));
     // Planted: a slide is straightened out and the swing after it damped.
     if (this.planted > 0 && anyOn && along > 4 && this.amount === 0) ch.applyTorqueImpulse(scale(up, (bodySlip * PLANTED.straighten - (Math.abs(bodySlip) > 0.05 ? yawRate * PLANTED.damp : 0)) * this.planted * izz * dt));
 

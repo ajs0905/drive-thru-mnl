@@ -40,11 +40,12 @@ import type { Neighbour } from './crowd';
 import type { Dodge } from './dodge';
 import { CLEAR, cornerSpeed, entryLine, steerTo, trackRoute, type Driver, type Feelers, type Order } from './driver';
 import { CALM, endMove, NO_TACTIC, PURSUIT_MOVES, queueBack, queueLane, startMove, type Tactic } from './moves';
+import { cutOff, RING, ringAt, ringWay } from './ring';
 import { turnGrip } from './pace';
 import type { OnTrail } from './trail';
 
 /** Overtaking to get ahead: how far (m) past the player's nose it counts as ahead, and how far to the side it passes. */
-export const OVERTAKE = { past: 3, side: 3.4, lane: 2.6 };
+export const OVERTAKE = { past: 3, side: 3.4, lane: 2.6, most: 4.2, behind: 11, clear: 2.05, touch: 6.5 };
 
 /** Rolling roadblock: a cop ahead of the player drops back onto their bumper, at most `under` m/s slower than them, until it's `close` m ahead (middle to middle), then takes the speed out of them: `share` of theirs, less `off` m/s, down to `least`. It starts once `start` m ahead. */
 export const ROLLING = { under: 9, close: 5.9, closing: 0.9, share: 0.84, off: 0.8, least: 3, start: 4.3 };
@@ -70,6 +71,12 @@ const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
  * swinging round to lead them): it clears their line at `pace` m/s and turns once they're by.
  */
 export const ASIDE = { faster: 11, wide: 5, before: 3, late: 1.1, pace: 9 };
+
+/** Stopping in front of the player: from level `track` on it keeps to their line while it's over `least` m/s. */
+const BLOCK = { track: 3, least: 2.5 };
+
+/** Leading a rolling block in (`lead`): from `from` m ahead, up to this share slower than the player, picking up speed at `pull` m/s^2, never under `least` m/s. */
+const LEAD = { from: 40, slower: 0.5, least: 8, pull: 3 };
 
 /** A cop's situation this step: itself and the player, and where it is in the player's frame. */
 interface Situation {
@@ -166,6 +173,60 @@ const park: Action = {
   order: (s) => ({ mode: 'hold', aim: s.player.p, want: 0, set: true }),
 };
 
+const ring: Action = {
+  name: 'ring',
+  wants: (s) => (s.tactic.ring && (s.gap < (s.d.abreast === 0 ? RING.tailFar : RING.blind) || (s.seen && s.reach && s.gap < ringAt(RING.near, s.tactic.level))) ? 95 : 0),
+  order(s) {
+    const { d, cop, tactic } = s;
+    const was = d.reversing;
+    d.reversing = false;
+    const turned = tactic.facing !== undefined && Math.cos(s.player.heading - tactic.facing) < 0;
+    const [l, r] = tactic.walls ?? [false, false];
+    const player = turned ? { ...s.player, heading: tactic.facing!, speed: -s.player.speed } : s.player;
+    // Breaking out: cut off, whichever side it was for.
+    const cut = d.backing > 0 ? null : cutOff(cop, player, tactic.level, tactic.drift);
+    if (cut) {
+      if (cut.stop) return { mode: 'stop', aim: cut.aim, want: cut.want, barge: true, shove: true, set: true };
+      const off = Math.cos(Math.atan2(cut.aim[1] - cop.p[1], cut.aim[0] - cop.p[0]) - cop.heading);
+      // Ahead with its tail to them: backward into their way.
+      if (cut.ahead && off < (was ? 0 : -0.35) && s.gap < RING.tail) {
+        d.reversing = true;
+        return { mode: 'close', aim: cut.aim, want: ringAt(RING.reverse, tactic.level), back: true, set: true };
+      }
+      return { mode: 'close', aim: cut.aim, want: cut.want, barge: true, shove: true, set: cut.in && off > 0.3 };
+    }
+    const way = ringWay(cop, player, s.slot, tactic.level, turned ? [r, l] : [l, r], tactic.ring === 'press', d.balks, tactic.drift);
+    d.leaning = way.there;
+    if (way.there) {
+      // The ring is shut: it stands, brakes on, at its full weight.
+      if (tactic.ring === 'hold' && Math.abs(player.speed) < RING.rolling) return { mode: 'hold', aim: way.aim, want: 0, set: true, hold: true };
+      // Nose on, it leans in; side on, it stands there.
+      const off = Math.cos(Math.atan2(way.aim[1] - cop.p[1], way.aim[0] - cop.p[0]) - cop.heading);
+      // Tail on, it reverses into them.
+      if (off < -0.7 && Math.abs(s.player.speed) < 1.5) return { mode: 'pin', aim: way.aim, want: Math.min(way.want, RING.touch[0]), set: true, back: true };
+      if (off > 0.5) return { mode: 'pin', aim: way.aim, want: way.want, set: true };
+      // Side on, with them inching out: along with them, forward or back, turned in on them.
+      const along = player.speed * Math.cos(player.heading - cop.heading);
+      if (tactic.level >= RING.leadFrom && Math.abs(along) > RING.along) {
+        const [c, si] = [Math.cos(cop.heading), Math.sin(cop.heading)];
+        const back = along < 0;
+        const m = back ? -5 : 5;
+        const l = (player.p[0] - cop.p[0]) * -si + (player.p[1] - cop.p[1]) * c;
+        const k = Math.sign(l) * 1.6;
+        return { mode: 'pin', aim: [cop.p[0] + m * c - k * si, cop.p[1] + m * si + k * c], want: Math.abs(along) + 0.5, set: true, ...(back ? { back: true } : {}) };
+      }
+      return { mode: 'hold', aim: way.aim, want: 0, set: true, hold: true };
+    }
+    if (d.fore > 0) return { mode: 'close', aim: way.aim, want: ringAt(RING.pace, tactic.level), barge: true, shove: true, on: true };
+    // (A player on the move isn't backed up to.)
+    if (s.gap < (d.abreast === 0 ? RING.tailFar : RING.tail) && d.backing <= 0 && !(tactic.level >= RING.leadFrom && Math.abs(tactic.drift ?? player.speed) > RING.rolling) && Math.cos(Math.atan2(way.aim[1] - cop.p[1], way.aim[0] - cop.p[0]) - cop.heading) < (was ? -0.1 : -0.4)) {
+      d.reversing = true;
+      return { mode: 'close', aim: way.aim, want: Math.min(way.want, ringAt(RING.reverse, tactic.level)), back: true, set: true };
+    }
+    return { mode: 'close', aim: way.aim, want: way.want, barge: true, shove: true, set: way.in && d.backing <= 0 && Math.cos(Math.atan2(way.aim[1] - cop.p[1], way.aim[0] - cop.p[0]) - cop.heading) > 0.3 };
+  },
+};
+
 const block: Action = {
   name: 'block',
   wants: (s) => (s.reach && s.d.stopping ? 80 : 0),
@@ -174,6 +235,8 @@ const block: Action = {
     // In the player's way, a little slower than them, keeping in front of them as they weave.
     if (s.tactic.ahead !== 'stop') return { mode: 'stop', aim: spotBy(s, s.along + 10, slotOffset(s.slot, 0, s.fit)[1]), want: Math.max(ROLLING.least, s.along > ROLLING.close + 2 ? ahead - Math.min(ROLLING.under, (s.along - ROLLING.close) * ROLLING.closing) : ahead * ROLLING.share - ROLLING.off), set: true };
     const { p, heading } = s.cop;
+    // Dead in their way: still rolling, it brakes toward their line, so they can't just steer past it (from level `BLOCK.track` on).
+    if (s.tactic.level >= BLOCK.track && s.cop.speed > BLOCK.least && s.along > 3) return { mode: 'stop', aim: spotBy(s, s.along + Math.max(7, s.cop.speed * 0.45), slotOffset(s.slot, 0, s.fit)[1]), want: 0, set: true };
     return { mode: 'stop', aim: [p[0] + Math.cos(heading) * 10, p[1] + Math.sin(heading) * 10], want: 0, set: true };
   },
 };
@@ -214,29 +277,45 @@ const aside: Action = {
   },
 };
 
+/** Well ahead of the player with a part in a rolling block: on down its road, slower than them, until they've come up. */
+const lead: Action = {
+  name: 'lead',
+  wants: (s) => (s.road && s.fit !== 'scout' && s.fit !== 'usual' && s.along > LEAD.from && s.along > s.gap * 0.7 && Math.cos(s.cop.heading - s.player.heading) > 0.5 ? 63 : 0),
+  order(s) {
+    const [far] = slotOffset(s.slot, s.pace, s.fit);
+    // As fast as lets it be at their speed by the time they're there: it has to pick up that speed first.
+    const slower = Math.min(s.pace * LEAD.slower, Math.sqrt(2 * LEAD.pull * Math.max(0, s.along - far)));
+    return { mode: 'close', aim: s.road!.p, want: Math.max(LEAD.least, s.pace - slower), on: true, barge: s.tactic.wall };
+  },
+};
+
 const station: Action = {
   name: 'station',
-  wants: (s) => (s.reach && s.slot !== 'behind' && Math.cos(s.cop.heading - s.player.heading) > 0.3 ? 60 : 0),
+  wants: (s) => (!s.tactic.ring && s.reach && s.slot !== 'behind' && Math.cos(s.cop.heading - s.player.heading) > 0.3 ? 60 : 0),
   order(s) {
     const { cop, pace, f, feel } = s;
     let spot = s.road ? s.road.p : slotPoint(s.slot, { ...s.player, speed: pace }, s.fit, followGap(s.tactic.level));
     let g: Point = s.road ? [Math.cos(s.road.heading), Math.sin(s.road.heading)] : f;
     if (aheadSlot(s.slot) && s.along < OVERTAKE.past) {
       // Still behind the player's nose: out to pass on the freer side first, then in.
-      const side = Math.abs(s.left) > 0.5 ? Math.sign(s.left) : feel.left >= feel.right ? 1 : -1;
-      spot = spotBy(s, OVERTAKE.past + 2, side * (Math.abs(s.left) < OVERTAKE.lane ? OVERTAKE.side : Math.abs(s.left)));
+      // (Two of a rolling block pass one on each side.)
+      const own = s.slot.endsWith('left') ? 1 : s.slot.endsWith('right') ? -1 : 0;
+      const side = Math.abs(s.left) > (own && s.tactic.wall ? OVERTAKE.lane * 0.6 : 0.5) ? Math.sign(s.left) : own || (feel.left >= feel.right ? 1 : -1);
+      spot = spotBy(s, OVERTAKE.past + 2, side * (Math.abs(s.left) < OVERTAKE.lane ? OVERTAKE.side : Math.min(Math.abs(s.left), OVERTAKE.most)));
       g = f;
+      // Right behind them it pulls out first: into their bumper it would only push them along.
+      if (s.along < -1 && s.along > -OVERTAKE.behind && Math.abs(s.left) < OVERTAKE.clear) return { mode: 'close', aim: spotBy(s, s.along + Math.max(9, cop.speed * 0.45), side * OVERTAKE.side), want: pace + (s.along + OVERTAKE.touch) * -0.8, barge: s.tactic.wall };
     }
     const along = (spot[0] - cop.p[0]) * g[0] + (spot[1] - cop.p[1]) * g[1];
     const to = dist(spot, cop.p);
     const want = along >= 0 ? pace + (to < PURSUIT.arrive ? 0 : shed(to)) : Math.max(0, pace - shed(-along));
-    return { mode: 'close', aim: past(spot, g, along, pace), want };
+    return { mode: 'close', aim: past(spot, g, along, pace), want, barge: s.tactic.wall };
   },
 };
 
 const meet: Action = {
   name: 'meet',
-  wants: (s) => (s.reach && s.along > 0 && Math.cos(s.cop.heading - s.player.heading) < 0.3 ? 50 : 0),
+  wants: (s) => (!s.tactic.ring && s.reach && s.along > 0 && Math.cos(s.cop.heading - s.player.heading) < 0.3 ? 50 : 0),
   order(s) {
     const ahead = Math.max(0, s.player.speed);
     const at = PURSUIT.block + ahead * PURSUIT.blockPerSpeed;
@@ -251,7 +330,7 @@ const meet: Action = {
 
 const follow: Action = {
   name: 'follow',
-  wants: (s) => (s.reach ? 40 : 0),
+  wants: (s) => (s.reach && !s.tactic.ring ? 40 : 0),
   order(s) {
     const place = s.tactic.place ?? 0;
     const back = (s.tactic.calm ? CALM.gap + s.pace * CALM.perSpeed : -slotOffset('behind', s.pace, 'usual', followGap(s.tactic.level))[0]) + queueBack(place, s.pace, s.tactic.room);
@@ -269,7 +348,7 @@ const follow: Action = {
 const trail: Action = {
   name: 'trail',
   // One for the rear corner, or beside, comes up the line too, until it's close.
-  wants: (s) => (!s.on || aheadSlot(s.slot) ? 0 : s.slot === 'behind' ? 45 : s.on.back > TRAILING.corner ? 65 : 0),
+  wants: (s) => (s.tactic.ring || !s.on || aheadSlot(s.slot) ? 0 : s.slot === 'behind' ? 45 : s.on.back > TRAILING.corner ? 65 : 0),
   order(s) {
     const T = TRAILING;
     const { cop, tactic, pace } = s;
@@ -310,7 +389,7 @@ const travel: Action = {
   },
 };
 
-const ACTIONS: readonly Action[] = [strike, park, block, aside, swing, station, meet, trail, follow, travel];
+const ACTIONS: readonly Action[] = [strike, ring, park, block, aside, swing, lead, station, meet, trail, follow, travel];
 
 /** Steering for a point down the way `g` past a spot (or past the cop itself if it has overshot, `along` under 0): aimed at the spot itself, a cop close behind swung from side to side at every little drift, into walls and traffic. */
 function past(spot: Point, g: Point, along: number, pace: number): Point {
@@ -390,10 +469,21 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
   const f: Point = [Math.cos(player.heading), Math.sin(player.heading)];
   const [dx, dy] = [cop.p[0] - player.p[0], cop.p[1] - player.p[1]];
   const gap = Math.hypot(dx, dy);
-  const road = spotAt && aheadSlot(slot) ? spotAt : null;
+  const road = spotAt && aheadSlot(slot) && !tactic.ring ? spotAt : null;
   const s: Situation = { d, cop, player, seen, top, feel, slot, fit, tactic, road, on: onTrail(cop, player, tactic, gap), gap, f, along: dx * f[0] + dy * f[1], left: -dx * f[1] + dy * f[0], pace: notice(d, player.speed, tactic.level, dt), reach: withinReach(d, cop, player, seen, gap, road) || (!!tactic.charge && seen && charging(cop, player, gap)) };
   d.direct = s.reach;
   blocking(s);
+  // Short of its side of the ring and going nowhere (another cop in the way): it backs out and comes in again.
+  d.balked = tactic.ring && !d.leaning && d.backing <= 0 && d.turning === 0 && gap < ringAt(RING.near, tactic.level) && !tactic.pile && Math.abs(cop.speed) < 0.5 ? d.balked + dt : 0;
+  if (tactic.wall) d.abreast = slot.endsWith('left') ? 1 : slot.endsWith('right') ? -1 : 0;
+  else if (!tactic.ring) d.abreast = null;
+  d.fore = Math.max(0, d.fore - dt);
+  if (d.balked > ringAt(RING.balked, tactic.level) * (d.reversing ? 0.5 : 1)) {
+    [d.balked, d.stuck, d.balks] = [0, 0, d.balks + 1];
+    if (d.reversing) d.fore = RING.fore;
+    else d.backing = RING.back;
+  }
+  d.leaning = false;
   moving(s, dt);
   let best = ACTIONS[0];
   let most = -1;
@@ -402,5 +492,8 @@ export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, to
     if (w > most) [best, most] = [a, w];
   }
   d.swinging = best === swing;
-  return steerTo(d, cop, best.order(s), top, dt, out, feel, others, round);
+  const order = best.order(s);
+  // Closing in on a stopped player from further off: no three-point turns.
+  order.hard = !!tactic.ring && tactic.level >= RING.leadFrom && gap > RING.tail;
+  return steerTo(d, cop, order, top, dt, out, feel, others, round);
 }

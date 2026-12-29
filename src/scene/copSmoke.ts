@@ -2,9 +2,11 @@
  * Smoke from a damaged cop car (Kamote Mode, K5, kamote/takedowns.ts `smokeStage`): soft
  * sprites rising off the hood and spreading as they fade. Light and grey once a cop has
  * lost half its HP, thick and dark under a quarter, thickest once it's disabled, with a
- * burst of them at that moment. One per cop car, a small fixed pool of sprites.
+ * burst of them at that moment. One per cop car, a small fixed pool of puffs, drawn in one
+ * go with one material for all the cops: as a sprite each, a few wrecks in view were a
+ * quarter of everything the frame drew.
  */
-import { CanvasTexture, Color, Group, Sprite, SpriteMaterial, type Texture } from 'three';
+import { CanvasTexture, Color, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Sphere, Sprite, SpriteMaterial, Vector2, type Texture } from 'three';
 
 const PUFFS = 14;
 /** Seconds a puff lives; seconds between new ones and their color by stage (1 light, 2 heavy, 3 disabled); how many at once in a burst. */
@@ -32,9 +34,30 @@ function smokeTexture(): Texture {
   return shared;
 }
 
+let puffs: SpriteMaterial | null = null;
+
+/** The material of every puff there is (shared like the blot): a sprite's, its place (from its car's hood), size and color from the puff (`puffAt`, `puffColor`). */
+function puffMaterial(): SpriteMaterial {
+  if (puffs) return puffs;
+  puffs = new SpriteMaterial({ map: smokeTexture(), transparent: true, depthWrite: false });
+  puffs.onBeforeCompile = (shader) => {
+    const put = (code: string, from: string, to: string) => {
+      if (!code.includes(from)) throw new Error(`the sprite shader has no "${from}"`);
+      return code.replace(from, to);
+    };
+    shader.vertexShader = put(put(put(shader.vertexShader, 'void main() {', 'attribute vec4 puffAt;\nattribute vec4 puffColor;\nvarying vec4 vPuff;\nvoid main() {\nvPuff = puffColor;'), 'vec4 mvPosition = modelMatrix[ 3 ];', 'vec4 mvPosition = modelMatrix * vec4( puffAt.xyz, 1.0 );'), 'vec2( length( modelMatrix[ 0 ].xyz ), length( modelMatrix[ 1 ].xyz ) )', 'vec2( puffAt.w )');
+    shader.fragmentShader = put(put(shader.fragmentShader, 'void main() {', 'varying vec4 vPuff;\nvoid main() {'), 'vec4( diffuse, opacity )', 'vPuff');
+  };
+  puffs.customProgramCacheKey = () => 'cop-smoke';
+  return puffs;
+}
+
 interface Puff {
-  sprite: Sprite;
   age: number;
+  x: number;
+  y: number;
+  z: number;
+  color: Color;
   /** Drift (m/s, x and z) and how big it grows. */
   vx: number;
   vz: number;
@@ -45,28 +68,34 @@ interface Puff {
 export class CopSmoke {
   /** Placed in the world (three.js space): puffs are put where the hood is when they start. */
   readonly group = new Group();
-  private readonly puffs: Puff[] = [];
+  private readonly puffs: Puff[] = Array.from({ length: PUFFS }, () => ({ age: LIFE, x: 0, y: 0, z: 0, color: COLORS[1], vx: 0, vz: 0, grow: 1, dark: false }));
+  private readonly mesh: Mesh<InstancedBufferGeometry, SpriteMaterial>;
+  private readonly at = new InstancedBufferAttribute(new Float32Array(PUFFS * 4), 4).setUsage(DynamicDrawUsage);
+  private readonly look = new InstancedBufferAttribute(new Float32Array(PUFFS * 4), 4).setUsage(DynamicDrawUsage);
+  private readonly bounds = new Sphere();
   private next = 0;
   private wait = 0;
 
   constructor() {
-    const map = smokeTexture();
-    for (let i = 0; i < PUFFS; i++) {
-      const sprite = new Sprite(new SpriteMaterial({ map, color: 0x808080, transparent: true, depthWrite: false, opacity: 0 }));
-      sprite.visible = false;
-      this.puffs.push({ sprite, age: LIFE, vx: 0, vz: 0, grow: 1, dark: false });
-      this.group.add(sprite);
-    }
+    const g = new InstancedBufferGeometry();
+    const quad = new Sprite().geometry;
+    g.setIndex(quad.index!.clone());
+    for (const name of ['position', 'uv']) g.setAttribute(name, quad.getAttribute(name).clone());
+    g.setAttribute('puffAt', this.at);
+    g.setAttribute('puffColor', this.look);
+    g.boundingSphere = this.bounds;
+    g.instanceCount = 0;
+    // (`center`: what three.js asks anything drawn with a sprite's material for.)
+    this.mesh = Object.assign(new Mesh(g, puffMaterial()), { center: new Vector2(0.5, 0.5) });
+    this.mesh.visible = false;
+    this.group.add(this.mesh);
   }
 
   private emit(x: number, y: number, z: number, stage: number) {
     const p = this.puffs[this.next];
     this.next = (this.next + 1) % PUFFS;
     const a = Math.random() * Math.PI * 2;
-    Object.assign(p, { age: 0, vx: Math.cos(a) * 0.4, vz: Math.sin(a) * 0.4, grow: stage >= 2 ? 3.2 : 2.2, dark: stage >= 2 });
-    p.sprite.position.set(x, y, z);
-    p.sprite.material.color.copy(COLORS[stage]);
-    p.sprite.visible = true;
+    Object.assign(p, { age: 0, x, y, z, color: COLORS[stage], vx: Math.cos(a) * 0.4, vz: Math.sin(a) * 0.4, grow: stage >= 2 ? 3.2 : 2.2, dark: stage >= 2 });
   }
 
   /** A burst of thick smoke at (three.js space) a car's hood. */
@@ -81,23 +110,31 @@ export class CopSmoke {
       this.wait = EVERY[stage];
       this.emit(x, y, z, stage);
     }
+    let n = 0;
+    let far = 0;
     for (const p of this.puffs) {
       if (p.age >= LIFE) continue;
       p.age += dt;
       const k = Math.min(1, p.age / LIFE);
-      if (k >= 1) {
-        p.sprite.visible = false;
-        continue;
-      }
-      p.sprite.position.x += p.vx * dt;
-      p.sprite.position.z += p.vz * dt;
-      p.sprite.position.y += (p.dark ? 1.4 : 1) * dt;
-      p.sprite.scale.setScalar(0.8 + k * p.grow);
-      p.sprite.material.opacity = (p.dark ? 0.7 : 0.45) * (1 - k);
+      if (k >= 1) continue;
+      p.x += p.vx * dt;
+      p.z += p.vz * dt;
+      p.y += (p.dark ? 1.4 : 1) * dt;
+      const size = 0.8 + k * p.grow;
+      this.at.setXYZW(n, p.x - x, p.y - y, p.z - z, size);
+      this.look.setXYZW(n, p.color.r, p.color.g, p.color.b, (p.dark ? 0.7 : 0.45) * (1 - k));
+      far = Math.max(far, Math.hypot(p.x - x, p.y - y, p.z - z) + size);
+      n++;
     }
+    this.mesh.visible = n > 0;
+    this.mesh.geometry.instanceCount = n;
+    if (n === 0) return;
+    this.mesh.position.set(x, y, z);
+    this.bounds.radius = far;
+    this.at.needsUpdate = this.look.needsUpdate = true;
   }
 
   dispose() {
-    for (const p of this.puffs) p.sprite.material.dispose();
+    this.mesh.geometry.dispose();
   }
 }

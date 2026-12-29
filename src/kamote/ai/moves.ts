@@ -58,6 +58,17 @@ export interface Tactic {
   calm?: boolean;
   /** The line the player drove (while a cop sees them), and the road's room to the player's left and right (m): the cops behind follow the one, spread over the other. */
   trail?: Trail | null;
+  /** One of a rolling block (director.ts `Part.wall`). */
+  wall?: boolean;
+  /** In the ring round a stopped player (ring.ts), and the walls by them (left, right). */
+  ring?: 'lean' | 'press' | 'hold';
+  walls?: readonly boolean[];
+  /** Behind another cop on the same side: up against it, no backing out to try again. */
+  pile?: boolean;
+  /** The way the player's car points, for the ring (rad). */
+  facing?: number;
+  /** How fast they're really getting away that way (m/s; director.ts `drift`). */
+  drift?: number;
   room?: [number, number];
 }
 

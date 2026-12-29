@@ -457,7 +457,9 @@ export function Car({
     nitroView?.step(dt, burn.current!.tank.burning, burn.current!.tank.burns);
     // Looking back: the same view turned round (the camera's own direction keeps trailing the car's).
     const s = sim.current;
-    let [lx, lz] = viewDirection(v.dir, !swing && (s.keys.lookBack || (session?.touch.lookBack ?? false)));
+    const back = !swing && (s.keys.lookBack || (session?.touch.lookBack ?? false));
+    if (session) session.looksBack = back;
+    let [lx, lz] = viewDirection(v.dir, back);
     if (swing > 0) {
       // Round to the side with more room.
       if (!v.side) {

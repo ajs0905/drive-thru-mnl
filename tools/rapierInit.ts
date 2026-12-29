@@ -27,14 +27,29 @@ export function fixRapierInit(code: string): string | null {
   return code.replace(BARE_CALL, 'yield $1({module_or_path:$2})');
 }
 
+/**
+ * Rapier registers every object it hands over from its WebAssembly (each position, speed and
+ * ray hit, thousands a frame with cops about) with a FinalizationRegistry, in case one is
+ * never freed. Its own code frees each of them right away, so that's work for nothing, a fifth
+ * of what a chase's cops cost. Without the registry it already knows what to do.
+ */
+const REGISTRY = /"undefined"==typeof FinalizationRegistry\?/g;
+
+/** The module's code without the registries, or null when it has none. */
+export function dropRegistries(code: string): string | null {
+  const out = code.replace(REGISTRY, '!0?');
+  return out === code ? null : out;
+}
+
 /** The Vite (and Rolldown, for the dev server's dependency pre-bundling) plugin. */
 export function rapierInit() {
   return {
     name: 'rapier-init',
     transform(code: string, id: string) {
       if (!RAPIER.test(id)) return null;
-      const out = fixRapierInit(code);
-      return out === null ? null : { code: out, map: null };
+      const started = fixRapierInit(code) ?? code;
+      const out = dropRegistries(started) ?? started;
+      return out === code ? null : { code: out, map: null };
     },
   };
 }

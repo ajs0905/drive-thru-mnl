@@ -37,6 +37,8 @@ export interface Handling {
   cgHeight: number;
   cgZ: number;
   inertia: number;
+  /** Its tires and dampers never overdo it (car.ts `CALM`): for the stiff, grippy cars, which rocked by themselves after a knock. */
+  calm?: boolean;
   suspension: {
     /** Spring length with no load (m): the ray from each wheel's top mount reaches this plus the wheel radius. */
     free: number;
@@ -252,6 +254,7 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
   }),
   // Light and rear-wheel drive: the liveliest to turn, with a tail that follows the gas.
   'sports-coupe': car(PLAYER_CARS['sports-coupe'], {
+    calm: true,
     cgHeight: 0.45,
     cgZ: 0.02,
     inertia: 1.05,
@@ -269,6 +272,7 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
   }),
   // Heavy with a big slow-turning engine: strong from low speed, less keen to change direction.
   'muscle-car': car(PLAYER_CARS['muscle-car'], {
+    calm: true,
     cgHeight: 0.48,
     cgZ: 0.1,
     inertia: 1.12,
@@ -286,6 +290,7 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
   }),
   // Fast and sharp: lots of grip, and settled when it does slide.
   supercar: car(PLAYER_CARS.supercar, {
+    calm: true,
     cgHeight: 0.42,
     cgZ: -0.12,
     inertia: 1.05,
@@ -303,6 +308,7 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
   }),
   // The best at everything: all-wheel drive, the lightest for its power, the most downforce.
   hypercar: car(PLAYER_CARS.hypercar, {
+    calm: true,
     cgHeight: 0.4,
     cgZ: -0.1,
     inertia: 1.05,
@@ -332,6 +338,7 @@ const COP_DRIFT: Handling['drift'] = { rearGrip: 0.3, recover: 1.6, keep: 1.2 };
 const SUV_SUSPENSION: Handling['suspension'] = { ...SUSPENSION, hz: [1.4, 1.5], antiRoll: [22000, 16000], raise: 0.65, rays: 3 };
 export const COP_HANDLING: Record<CopId, Handling> = {
   'patrol-sedan': car(COPS['patrol-sedan'], {
+    calm: true,
     cgHeight: 0.52,
     cgZ: 0.1,
     inertia: 1.15,
@@ -347,6 +354,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
   }),
   // Light and quick on its feet, its motor and battery low down.
   'patrol-hatch': car(COPS['patrol-hatch'], {
+    calm: true,
     cgHeight: 0.47,
     cgZ: 0,
     inertia: 1.1,
@@ -362,6 +370,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
   }),
   // The fastest of them, and the one that corners best.
   'highway-sedan': car(COPS['highway-sedan'], {
+    calm: true,
     cgHeight: 0.5,
     cgZ: 0.1,
     inertia: 1.12,
@@ -377,6 +386,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
   }),
   // Rams: heavier, rides higher, leans more.
   'light-suv': car(COPS['light-suv'], {
+    calm: true,
     cgHeight: 0.66,
     cgZ: 0.1,
     inertia: 1.2,
@@ -391,6 +401,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
     drift: COP_DRIFT,
   }),
   'heavy-suv': car(COPS['heavy-suv'], {
+    calm: true,
     cgHeight: 0.72,
     cgZ: 0.1,
     inertia: 1.2,
@@ -406,6 +417,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
   }),
   // Big and hard to move; at alert 5 on the sedans' tires (`COP_CHASERS`).
   'ram-pickup': car(COPS['ram-pickup'], {
+    calm: true,
     cgHeight: 0.78,
     cgZ: 0.15,
     inertia: 1.25,
@@ -421,6 +433,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
   }),
   // The truck: only goes one way, fast.
   'armored-truck': car(COPS['armored-truck'], {
+    calm: true,
     cgHeight: 0.88,
     cgZ: 0.05,
     inertia: 1.2,
