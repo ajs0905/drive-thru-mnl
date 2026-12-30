@@ -24,7 +24,7 @@ import type { ParkedCar } from '../map/types';
 import { colorAll, showInstances } from './instances';
 import { paintMaterial, parkedGeometries } from './carPaint';
 import { setCarIndoor } from './carShine';
-import { contactMaterial, SHADOW_LIFT, shadowQuad } from './contactShadow';
+import { contactMaterial, OVER_LIGHTS, SHADOW_LIFT, shadowQuad } from './contactShadow';
 import { geometryFromArrays } from './meshUtils';
 import { homePose, PARKED_Y, type ParkedPoses } from './parkedPoses';
 
@@ -69,7 +69,7 @@ export function ParkedCars({
     const blobs = new InstancedMesh(shadowGeometry, shadowMaterial, Math.max(1, cars.length));
     blobs.count = 0;
     blobs.frustumCulled = false;
-    blobs.renderOrder = 1;
+    blobs.renderOrder = OVER_LIGHTS;
     const paints = PARKED_PAINTS.map((p) => new Color(p.hex));
     for (const m of [...nearMeshes, farMesh]) {
       colorAll(m, m.count);

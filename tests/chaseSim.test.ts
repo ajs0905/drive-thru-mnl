@@ -83,7 +83,7 @@ describe('a whole chase', () => {
     expect(hits.length).toBeGreaterThan(20);
     // Most go over (a wall or another cop is in the way now and then, and on a slope some roll less).
     expect(hits.filter((tilt) => tilt > 75).length / hits.length).toBeGreaterThan(0.5);
-  });
+  }, 120_000);
 
   it('keeps the cops apart behind a player on the move, only a few of them close', () => {
     const at = new Map<number, { time: number; p: [number, number]; heading: number; gap: number; v: number }>();

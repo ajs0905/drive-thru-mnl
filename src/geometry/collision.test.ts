@@ -172,19 +172,21 @@ describe('flyover decks', () => {
   it('makes a drivable surface at the drawn road height', () => {
     const w = build({ ...empty, roads: [flyover([7, 7])] }, { surfaceY: SURFACE });
     expect(w.counts.decks).toBe(1);
-    expect(Math.max(...ys(w.structures.vertices))).toBeCloseTo(7 + 0.24 + 1); // barrier on top of the deck surface
-    expect(ys(w.structures.vertices).some((y) => Math.abs(y - 7.24) < 1e-5)).toBe(true);
+    expect(Math.max(...ys(w.rails.vertices))).toBeCloseTo(7 + 0.24 + COLLISION.railTall); // barrier on top of the deck surface
+    expect(ys(w.decks.vertices).some((y) => Math.abs(y - 7.24) < 1e-5)).toBe(true);
   });
 
   it('closes the sides of a low ramp down to the ground, but leaves room under a high deck', () => {
     const low = build({ ...empty, roads: [flyover([0.5, 2])] }, { surfaceY: SURFACE });
-    expect(Math.min(...ys(low.structures.vertices))).toBeLessThanOrEqual(0); // the sides reach the ground (joint rims may dip under it)
+    expect(Math.min(...ys(low.rails.vertices))).toBeLessThanOrEqual(0); // the sides reach the ground (joint rims may dip under it)
     const high = build({ ...empty, roads: [flyover([8, 8], { points: [[0, 0], [10, 0]] })] }, { surfaceY: SURFACE }); // short: no pillar
-    expect(Math.min(...ys(high.structures.vertices))).toBeCloseTo(8 - 1.2); // only the deck edge, under it is open
+    expect(Math.min(...ys(high.rails.vertices))).toBeCloseTo(8 - 1.2); // only the deck edge, under it is open
   });
 
   it('leaves a ramp alone where it is still on the ground', () => {
-    expect(build({ ...empty, roads: [flyover([0, 0.1])] }, { surfaceY: SURFACE }).structures.indices.length).toBe(0);
+    expect(build({ ...empty, roads: [flyover([0, 0.1])] }, { surfaceY: SURFACE }).rails.indices.length).toBe(0);
+    // Its asphalt is solid from the first centimeters, so there's no step to hit.
+    expect(build({ ...empty, roads: [flyover([0, 0, 0.1, 0.5])] }, { surfaceY: SURFACE }).decks.indices.length / 3).toBeGreaterThanOrEqual(4);
   });
 
   it("doesn't make footbridges drivable, only their sides", () => {
@@ -196,8 +198,8 @@ describe('flyover decks', () => {
 
   it('adds raised junctions as drivable surfaces', () => {
     const w = build({ ...empty, junctions: [{ id: 'j', ring: square(0, 0, 10), z: 7, cls: 'major' }, { id: 'g', ring: square(20, 0, 10), z: 0, cls: 'major' }] }, { surfaceY: SURFACE });
-    expect(w.structures.indices.length / 3).toBe(2); // only the raised one
-    expect(ys(w.structures.vertices)[0]).toBeCloseTo(7.24);
+    expect(w.decks.indices.length / 3).toBe(2); // only the raised one
+    expect(ys(w.decks.vertices)[0]).toBeCloseTo(7.24);
   });
 
   it('skips scenery flyovers outside the playable area', () => {
@@ -209,7 +211,7 @@ describe('deck joints', () => {
   it('stay under the road where a ramp meets the deck, so the top of a ramp has no ledge', () => {
     // Ramp up 7 m over 70 m, then flat: check the joint at the top against the ramp surface.
     const w = build({ ...empty, roads: [{ id: 'r', highway: 'primary', cls: 'major', w: 9, points: [[0, 0], [0, -70], [0, -200]], z: [0, 7, 7] }] }, { surfaceY: SURFACE });
-    const v = w.structures.vertices;
+    const v = w.decks.vertices;
     for (let i = 0; i < v.length; i += 3) {
       const [x, y, z] = [v[i], v[i + 1], v[i + 2]];
       if (Math.abs(x) > 4.4 || z > 70 || z < 60) continue; // on the ramp, just before the top

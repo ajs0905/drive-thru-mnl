@@ -37,7 +37,7 @@ import { along, overlaps } from './sidewalks';
 
 export const LIGHTS = {
   /** Poles stand this far out from the road's edge (m), on the curb. */
-  curb: 0.55,
+  curb: 0.7,
   /** Signals within this distance (m) of a junction polygon signalize it. */
   junctionReach: 15,
   /** A far-side pole stands this far (m) past the junction polygon (or a mid-block signal's node); it may slide this much further on to find room. */
@@ -437,6 +437,8 @@ export function placeLights(map: MapData, signals: Point[]): { dressing: Dressin
   // Mid-block signals: one light per direction, at the nearest road, past the crossing.
   for (const s of midBlock) {
     if (nearLit(s)) continue;
+    // Lights without a crossing painted there stop traffic for nobody.
+    if (map.streets && !crossings.query(s, s, 14).some(({ item: c }) => Math.hypot(c.c[0] - s[0], c.c[1] - s[1]) < 14)) { skip('signal-no-crossing'); continue; }
     let best: { d: number; road: Road; a: Point; b: Point } | null = null;
     for (const e of roads.query(s, s, 10)) {
       const d = distanceToSegment(s, e.a, e.b);

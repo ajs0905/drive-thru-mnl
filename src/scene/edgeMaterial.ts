@@ -14,6 +14,10 @@ import { Color, DoubleSide, MeshBasicMaterial, MeshLambertMaterial } from 'three
 export const EDGE_LOOK = {
   hoarding: '#3d6e58',
   band: '#f0a531',
+  /** Round the lots kept free for the malls: plain zinc sheets with a blue band, and gates of dark steel with a yellow and black rail. */
+  zinc: '#b3bab8',
+  zincBand: '#2d6a8c',
+  gate: '#59636a',
   /** Corrugation spacing, panel width and the top band's depth (m). */
   ripple: 0.18,
   panel: 2.4,
@@ -44,11 +48,17 @@ export function createFenceMaterial(): MeshLambertMaterial {
         float y = vEdge.y;
         float blur = clamp(fwidth(along) / ${L.ripple.toFixed(3)}, 0.0, 1.0);
         float ripple = 0.5 + 0.5 * sin(along * ${((2 * Math.PI) / L.ripple).toFixed(4)});
-        vec3 c = ${vec3(L.hoarding)} * mix(0.86 + 0.14 * ripple, 0.93, blur);
+        vec3 base = vEdge.z > 3.5 ? ${vec3(L.gate)} : vEdge.z > 2.5 ? ${vec3(L.zinc)} : ${vec3(L.hoarding)};
+        vec3 c = base * mix(0.86 + 0.14 * ripple, 0.93, blur);
         float seamWidth = 0.05 + fwidth(along);
         float seam = 1.0 - smoothstep(0.0, seamWidth, abs(fract(along / ${L.panel.toFixed(3)} + 0.5) - 0.5) * ${L.panel.toFixed(3)});
         c *= 1.0 - 0.3 * seam;
-        if (y > vEdge.w - ${L.bandDepth.toFixed(3)}) c = ${vec3(L.band)};
+        if (y > vEdge.w - ${L.bandDepth.toFixed(3)}) c = vEdge.z > 2.5 && vEdge.z < 3.5 ? ${vec3(L.zincBand)} : ${vec3(L.band)};
+        if (vEdge.z > 3.5) {
+          // The leaf's frame, a crossbar, and the striped rail.
+          if (along < 0.12 || y < 0.35 || abs(y - vEdge.w * 0.36) < 0.05) c = ${vec3(L.gate)} * 0.62;
+          if (abs(y - vEdge.w * 0.62) < 0.17) c = fract((along + y) / 0.9) < 0.5 ? ${vec3(L.band)} : vec3(0.02);
+        }
         diffuseColor.rgb = c;
       }`,
     );

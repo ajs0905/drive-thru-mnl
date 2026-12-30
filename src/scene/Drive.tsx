@@ -40,7 +40,7 @@ import type { NitroKit } from '../car/nitro';
 import { copById } from '../car/cops';
 import { playerCarById, playerSpec } from '../car/playerCars';
 import { restLift, type CarSpec } from '../car/spec';
-import { buildCollision, SURFACE_FLAGS } from '../geometry/collision';
+import { buildCollision, LAND_GROUPS, RAIL_FRICTION, SURFACE_FLAGS } from '../geometry/collision';
 import { decksOf, underDeck } from '../geometry/parkingDecks';
 import type { Dressing, MapData, ParkedCar } from '../map/types';
 import { DECK_PROP_POOL, type PropItem } from './deckProps';
@@ -206,9 +206,11 @@ export default function Drive({
   const walls = useRef<RapierCollider>(null);
   const surface = useRef<RapierCollider>(null);
   const structures = useRef<RapierCollider>(null);
+  const rails = useRef<RapierCollider>(null);
+  const decks = useRef<RapierCollider>(null);
   const columns = useRef<RapierCollider>(null);
   // What blocks a cop's view; the cops' feelers feel the first and the last (kamote, copBody.ts).
-  const sightBlockers = useMemo(() => [walls, structures, columns], []);
+  const sightBlockers = useMemo(() => [walls, structures, rails, decks, columns], []);
   const carBody = useRef<RapierRigidBody>(null);
   // The player's and the cops' lights on the road.
   const roadLights = useMemo(() => new RoadLights(), []);
@@ -223,12 +225,19 @@ export default function Drive({
         {solid.walls.indices.length > 0 && <TrimeshCollider ref={walls} args={[solid.walls.vertices, solid.walls.indices]} friction={0.2} restitution={0.1} />}
         {/* Decks need road grip; their sides are thin enough that it barely matters. */}
         {solid.structures.indices.length > 0 && <TrimeshCollider ref={structures} args={[solid.structures.vertices, solid.structures.indices]} friction={1} restitution={0.1} />}
+        {/* The flyovers' barriers. */}
+        {solid.rails.indices.length > 0 && <TrimeshCollider ref={rails} args={[solid.rails.vertices, solid.rails.indices, SURFACE_FLAGS] as unknown as [Float32Array, Uint32Array]} friction={RAIL_FRICTION} restitution={0.05} />}
+        {solid.ends.map(([x, y, z, hx, hy, hz, yaw], i) => <CuboidCollider key={`end${i}`} args={[hx, hy, hz]} position={[x, y, z]} rotation={[0, yaw, 0]} friction={RAIL_FRICTION} restitution={0.05} />)}
+        {/* The flyovers' and ramps' asphalt. */}
+        {solid.decks.indices.length > 0 && <TrimeshCollider ref={decks} args={[solid.decks.vertices, solid.decks.indices]} friction={1} restitution={0.1} collisionGroups={LAND_GROUPS} />}
         {/* The ground where it isn't flat. */}
         {solid.surface.indices.length > 0 && <TrimeshCollider ref={surface} args={[solid.surface.vertices, solid.surface.indices, SURFACE_FLAGS] as unknown as [Float32Array, Uint32Array]} friction={1} restitution={0.1} />}
+        {/* The sidewalks, blocks and parks. */}
+        {solid.land.indices.length > 0 && <TrimeshCollider args={[solid.land.vertices, solid.land.indices, SURFACE_FLAGS] as unknown as [Float32Array, Uint32Array]} friction={1} restitution={0.1} collisionGroups={LAND_GROUPS} />}
         {/* The parking decks' columns and posts. */}
         {solid.posts.indices.length > 0 && <TrimeshCollider ref={columns} args={[solid.posts.vertices, solid.posts.indices]} friction={0.5} restitution={0.1} />}
       </RigidBody>
-      <Car key={spec.id} spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ground={surface} ceilings={structures} indoors={indoors} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} nitro={nitro} />
+      <Car key={spec.id} spec={spec} spawn={spawn} onSpeed={reportSpeed} cameraBlockers={walls} ground={surface} ceilings={structures} flyovers={decks} indoors={indoors} session={session} paused={paused} findReset={findReset} bodyRef={carBody} reduceFlashing={reduceFlashing} roadLights={roadLights} shades={shades} nitro={nitro} />
       <primitive object={roadLights.group} />
       <primitive object={roadLights.spray.mesh} />
       {lineup && (

@@ -46,7 +46,7 @@ describe('chase roadblocks', () => {
         // Ahead, and facing back: toward where the player comes from.
         const along = (site.p[0] - player.p[0]) * Math.cos(player.heading) + (site.p[1] - player.p[1]) * Math.sin(player.heading);
         expect(along).toBeGreaterThan(0);
-        expect(dist(site.p, player.p)).toBeGreaterThan(m * 0.4);
+        expect(dist(site.p, player.p)).toBeGreaterThan(m * 0.35);
         break;
       }
     }

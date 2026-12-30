@@ -41,7 +41,7 @@ flowchart LR
   RAW2 --> PIPE
   PA[data/playable-area.geojson<br/>drawn in geojson.io] --> PIPE
   RAW --> PIPE[Offline pipeline<br/>pipeline/*.ts, Node]
-  PIPE --> OUT[public/data/bgc.json<br/>4.04 MB, 968 KB gzipped]
+  PIPE --> OUT[public/data/bgc.json<br/>7.70 MB, 2.3 MB gzipped]
   PIPE --> QA[npm run qa<br/>map problem counts]
   OUT --> CDN[Vercel static hosting]
   CDN --> RT[Browser runtime<br/>React Three Fiber]
@@ -180,6 +180,7 @@ flowchart TD
 | `lights.ts` | Traffic lights for every road arriving at an intersection with a mapped signal, on the far side (the far right-hand corner past the far crosswalk, arm over the lanes ahead, heads facing back at the traffic; a post on the far curb across a T; one per corner), street lights along avenues and wider streets (nudged along the curb for room); poles keep clear of drawn roofs and awnings, parked cars, crossings, junction paving and anything overhead | Point-to-polygon distance to find signalized junctions, a graph walk grouping junctions joined by median links into intersections and following each approach straight through, arc-length placement and projection, a slide-on and nudge search for room, separating axis tests, the shared obstacle checks |
 | `sidewalks.ts` | Street furniture on the sidewalk bands, clear of junctions, crossings, driveways, footpaths, trees, walls and each other | Arc-length placement with seeded spacing, the same obstacle checks as `parking.ts`, separating axis test via spatial grid |
 | `signs.ts` | Road signs by rule: stop signs before unsignalized junctions with a bigger road, one-way signs where a one-way street leaves a junction (for the drivers arriving from the sides, arrow the way they see it), speed limits on the avenues from `maxspeed` | Road ends grouped per junction polygon, side and facing from cross products, a slide along the curb for room, the shared obstacle checks, spacing per direction via spatial grid |
+| `roads/*.ts` | Lay the streets inside the playable area: lanes, one outline of asphalt with sidewalks, the paint, curbs with ramps, medians and parks, and the roads traffic drives on ([ADR 0041](decisions/0041-streets-laid-by-rule.md)) | Polygon offsetting and booleans (`clipper2-ts`), arcs and easing along streets, rounded corners by opening and closing a shape, sampling along lines |
 | `qa.ts` | Count known kinds of map problems with camera links (`qaRoads.ts` for road paving, `qaStructures.ts` for flyovers, pillars and overlaps) | Same geometry helpers; runs on the output |
 
 Rules every step follows:
@@ -203,6 +204,7 @@ Details of each step and the data sources: [DATA.md](DATA.md).
 | `roads[]` | `points` (meters), `w` (width), `cls` (major/minor/service/path), optional `z[]` (height per point over the street, negative in a cut), `lanes`, `oneway`, `roundabout` (part of a roundabout or traffic circle), `maxspeed` (tagged speed limit, km/h), `sidewalk` (both/left/right/none), `noParking` (left/right/both), `trim` (meters a junction polygon covers at each end), `lift` (drawing layer among overlapping roads of its class), `bridge`, `layer`, `tunnel`, `scenery`, `part` (built by `geometry/c5Works.ts` instead of drawn as a plain road). |
 | `junctions[]` | One polygon per road junction: `ring`, `z` (height, for junctions on flyovers), `cls` (highest road class meeting there), `patch` (fills a small gap; drawn under the roads). |
 | `crossings[]` | Zebra crossings: center on the road's centerline `c`, road direction `dir`, `half` road width, band width `w`, height `z`, `cls` of the road crossed. |
+| `streets` | What the road generator lays, in whole centimeters, each point relative to the one before (`map/streets.ts` `unpack`): asphalt (`main`, `side`), `walk`, `ground`, `green`, curbs and their ramps, lines, arrows, crossings, yellow boxes, painted wedges, islands. |
 | `buildings[]` | `rings` (outer + holes), `h` (top), optional `minH` (bottom, for canopies), `hSrc` (tag/levels/estimate), `type`, `scenery`. |
 | `areas[]` | Parks, water, plazas, land use and the open parking yard as polygons. |
 | `barriers[]` | Walls, fences, hedges, rails, and the lots' hoarding and lot walls: `kind`, `h`, `points`, `scenery`. Already cut open where roads pass; a lot wall piece whose id ends in `/gate` closes a driveway on purpose. Optional (second export). |
@@ -459,6 +461,7 @@ One page each in [decisions/](decisions/):
 | [0038](decisions/0038-merges-that-ease-in.md) | Merges that ease in: one rule for roads that join at a small angle | Accepted |
 | [0039](decisions/0039-hills-under-a-flat-world.md) | Hills under a flat world: drawn over the real ground, felt as forces | Accepted |
 | [0040](decisions/0040-a-handbrake-that-drags.md) | A handbrake that drags the tires instead of locking them | Accepted |
+| [0041](decisions/0041-streets-laid-by-rule.md) | Streets laid by rule in the pipeline: one outline, its paint, real curbs, C5 and the flyovers in one design | Accepted |
 
 ## 12. Roadmap through the architecture
 

@@ -63,6 +63,8 @@ export const TRAFFIC = {
   /** Ask for the next junction this far (m) before its stop line; the stop line is at least this far (m) before the node, and before the junction polygon. */
   reserveAt: 18,
   stopBack: 3,
+  /** Two cars may go through a junction at once if their paths stay this far (m) apart. */
+  pathsApart: 2.7,
   /** Let go of a node once this far (m) past its start, plus the car's length. */
   releasePast: 4,
   /** Nodes joined by a road with less than this (m) between the junction polygons at its ends are one junction (traffic/junctions.ts). */
@@ -78,6 +80,8 @@ export const TRAFFIC = {
   speed: { major: 13, minor: 9, service: 6 } as Record<string, number>,
   /** Every connection between edges is a curve at least this long (m) on each side, at most this share of either edge. */
   blend: 5,
+  /** On a ring the curve is short, or it would cut across the island. */
+  ringBlend: 8,
   blendShare: 0.45,
   /** The heading follows the lane over this far (m) either way, so a bend in a road isn't a snap. */
   smooth: 3,
@@ -135,6 +139,8 @@ export const TRAFFIC = {
   evadePerSpeed: 1,
   evadeFrom: 2,
   evadeMin: 0.4,
+  /** Closer to the middle than this (m), either side is as good to dodge to. */
+  evadeEither: 0.3,
   evadeAhead: 25,
   evadeFor: 1.6,
   /**
@@ -230,6 +236,8 @@ interface Movement {
   agent: Agent;
   inEdge: number;
   outEdge: number;
+  /** Its way through (index into the sim's `paths`), or -1 if it isn't known all the way. */
+  path: number;
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -251,6 +259,32 @@ export function laneOffset(e: Pick<GraphEdge, 'oneway' | 'w' | 'lanes'>, lane: n
 /** How wide each lane is (m), given the room either side (as in `laneOffset`). */
 export function laneWidth(e: Pick<GraphEdge, 'oneway' | 'lanes'>, [left, right]: [number, number]): number {
   return Math.min(3.4, (e.oneway ? left + right : right) / e.lanes);
+}
+
+/** The lanes as they're painted (pipeline/roads/marks.ts): how wide, and where the first one starts, from the center line to the right. */
+const EDGE = 0.35;
+function paintedLanes(e: Pick<GraphEdge, 'oneway' | 'w' | 'lanes'>): { w: number; from: number } {
+  return e.oneway ? { w: (e.w - 2 * EDGE) / e.lanes, from: EDGE - e.w / 2 } : { w: (e.w / 2 - EDGE) / e.lanes, from: 0 };
+}
+
+/** Which of the painted lanes parked cars leave open: the first, and how many (0: none is clear all the way, cars squeeze past). */
+export function openLanes(e: Pick<GraphEdge, 'oneway' | 'w' | 'lanes'>, [left, right]: [number, number]): { first: number; n: number } {
+  const { w, from } = paintedLanes(e);
+  // A parked car's mirror over the line doesn't close a lane.
+  const clear = (k: number) => from + k * w >= -left - 0.3 && from + (k + 1) * w <= right + 0.3;
+  let first = 0;
+  while (first < e.lanes && !clear(first)) first++;
+  let n = 0;
+  while (first + n < e.lanes && clear(first + n)) n++;
+  return n && w >= TRAFFIC.laneMin ? { first, n } : { first: 0, n: 0 };
+}
+
+/** Where cars in an open lane drive (m, + right of the center line): the middle of the painted lane, or of the room there is. */
+export function lanePlace(e: Pick<GraphEdge, 'oneway' | 'w' | 'lanes'>, lane: number, room: [number, number]): number {
+  const { first, n } = openLanes(e, room);
+  if (!n) return laneOffset(e, lane, room);
+  const { w, from } = paintedLanes(e);
+  return from + (first + Math.min(lane, n - 1) + 0.5) * w;
 }
 
 export interface TrafficOptions {
@@ -295,12 +329,13 @@ export class TrafficSim {
   private readonly group: Int32Array;
   /** Per edge: the room left and right of the center line in its travel direction. */
   private readonly room: [number, number][];
+  /** Per edge, how far right of the center line each lane's cars drive (m). */
+  private readonly places: number[][];
   /** Kept between steps: cars by lane, and what's in the way. */
   private readonly lanes = new Map<number, Agent[]>();
   private readonly blocks: Obstacle[] = [];
 
   constructor(graph: RoadGraph, opts: TrafficOptions) {
-    this.graph = graph;
     this.opts = opts;
     this.count = opts.count;
     this.rand = seeded(opts.seed ?? 'traffic');
@@ -315,8 +350,12 @@ export class TrafficSim {
       return e.forward ? [r[0], r[1]] : [r[1], r[0]];
     });
     oncomingRoom(graph, this.room);
+    this.places = graph.edges.map((e, i) => Array.from({ length: e.lanes }, (_, k) => lanePlace(e, k, this.room[i])));
+    // From here on a road has the lanes parked cars leave open.
+    this.graph = graph = { ...graph, edges: graph.edges.map((e, i) => { const { n } = openLanes(e, this.room[i]); return n && n < e.lanes ? { ...e, lanes: n } : e; }) };
     // The roads traffic may use (lanes wide enough, past any parked cars), then only their biggest strongly connected part: every car always has a way on (no dead ends to pile up at).
-    const wide = graph.edges.map((e, i) => e.main && (e.cls === 'major' || e.cls === 'minor') && laneWidth(e, this.room[i]) >= TRAFFIC.laneMin);
+    // Not over the C5 works either: they end at the playable edge, so there it only squeezed through one lane and stood.
+    const wide = graph.edges.map((e, i) => e.main && !e.works && (e.cls === 'major' || e.cls === 'minor') && laneWidth(e, this.room[i]) >= TRAFFIC.laneMin);
     const comp = stronglyConnected({ nodes: graph.nodes, edges: graph.edges, out: graph.out.map((list) => list.filter((i) => wide[i])) });
     const sizes = new Map<number, number>();
     graph.edges.forEach((e, i) => {
@@ -371,15 +410,19 @@ export class TrafficSim {
       // Inside a junction already (on a short link in it), the rest of it is ours.
       const inside = this.group[e.from] === junction && this.internal(e);
       // The stop line is before the junction polygon (wide avenues have big ones), and the asking starts that much earlier.
-      const stopAt = Math.max(TRAFFIC.stopBack, e.trimEnd + 1);
+      const stopAt = Math.max(TRAFFIC.stopBack, e.stopEnd);
       const holding = a.held.some((h) => h.junction === junction);
       // A red light (or an amber it can still stop for comfortably) is a stop line; it doesn't even ask for the junction.
       const lamp = !inside && !holding && a.next >= 0 ? this.signals?.edgeLamp(a.edge) : undefined;
       const toStop = left - stopAt - a.len / 2;
       if (lamp && lamp !== 'green' && toStop > 0 && (lamp === 'red' || (a.v * a.v) / (2 * IDM.brake) < toStop)) {
         if (toStop < gap) [gap, lead] = [Math.max(0.1, toStop), 0];
+        // Out of the line for the junction, so whoever has green doesn't wait for it.
+        if (a.waiting >= 0) { this.remove(this.queues, a.waiting, a); a.waiting = -1; }
       } else if (a.next >= 0 && left < TRAFFIC.reserveAt + stopAt && !inside && !holding) {
-        if (this.request(a, junction)) a.held.push({ junction, passedAt: null });
+        // Only the first one at the line asks: with the junction promised to a car behind it, neither would ever get to go.
+        const first = !(lanes.get(laneKey(a.edge, a.lane)) ?? NONE).some((o) => o.s > a.s && o !== a && !o.held.some((h) => h.junction === junction));
+        if (first && this.request(a, junction)) a.held.push({ junction, passedAt: null });
         else {
           const stop = left - stopAt - a.len / 2;
           if (stop < gap) [gap, lead] = [Math.max(0.1, stop), 0];
@@ -484,8 +527,9 @@ export class TrafficSim {
 
   /**
    * Which way to dodge (a shift, m: + left, - right, 0 none): away from where the player's car will be when
-   * they meet (`threat`: + it'll pass on this car's left, - on its right), else the other way, as far as
-   * the road allows up to `evadeMax`, and only with nobody in the way on that side.
+   * they meet (`threat`, m across: + it'll pass on this car's left, - on its right), as far as the road allows up to
+   * `evadeMax`, and only with nobody in the way on that side. With no room there it holds its lane and brakes: the
+   * other way is into the player's path. Only for one coming right down the middle either side is as good, the curb's first.
    */
   private dodge(a: Agent, here: number, threat: number): number {
     const [left, right] = this.room[a.edge];
@@ -494,8 +538,9 @@ export class TrafficSim {
       [-1]: right - here - a.width / 2 - 0.25,
       [1]: left + here - a.width / 2 - 0.25,
     } as Record<number, number>;
-    const first = threat > 0 ? -1 : 1;
-    for (const side of [first, -first]) {
+    const middle = Math.abs(threat) < TRAFFIC.evadeEither;
+    const first = threat > 0 || middle ? -1 : 1;
+    for (const side of middle ? [first, -first] : [first]) {
       const shift = Math.min(TRAFFIC.evadeMax, room[side]);
       if (shift < TRAFFIC.evadeMin) continue;
       if (this.clearToSide(a, side * shift)) return side * shift;
@@ -524,7 +569,7 @@ export class TrafficSim {
 
   /**
    * Is the player's car (or anything moving in `obstacles`) coming at this car fast: head-on in its lane, or from
-   * behind in its lane much faster? 0 if not, else which side of this car it'll be on when they meet: + left, - right
+   * behind in its lane much faster? 0 if not, else how far to the side of this car it'll be when they meet (m, never 0): + left, - right
    * (from where it is and how it's moving across, `evadeTime` s ahead at most).
    */
   private threat(a: Agent, obstacles: Obstacle[]): number {
@@ -551,7 +596,7 @@ export class TrafficSim {
       const closing = Math.abs(o.speed * facing - a.v);
       const meet = Math.min(TRAFFIC.evadeTime, Math.abs(along) / Math.max(1, closing));
       const later = across + o.speed * Math.sin(o.heading - a.path) * meet;
-      return later >= 0 ? 1 : -1;
+      return later >= 0 ? Math.max(later, 0.01) : later;
     }
     return 0;
   }
@@ -566,7 +611,7 @@ export class TrafficSim {
     if (e.lanes < 2 || a.latP < 1 || this.internal(e) || a.v < TRAFFIC.laneFrom || this.time - a.laneAt < TRAFFIC.laneEvery) return;
     // On the clear part of the road, with room for the whole move before the junction ahead.
     const room = Math.max(TRAFFIC.latMin, Math.min(TRAFFIC.latMax, a.v * TRAFFIC.latPerSpeed));
-    const stopAt = Math.max(TRAFFIC.stopBack, e.trimEnd + 1);
+    const stopAt = Math.max(TRAFFIC.stopBack, e.stopEnd);
     if (a.s < this.blendIn(a.edge) + a.len || a.s + a.wb / 2 + room + TRAFFIC.reserveAt + stopAt > e.length) return;
     const exit = e.roundabout && a.next >= 0 && !this.graph.edges[a.next].roundabout;
     const here = idmAccel(a.v, v0, gap, lead);
@@ -966,14 +1011,49 @@ export class TrafficSim {
   // --- Junctions.
 
   /**
-   * Can two movements through the same node go together? Only cars following each other
-   * along the same path through it (same road and lane in, same road out). Letting straight-on
-   * movements from opposite sides share a node was tried: the map's junctions are
-   * irregular enough near their nodes that paths still crossed. With light traffic,
-   * taking turns costs little.
+   * Can two movements through the same junction go together? Cars following each other along
+   * the same path, and cars whose paths through it stay a car's width apart all the way
+   * (side by side on an avenue, straight on from opposite sides).
    */
   private compatible(m: Movement, n: Movement): boolean {
-    return m.inEdge === n.inEdge && m.outEdge === n.outEdge && m.agent.lane === n.agent.lane;
+    if (m.inEdge === n.inEdge && m.agent.lane === n.agent.lane) return m.outEdge === n.outEdge;
+    if (m.path < 0 || n.path < 0) return false;
+    const [a, b] = m.path < n.path ? [m.path, n.path] : [n.path, m.path];
+    const key = a * 65536 + b;
+    let apart = this.apart.get(key);
+    if (apart === undefined) {
+      const [p, q] = [this.paths[a], this.paths[b]];
+      apart = !p.some(([x, y]) => q.some(([u, v]) => (x - u) ** 2 + (y - v) ** 2 < TRAFFIC.pathsApart ** 2));
+      this.apart.set(key, apart);
+    }
+    return apart;
+  }
+  private readonly paths: Point[][] = [];
+  private readonly pathIds = new Map<string, number>();
+  private readonly apart = new Map<number, boolean>();
+
+  /** The way a car takes through the junction ahead, as points about 1.5 m apart (`paths`). */
+  private pathOf(a: Agent): number {
+    if (a.next < 0) return -1;
+    const through = this.internal(this.graph.edges[a.next]);
+    // A junction with more than one link in a row: it goes alone.
+    if (through && (a.after < 0 || this.internal(this.graph.edges[a.after]))) return -1;
+    const key = `${a.edge},${a.lane},${a.next},${through ? a.after : ''}`;
+    const known = this.pathIds.get(key);
+    if (known !== undefined) return known;
+    const points: Point[] = [];
+    const pose: Pose = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
+    const add = (p: Pose) => points.push([p.x, p.y]);
+    const lane = Math.min(a.lane, this.graph.edges[a.next].lanes - 1);
+    const curve = (from: number, l0: number, to: number, l1: number) => { const n = Math.ceil((this.blendOut(from) + this.blendIn(to)) / 1.5); for (let k = 0; k <= n; k++) add(this.curvePose(from, l0, to, l1, k, n, 0, pose)); };
+    curve(a.edge, a.lane, a.next, lane);
+    if (through) {
+      for (let s = this.blendIn(a.next); s < this.graph.edges[a.next].length - this.blendOut(a.next); s += 1.5) add(this.lanePose(a.next, s, lane, 0, pose));
+      curve(a.next, lane, a.after, Math.min(lane, this.graph.edges[a.after].lanes - 1));
+    }
+    this.pathIds.set(key, this.paths.length);
+    this.paths.push(points);
+    return this.paths.length - 1;
   }
 
   /** Asks for a junction; true once a holds it. The movement is the road in and the first road out of the junction. */
@@ -981,10 +1061,15 @@ export class TrafficSim {
     let out = a.next;
     // Through a short link inside the junction: what counts is where it leaves.
     if (out >= 0 && this.internal(this.graph.edges[out]) && a.after >= 0) out = a.after;
+    // Nobody drives into a junction they can't leave: with cars standing right behind it, wait at the line.
+    if (out >= 0 && !this.roomBeyond(a, out)) {
+      if (a.waiting >= 0) { this.remove(this.queues, a.waiting, a); a.waiting = -1; }
+      return false;
+    }
     const queue = this.queues.get(junction) ?? [];
     let me = queue.find((m) => m.agent === a);
     if (!me) {
-      me = { agent: a, inEdge: a.edge, outEdge: out };
+      me = { agent: a, inEdge: a.edge, outEdge: out, path: this.pathOf(a) };
       queue.push(me);
       this.queues.set(junction, queue);
       a.waiting = junction;
@@ -1000,12 +1085,21 @@ export class TrafficSim {
     return true;
   }
 
-  /** Lets go of junctions cars are clear of: out of them by their length and a margin. */
+  /** Is there a car's length free on the road out, or are the cars there moving on? */
+  private roomBeyond(a: Agent, out: number): boolean {
+    const e = this.graph.edges[out];
+    for (const o of this.agents) if (o !== a && !o.knocked && o.edge === out && o.v < 1 && o.s - o.len / 2 - e.trimStart < a.len + 1 && Math.abs(this.offset(out, o.lane) - this.offset(out, Math.min(a.lane, e.lanes - 1))) < 2) return false;
+    return true;
+  }
+
+  /** Lets go of junctions cars are clear of: out of them by their length and a margin, or standing with their tail out of it. */
   private release() {
     for (const a of this.agents) {
       for (let k = a.held.length - 1; k >= 0; k--) {
         const h = a.held[k];
-        if (h.passedAt === null || a.odo - h.passedAt <= a.len + TRAFFIC.releasePast) continue;
+        if (h.passedAt === null) continue;
+        const past = a.odo - h.passedAt;
+        if (past <= a.len + TRAFFIC.releasePast && !(a.v < 0.5 && past > a.len / 2 + 0.3)) continue;
         a.held.splice(k, 1);
         this.remove(this.holders, h.junction, a);
       }
@@ -1033,17 +1127,18 @@ export class TrafficSim {
 
   /** A lane's center line offset on an edge (m, + right), inside the room parked cars leave. */
   private offset(edge: number, lane: number): number {
-    return laneOffset(this.graph.edges[edge], lane, this.room[edge]);
+    const at = this.places[edge];
+    return at[Math.min(lane, at.length - 1)];
   }
 
   /** Where the curve out of an edge starts (m before its end), and where the curve into it ends (m after its start). */
   private blendOut(edge: number): number {
     const e = this.graph.edges[edge];
-    return Math.min(Math.max(e.trimEnd, TRAFFIC.blend), e.length * TRAFFIC.blendShare);
+    return Math.min(e.roundabout ? TRAFFIC.ringBlend : Math.max(e.trimEnd, TRAFFIC.blend), e.length * TRAFFIC.blendShare);
   }
   private blendIn(edge: number): number {
     const e = this.graph.edges[edge];
-    return Math.min(Math.max(e.trimStart, TRAFFIC.blend), e.length * TRAFFIC.blendShare);
+    return Math.min(e.roundabout ? TRAFFIC.ringBlend : Math.max(e.trimStart, TRAFFIC.blend), e.length * TRAFFIC.blendShare);
   }
 
   /** The lane on the next edge, picked where the curve into it starts: its own if free, so two cars don't curve into one lane together. */
@@ -1055,7 +1150,10 @@ export class TrafficSim {
     const next = this.graph.edges[a.next];
     const want = Math.min(a.lane, next.lanes - 1);
     const taken = (lane: number) =>
-      this.agents.some((o) => o !== a && !o.knocked && ((o.next === a.next && o.nextLane === lane && o.edge !== a.edge) || (o.edge === a.next && o.lane === lane && o.s < this.blendIn(a.next) + o.len)));
+      this.agents.some((o) => o !== a && !o.knocked && ((o.next === a.next && o.nextLane === lane && o.edge !== a.edge) ||
+        // Its own lane is full: not into the one beside it when a car there is right with it or coming up.
+        (lane !== want && o.edge === a.edge && o.next === a.next && o.lane !== a.lane && (o.nextLane >= 0 ? o.nextLane : Math.min(o.lane, next.lanes - 1)) === lane && o.s > a.s - 30) ||
+        (o.edge === a.next && o.lane === lane && o.s < this.blendIn(a.next) + o.len)));
     a.nextLane = want;
     for (let d = 0; d < next.lanes; d++)
       for (const lane of [want - d, want + d])
@@ -1258,7 +1356,7 @@ export function oncomingRoom(graph: RoadGraph, room: [number, number][]) {
  * right of the road's own direction): the gap to the nearest parked car's side. Only roads
  * with parked cars along them are in it.
  */
-export function parkingRoom(roads: { points: Point[]; w: number; cls: string }[], parked: { p: Point }[]): Map<number, [number, number]> {
+export function parkingRoom(roads: { points: Point[]; w: number; cls: string; z?: number[] }[], parked: { p: Point }[]): Map<number, [number, number]> {
   const out = new Map<number, [number, number]>();
   forParkedAlong(roads, parked, (ri, signed) => {
     const r = roads[ri];
@@ -1266,6 +1364,25 @@ export function parkingRoom(roads: { points: Point[]; w: number; cls: string }[]
     // Right of the road's direction is positive.
     if (signed > 0) room[1] = Math.max(0, Math.min(room[1], signed - TRAFFIC.parkedHalf - TRAFFIC.parkedRoom));
     else room[0] = Math.max(0, Math.min(room[0], -signed - TRAFFIC.parkedHalf - TRAFFIC.parkedRoom));
+    out.set(ri, room);
+  });
+  // A ramp's side that reaches over a street beside it takes room too, where it's too low to drive under.
+  const sides: { p: Point }[] = [];
+  for (const r of roads) if (r.z) for (let i = 0; i + 1 < r.points.length; i++) {
+    const [a, b] = [r.points[i], r.points[i + 1]];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    for (let t = 0; t < len; t += 3) {
+      const z = r.z[i] + ((r.z[i + 1] - r.z[i]) * t) / len;
+      if (z < 0.4 || z > 2.8) continue;
+      for (const o of [r.w / 2, -r.w / 2]) sides.push({ p: [a[0] + ((b[0] - a[0]) * t - (b[1] - a[1]) * o) / len, a[1] + ((b[1] - a[1]) * t + (b[0] - a[0]) * o) / len] });
+    }
+  }
+  forParkedAlong(roads.map((r) => (r.z ? { ...r, cls: 'path' } : r)), sides, (ri, signed) => {
+    const r = roads[ri];
+    if (Math.abs(signed) > r.w / 2 - 0.2 || Math.abs(signed) < r.w * 0.12) return;
+    const room = out.get(ri) ?? [r.w / 2, r.w / 2];
+    if (signed > 0) room[1] = Math.min(room[1], signed - 0.2);
+    else room[0] = Math.min(room[0], -signed - 0.2);
     out.set(ri, room);
   });
   return out;

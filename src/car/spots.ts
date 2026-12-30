@@ -2,8 +2,11 @@
 import type { MapData } from '../map/types';
 import type { Spawn } from './spawn';
 
-/** `c5`: on the service road by SM Aura, about 120 m before where it's dug up. */
+/** `c5`: on the service road by SM Aura, about 120 m before where it's dug up; or any place as `x,y,degrees,height`. */
 export function spotFromLink(map: Pick<MapData, 'roads' | 'roadworks'>, name: string | null): Spawn | null {
+  // Anywhere: x, y, heading (degrees), height.
+  const at = name?.split(',').map(Number);
+  if (at && at.length >= 3 && at.every(Number.isFinite)) return { p: [at[0], at[1]], heading: (at[2] * Math.PI) / 180, z: at[3] ?? 0 };
   const works = map.roadworks?.find((w) => w.kind === 'plastic');
   const road = name === 'c5' && works && map.roads.filter((r) => r.part === 'service').map((r) => ({ r, d: Math.min(...r.points.map((p) => Math.hypot(p[0] - works.p[0], p[1] - works.p[1]))) })).sort((a, b) => a.d - b.d)[0]?.r;
   if (!road || !works) return null;

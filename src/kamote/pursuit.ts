@@ -341,7 +341,7 @@ export function roadLook(graph: RoadGraph, player: Spot): { straight: number; ju
   // The end of this stretch, the way they go: a junction where the road splits or meets others.
   const { e, s, against } = here;
   const node = against ? e.from : e.to;
-  const roads = new Set([...graph.out[node], ...graph.inc[node]].filter((i) => graph.edges[i].main).map((i) => Math.min(i, graph.edges[i].twin < 0 ? i : graph.edges[i].twin)));
+  const roads = new Set([...graph.out[node], ...graph.inc[node]].filter((i) => graph.edges[i].main || graph.edges[i].works).map((i) => Math.min(i, graph.edges[i].twin < 0 ? i : graph.edges[i].twin)));
   const left = against ? s - e.trimStart : e.length - s - e.trimEnd;
   return { straight, junction: roads.size > 2 ? Math.max(0, left) : Infinity };
 }
@@ -350,7 +350,7 @@ const dist2 = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /** Where the road the player is on goes `d` m on (back if negative), the way they drive along it, through junctions the straightest way. */
 function alongRoad(graph: RoadGraph, player: Spot, d: number) {
-  const at = snap(graph, player.p, { heading: player.heading, z: player.z, reach: 30 });
+  const at = snap(graph, player.p, { heading: player.heading, z: player.z, reach: 30, works: true });
   if (!at) return null;
   let edge = at.edge;
   const first = graph.edges[edge];
@@ -369,7 +369,7 @@ function alongRoad(graph: RoadGraph, player: Spot, d: number) {
     let bestCos = -2;
     for (const ei of options) {
       const x = graph.edges[ei];
-      if (ei === e.twin || !x.main) continue;
+      if (ei === e.twin || !(x.main || x.works)) continue;
       const h = anchorPose(graph, { edge: ei, s: past ? 0 : x.length }).heading;
       const c = Math.cos(h - h0);
       if (c > bestCos) [best, bestCos] = [ei, c];

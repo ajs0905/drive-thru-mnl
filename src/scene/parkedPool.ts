@@ -17,7 +17,7 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { createParkedBody, isMoved, poolFor, shouldReturn } from '../car/parked';
-import { yawForHeading } from '../car/spawn';
+import { standing, yawForHeading } from '../car/spawn';
 import type { HitCar } from './hitCar';
 import type { ParkedPoses } from './parkedPoses';
 
@@ -25,6 +25,8 @@ import type { ParkedPoses } from './parkedPoses';
 export interface Placed {
   p: [number, number];
   rot: number;
+  /** How much the ground under it rises per meter east and north, if it stands on a slope. */
+  tilt?: [number, number];
   /** Height it stands at (three.js y), when not the pool's ground (a roadblock on a flyover deck). */
   y?: number;
 }
@@ -136,10 +138,9 @@ export class ParkedPool<T extends Placed = { p: [number, number]; rot: number; v
       const car = cars[i];
       const t = body.translation();
       const r = body.rotation();
-      const yaw = yawForHeading(car.rot);
-      const [hy, hw] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
-      // Angle between the body's rotation and the home one (a turn around y): 2 acos |q1 . q2|.
-      const turn = 2 * Math.acos(Math.min(1, Math.abs(r.y * hy + r.w * hw)));
+      const home = standing(yawForHeading(car.rot), car.tilt);
+      // Angle between the body's rotation and the home one: 2 acos |q1 . q2|.
+      const turn = 2 * Math.acos(Math.min(1, Math.abs(r.x * home.x + r.y * home.y + r.z * home.z + r.w * home.w)));
       const offset = Math.hypot(t.x - car.p[0], t.y - this.baseY(car), t.z + car.p[1]);
       if (!isMoved(offset, turn)) {
         poses.clear(i);
@@ -158,7 +159,7 @@ export class ParkedPool<T extends Placed = { p: [number, number]; rot: number; v
       }
       if (shouldReturn(this.hidden.get(i) ?? 0, Math.hypot(v.x, v.y, v.z)) && spotFree(i)) {
         body.setTranslation({ x: car.p[0], y: this.baseY(car), z: -car.p[1] }, false);
-        body.setRotation({ x: 0, y: hy, z: 0, w: hw }, false);
+        body.setRotation(home, false);
         body.setLinvel({ x: 0, y: 0, z: 0 }, false);
         body.setAngvel({ x: 0, y: 0, z: 0 }, false);
         this.hitCars.get(i)?.start();

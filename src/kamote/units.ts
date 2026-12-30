@@ -885,7 +885,7 @@ export class Units {
 
   /** The player's road (its width, and how far left of its middle they are), or null off the roads. */
   private roadAt(player: PlayerSpot): { w: number; left: number; heading: number } | null {
-    const on = snap(this.graph, player.p, { heading: player.heading, z: player.z, reach: 15 });
+    const on = snap(this.graph, player.p, { heading: player.heading, z: player.z, reach: 15, works: true });
     if (!on) return null;
     const e = this.graph.edges[on.edge];
     const pose = anchorPose(this.graph, on);

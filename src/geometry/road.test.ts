@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Point, Road } from '../map/types';
 import { MeshBuilder, triangleNormal } from './meshBuilder';
-import { addDeckStructure, addDisc, addPillar, addRoadRibbon, addSidewalk, addZebra, DECK_RAIL_FROM, DECK_RAIL_FULL, deckEdges, deckJoins, decodeMark, dedupe, MARK, markCode, offsetPolyline, pillarCorners, railHeight, trimPolyline } from './road';
+import { addDeckStructure, addDisc, addPillar, addRoadRibbon, addSidewalk, addZebra, DECK_RAIL_FROM, DECK_RAIL_FULL, deckEdges, deckJoins, decodeMark, dedupe, MARK, markCode, offsetPolyline, pillarCorners, railHeight, trimPolyline, zebraStripes } from './road';
 
 const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -171,8 +171,9 @@ describe('trimPolyline', () => {
 describe('road markings data', () => {
   it('packs and unpacks a marking style', () => {
     const code = markCode(MARK.lanes, { lanes: 3, oneway: true, rank: 2 });
-    expect(decodeMark(code)).toEqual({ mode: MARK.lanes, oneway: true, rank: 2, lanes: 3 });
-    expect(decodeMark(markCode(MARK.zebra))).toEqual({ mode: MARK.zebra, oneway: false, rank: 0, lanes: 1 });
+    expect(decodeMark(code)).toEqual({ mode: MARK.lanes, oneway: true, rank: 2, lanes: 3, flags: 0 });
+    expect(decodeMark(markCode(MARK.zebra))).toEqual({ mode: MARK.zebra, oneway: false, rank: 0, lanes: 1, flags: 0 });
+    expect(decodeMark(markCode(MARK.line, { lanes: 7, rank: 3, oneway: true, flags: 7 }))).toEqual({ mode: MARK.line, oneway: true, rank: 3, lanes: 7, flags: 7 });
   });
 
   it('gives ribbon vertices distance along and offset across the road', () => {
@@ -225,7 +226,10 @@ describe('addZebra', () => {
     const ys = position.filter((_, i) => i % 3 === 2).map((z) => -z);
     expect([Math.min(...xs), Math.max(...xs)]).toEqual([-1.5, 1.5]);
     expect([Math.min(...ys), Math.max(...ys)]).toEqual([-4.5, 4.5]);
-    expect(Math.max(...aux!.filter((_, i) => i % 4 === 0))).toBeCloseTo(4.5); // u runs across
+    expect(Math.max(...aux!.filter((_, i) => i % 4 === 0))).toBeCloseTo(9, 0); // u runs across, from the first stripe
+    const { n, stretch } = zebraStripes(5);
+    expect(n * 1.2 - 0.6).toBeCloseTo(9 / stretch); // it ends with a whole stripe
+    expect(Math.abs(stretch - 1)).toBeLessThan(0.08);
     expect(decodeMark(aux![3]).mode).toBe(MARK.zebra);
     expectFacing(mb);
   });
@@ -274,12 +278,12 @@ describe('deck barriers', () => {
     expect(railHeight(7, 1.1)).toBe(1.1);
   });
 
-  it('start at ground level on a ramp: no blunt end standing up at the first piece', () => {
+  it('start some way up a ramp, not at its foot', () => {
     const mb = new MeshBuilder();
-    addDeckStructure(mb, [[0, 0], [10, 0], [20, 0], [30, 0]], 8, [0, 0.5, 2, 7], style);
+    addDeckStructure(mb, [[0, 0], [10, 0], [20, 0], [30, 0]], 8, [0, 0.3, 2, 7], style);
     const pos = Array.from(mb.build().position);
-    // At x = 10 (the first post of the climb, 0.5 m up) nothing stands above the road.
-    for (let i = 0; i < pos.length; i += 3) if (Math.abs(pos[i] - 10) < 1e-6) expect(pos[i + 1]).toBeLessThanOrEqual(0.5 + 1e-6);
+    // At x = 10 (the first post of the climb, 0.3 m up) nothing stands above the road.
+    for (let i = 0; i < pos.length; i += 3) if (Math.abs(pos[i] - 10) < 1e-6) expect(pos[i + 1]).toBeLessThanOrEqual(0.3 + 1e-6);
   });
 });
 

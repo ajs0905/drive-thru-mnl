@@ -11,8 +11,10 @@ import type { C5Part, Dressing, MapData, Point, Ring, Road, Terrain } from '../s
 import { distanceToSegment, pointInRing } from '../src/geometry/polygon';
 import { easeMerge, findMerges, Line } from '../src/geometry/merges';
 import { groundAt, terrainBox } from '../src/geometry/terrain';
-import { c5Works } from '../src/geometry/c5Works';
-import { c5Stations, lowOutline, partLine } from '../src/geometry/c5Frame';
+import { bendEnds, laneChains, sideBySide } from '../src/geometry/c5Lanes';
+import { Line as Curve, rounded, simplify, smooth as ease, type P } from '../src/geometry/line';
+import { c5Works, locate, roofRight, wedges } from '../src/geometry/c5Works';
+import { c5Stations, covered, lowOutline, lowStations, partLine } from '../src/geometry/c5Frame';
 
 export const LEVELS = {
   /** How deep C5 lies under 26th Street (m). */
@@ -20,6 +22,8 @@ export const LEVELS = {
   /** Where the cut starts, is deepest, and ends, south to north: the map's y of C5's northbound side straight across from there, so roads side by side are level with each other. */
   south: [-984, -780],
   north: [-470, -330],
+  /** The southbound lane by Market! Market! only goes down once the way up to 26th Street has left it: that one stays level, beside the lots. */
+  dive: [-536, -404],
   /** The service road: up out of the cut, along the wall, back down. */
   climb: [-980, -795],
   descend: [-545, -414],
@@ -50,7 +54,7 @@ const down: Level = (p) => cutLevel(along(p));
 const service: Level = (p) => serviceLevel(along(p));
 const street: Level = () => 0;
 /** The southbound lane comes up out of the cut to meet Minipark Road, then runs down beside C5 again. */
-const lane: Level = (p) => { const y = along(p); return cutLevel(y) * (y > -938 ? between([-920, -805], y) : 1 - between([-992, -960], y)); };
+const lane: Level = (p) => { const y = along(p); return (y > -640 ? -LEVELS.depth * (1 - between(LEVELS.dive, y)) : cutLevel(y)) * (y > -938 ? between([-920, -805], y) : 1 - between([-992, -960], y)); };
 /** Every way with a level of its own. `part` is what the renderer builds there (src/geometry/c5Works.ts). */
 export const WAYS: Record<string, { level?: Level; part?: C5Part }> = {
   // C5 itself, down in the cut.
@@ -95,19 +99,51 @@ export const WAYS: Record<string, { level?: Level; part?: C5Part }> = {
   // From 26th Street down to C5, past SM Aura, and from the lane by Market! Market! up to 26th Street.
   'way/1298657084': { level: street, part: 'upper' },
   'way/23370552': { level: (p) => cutLevel(along(p)) * (1 - between([-859, -765], along(p))), part: 'upper' },
-  'way/205976575': { level: (p) => cutLevel(along(p)) * between([-545, -436], along(p)), part: 'ramp' },
+  'way/205976575': { level: street, part: 'ramp' },
   // The flyover from C5 to 26th Street comes down as C5 does.
   'way/205976577': { level: (p) => 7 * between([-534, -254], p[1]), part: 'flyover' },
   'way/205976578': { level: street, part: 'flyover' },
   // Its start farther north, as high as the map tool set it.
   'way/205976574': { part: 'flyover' },
   'way/205976576': { part: 'flyover' },
+  'way/748795298': { part: 'flyover' },
+  // Down to Pembo (`lowerRoads`).
+  'way/1065726171': { part: 'lower' },
 };
+/** Ways that leave the road they split from sooner than the map draws them, so there's room for a wall between the two: how far to the right (m), over which stretch of it (m), and how many meters along for each one sideways. */
+const ASIDE: Record<string, { by: number; over: [number, number, number, number]; run: number }> = { 'way/205976575': { by: 3.6, over: [0, 26, 60, 125], run: 6 } };
 /** Driveways into SM Aura's basement from the lane down in the cut: closed (they'd come out of the wall under the street). */
 const CLOSED = new Set(['way/1362544030', 'way/1362544029', 'way/382610382', 'way/1371368963', 'way/1427029953', 'way/1088170204']);
+/** Parts that run over something: light ends at their edges. */
+const RAISED = new Set<C5Part>(['bridge', 'upper', 'flyover', 'ramp', 'service', 'lower']);
 const LEFT_OUT = new Set(['way/321608720', 'way/96960524']);
+/**
+ * Sampaguita Street, from 26th Street's end down past C5's wall to the streets of Pembo at its foot. Closed where it
+ * starts down (data/playable-area.geojson), so it's only there to look at from the top. `-` for a way taken the other
+ * way round; they become one road, as wide as `w`.
+ */
+const LOWER = { id: 'way/1065726171', w: 8, ways: ['27260193', '-1065726171'] };
+/** Where the road down leaves street level and where it reaches the ground (m along it). It's closed right after the first. */
+const DESCENT = [14, 104];
+
+function lowerRoads(roads: Road[]): Road[] {
+  const same = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.3;
+  const points: Point[] = [];
+  let like: Road | undefined;
+  const gone = new Set<Road>();
+  for (const way of LOWER.ways) {
+    const r = roads.find((o) => wayOf(o.id) === `way/${way.replace('-', '')}` && !o.scenery);
+    const p = r && (way.startsWith('-') ? [...r.points].reverse() : r.points);
+    if (!r || !p || (points.length && !same(points[points.length - 1], p[0]))) throw new Error('the street down to Pembo no longer connects: check LOWER in pipeline/levels.ts');
+    points.push(...p.slice(points.length ? 1 : 0));
+    gone.add(r);
+    like = r;
+  }
+  const { z: _z, oneway: _one, scenery: _s, trim: _t, ...keep } = like!;
+  return [...roads.filter((r) => !gone.has(r)), { ...keep, id: LOWER.id, cls: 'minor', w: LOWER.w, lanes: 2, points }];
+}
 /** An id without the pieces it was cut into ("way/1/0" or "way/1^2" is "way/1"). */
-export const wayOf = (id: string) => id.split('^')[0].split('/').slice(0, 2).join('/');
+export const wayOf = (id: string) => { const p = id.split('^')[0].split('/'); return p.slice(0, p[2] === 'in' ? 3 : 2).join('/'); };
 
 /** Points at most `step` apart along the road. */
 function densify(points: Point[], step: number): Point[] {
@@ -143,7 +179,13 @@ function cutAtJoins(roads: Road[]): Road[] {
  */
 function smoothWorks(roads: Road[]): Map<Road, Point[]> {
   const works = roads.filter((r) => WAYS[wayOf(r.id)]?.level);
-  const out = new Map(works.map((r) => [r, densify(r.points, LEVELS.step)]));
+  const out = new Map(works.map((r) => {
+    const points = densify(r.points, LEVELS.step);
+    const a = ASIDE[wayOf(r.id)];
+    if (!a) return [r, points];
+    const line = new Curve(points.map((p): P => [p[0], p[1]]));
+    return [r, offsetRight(points, (p) => { const { s } = line.find(p as P); return a.by * between([a.over[0], a.over[1]], s) * (1 - between([a.over[2], a.over[3]], s)); }).map(([x, y]): Point => [round2(x), round2(y)])];
+  }));
   const key = (p: Point) => `${p[0]},${p[1]}`;
   const others = new Set(roads.filter((r) => !out.has(r)).flatMap((r) => r.points.map(key)));
   // Every point once, with its neighbors along the roads.
@@ -176,18 +218,60 @@ function smoothWorks(roads: Road[]): Map<Road, Point[]> {
     const m = findMerges([...now.keys()]).find((q) => !done.has(`${q.branch.id} ${q.splits}`));
     if (!m) break;
     done.add(`${m.branch.id} ${m.splits}`);
-    const eased = WAYS[wayOf(m.branch.id)].part ? easeMerge(m, [...now.keys()]) : null;
+    const eased = WAYS[wayOf(m.branch.id)].part ? easeMerge(m, [...now.keys()], undefined, ASIDE[wayOf(m.branch.id)]?.run) : null;
     if (eased) for (const [r, points] of eased) out.set(now.get(r)!, points);
   }
   return out;
 }
 
+/**
+ * Every road of the works as true curves: straights joined by arcs, over all its pieces, so a
+ * wall or a lane line beside it never turns in steps. Its ends go along with the road they lie on.
+ */
+export function roundWorks(roads: Road[]): Road[] {
+  const parts = roads.filter((r) => r.part);
+  const key = (p: Point) => `${p[0]},${p[1]}`;
+  const lanes = laneChains(parts);
+  const moved = new Map<string, Point>();
+  const curves = lanes.map((l) => {
+    const line = new Curve(rounded(simplify(l.path.map((p): P => [p[0], p[1]]), 0.45), 500, 2.5, 6));
+    // Where its pieces meet, and every other spot a road might start or end on it.
+    l.roads.forEach((r) => r.points.forEach((p, i) => { if ((r !== l.roads[0] || i) && (r !== l.roads[l.roads.length - 1] || i < r.points.length - 1)) { const q = line.point(line.find(p).s); if (!moved.has(key(p))) moved.set(key(p), [round2(q[0]), round2(q[1])]); } }));
+    return line;
+  });
+  const out = new Map<Road, Road>();
+  lanes.forEach((l, i) => {
+    const line = curves[i];
+    const [a, b] = [l.path[0], l.path[l.path.length - 1]].map((p) => moved.get(key([p[0], p[1]])));
+    const off = (p: Point, to?: Point): P => (to ? [to[0] - p[0], to[1] - p[1]] : [0, 0]);
+    const [da, db] = [off([l.path[0][0], l.path[0][1]], a), off([l.path[l.path.length - 1][0], l.path[l.path.length - 1][1]], b)];
+    const reach = Math.min(30, line.long * 0.45);
+    const at = (s: number): Point => { const p = line.point(s); const [u, v] = [1 - ease(s / reach), 1 - ease((line.long - s) / reach)]; return [round2(p[0] + da[0] * u + db[0] * v), round2(p[1] + da[1] * u + db[1] * v)]; };
+    let from = 0;
+    l.roads.forEach((r, k) => {
+      const to = k === l.roads.length - 1 ? line.long : line.find(r.points[r.points.length - 1] as P, from).s;
+      const ss = line.stations(from, to, LEVELS.step).filter((s, j, all) => !j || j === all.length - 1 || (s - from > 0.4 && to - s > 0.4));
+      const points = ss.map(at);
+      // The ends exactly on what they join.
+      const [p0, p1] = [r.points[0], r.points[r.points.length - 1]];
+      points[0] = moved.get(key(p0)) ?? points[0];
+      points[points.length - 1] = moved.get(key(p1)) ?? points[points.length - 1];
+      const old = new Curve(r.points.map((p): P => [p[0], p[1]]));
+      const zAt = (p: Point) => { const { s } = old.find(p as P); let i = 1; while (i < old.at.length - 1 && old.at[i] < s) i++; const t = (s - old.at[i - 1]) / (old.at[i] - old.at[i - 1] || 1); return round2(r.z![i - 1] + (r.z![i] - r.z![i - 1]) * t); };
+      out.set(r, { ...r, points, ...(r.z && { z: points.map((p, j) => (j === 0 ? r.z![0] : j === points.length - 1 ? r.z![r.z!.length - 1] : zAt(p))) }) });
+      from = to;
+    });
+  });
+  // A street that starts or ends on one of them goes along.
+  return roads.map((r) => out.get(r) ?? (r.points.some((p) => moved.has(key(p))) ? { ...r, points: r.points.map((p) => moved.get(key(p)) ?? p) } : r));
+}
+
 export function levelRoads(input: Road[]): { roads: Road[]; terrain?: Terrain; changed: number; closed: number } {
   let changed = 0;
-  const open = cutAtJoins(input.filter((r) => !CLOSED.has(wayOf(r.id))));
+  const open = cutAtJoins(lowerRoads(input).filter((r) => !CLOSED.has(wayOf(r.id))));
   const smoothed = smoothWorks(open);
   axis = new Line(partLine(open.map((r) => ({ ...r, points: smoothed.get(r) ?? r.points, part: WAYS[wayOf(r.id)]?.part })), 'nb'));
-  const levelled = open.map((r): Road => {
+  const levelled = roundWorks(open.map((r): Road => {
     const w = WAYS[wayOf(r.id)];
     if (!w) return r;
     changed++;
@@ -196,19 +280,36 @@ export function levelRoads(input: Road[]): { roads: Road[]; terrain?: Terrain; c
     const z = points.map((p) => round2(w.level!(p)));
     const { z: _old, ...rest } = r;
     return { ...rest, points, ...(w.part && { part: w.part }), ...(z.some((v) => v !== 0) && { z }) };
-  });
+  }));
+  // A ramp the map tool raised meets the flyover it runs on as at that one's own height, eased in over its length.
+  for (const [i, r] of levelled.entries()) {
+    if (!r.part || !r.z || WAYS[wayOf(r.id)]?.level) continue;
+    const end = r.points[r.points.length - 1];
+    const next = levelled.find((o) => o !== r && o.part === r.part && WAYS[wayOf(o.id)]?.level && o.points[0][0] === end[0] && o.points[0][1] === end[1]);
+    const off = (next?.z?.[0] ?? r.z[r.z.length - 1]) - r.z[r.z.length - 1];
+    if (Math.abs(off) < 0.02) continue;
+    const line = new Curve(r.points.map((p): P => [p[0], p[1]]));
+    levelled[i] = { ...r, z: r.z.map((z, k) => round2(z + off * smooth(line.at[k] / line.long))) };
+  }
   const terrain = buildTerrain(levelled);
   if (!terrain) return { roads: input, changed: 0, closed: 0 };
   // Every other street follows the ground (the Embo side, below the wall).
   const roads = levelled.map((r): Road => {
+    if (r.part === 'lower') {
+      // Down from the street beside C5, then along the ground.
+      const line = new Curve(r.points.map((p): P => [p[0], p[1]]));
+      const ground = (p: Point) => groundAt(terrain, p) * between(DESCENT, line.find(p as P).s);
+      const ss = line.stations(0, line.long, 4);
+      const points = ss.map((s, i): Point => { const q = i === 0 ? r.points[0] : i === ss.length - 1 ? r.points[r.points.length - 1] : line.point(s); return [round2(q[0]), round2(q[1])]; });
+      return { ...r, points, z: points.map((p) => round2(ground(p))) };
+    }
     if (r.part || WAYS[wayOf(r.id)] || r.z || r.points.every((p) => groundAt(terrain, p) === 0)) return r;
     const points = densify(r.points, LEVELS.step);
     const z = points.map((p) => round2(groundAt(terrain, p)));
-    // Sampaguita Street starts up on 26th Street and runs down past the end of the wall.
-    if (wayOf(r.id) === 'way/1065726171' || wayOf(r.id) === 'way/27260193') points.forEach((p, i) => { z[i] = round2(z[i] * between([-672, -735], p[1])); });
     if (r.cls === 'path' && z.some((v) => v < -0.5)) return r; // footways along the edge stay up on the street
     changed++;
-    return z.some((v) => v !== 0) ? { ...r, points, z } : r;
+    // The alleys down there stay scenery, as they are past the edge.
+    return z.some((v) => v !== 0) ? { ...r, points, z, ...(r.cls !== 'path' && z.some((v) => v < -0.3) && { scenery: true, w: Math.min(r.w, 2.8) }) } : r;
   });
   return { roads, terrain, changed, closed: input.filter((r) => CLOSED.has(wayOf(r.id))).length };
 }
@@ -256,7 +357,12 @@ export function settleFurniture(input: MapData): MapData {
   const near = (r: Road, o: Road) => r.points.some((p) => o.points.some((q) => Math.abs(p[0] - q[0]) < 60 && Math.abs(p[1] - q[1]) < 60)) || o.points.length < 4;
   const others = new Map(works.map((r) => [r, drive.filter((o) => o !== r && near(r, o))]));
   /** A deck close enough over a lamp's foot that the lamp would stand into it. */
-  const underDeck = (p: Point, z: number) => map.roads.some((r) => r.z && r.points.some((a, i) => i > 0 && Math.max(r.z![i - 1], r.z![i]) > z + 2 && Math.max(r.z![i - 1], r.z![i]) < z + 12 && distanceToSegment(p, r.points[i - 1], a) < r.w / 2 + 2.9));
+  const underDeck = (p: Point, z: number) => map.roads.some((r) => r.cls !== 'path' && r.points.some((a, i) => i > 0 && Math.max(r.z?.[i - 1] ?? 0, r.z?.[i] ?? 0) > z + 2 && Math.max(r.z?.[i - 1] ?? 0, r.z?.[i] ?? 0) < z + 12 && distanceToSegment(p, r.points[i - 1], a) < r.w / 2 + 2.9));
+  // Down in the cut a lamp reaches just over street level: none where its arm would come up through BGC's edge, the sidewalk over the covered lane or a road up there.
+  const low = lowStations(c5Stations(map));
+  const land = lowOutline(c5Stations(map), terrainBox(terrain));
+  const through = (p: Point, rot: number, z: number) => z < -1.5 && [0, 1, 2, 2.9].some((d) => { const e: Point = [p[0] + Math.cos(rot) * d, p[1] + Math.sin(rot) * d]; if (!pointInRing(e, land) || underDeck(e, z)) return true; const { q, o } = locate(low, e); return covered(q) && o < roofRight(q) + 0.4; });
+  const painted = wedges(sideBySide(bendEnds(map.roads)).roads.filter((r) => r.part));
   // Lamps: on the outer side of each road, arm over it, never where another road runs.
   const EVERY = 34;
   for (const r of works) {
@@ -273,10 +379,11 @@ export function settleFurniture(input: MapData): MapData {
         const z = r.z ? r.z[i] + (r.z[i + 1] - r.z[i]) * t : 0;
         for (const side of [1, -1]) {
           const p: Point = [round2(c[0] + uy * (r.w / 2 + 0.62) * side), round2(c[1] - ux * (r.w / 2 + 0.62) * side)];
-          if (onRoads(others.get(r)!, p, 0.4) || underDeck(p, z)) continue;
+          if (onRoads(others.get(r)!, p, 0.4) || underDeck(p, z) || painted.some((w) => pointInRing(p, w))) continue;
           if (map.playable && !pointInRing(p, map.playable)) continue;
           if (dressing.some((d) => d.k === 'streetlight' && Math.hypot(d.p[0] - p[0], d.p[1] - p[1]) < 15)) continue;
-          dressing.push({ k: 'streetlight', p, rot: round2(Math.atan2(ux * side, -uy * side)), y: round2(z) || 0.001 });
+          if (through(p, Math.atan2(ux * side, -uy * side), z)) continue;
+          dressing.push({ k: 'streetlight', p, rot: round2(Math.atan2(ux * side, -uy * side)), y: round2(z) || 0.001, ...(r.part && RAISED.has(r.part) && z - groundAt(terrain, p) > 1 && { far: round2(r.w + 1) }) });
           break;
         }
       }

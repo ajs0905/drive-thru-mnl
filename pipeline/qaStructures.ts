@@ -148,10 +148,12 @@ export function structureIssues(map: MapData): Issue[] {
   }
 
   // Overlapping same-class roads drawn in the same plane.
+  // (With generated streets, theirs and the footpaths on the ground are one flat outline each, and up on a flyover the asphalt is plain, with its lines drawn once for all of it; C5's own are laid by geometry/c5Works.ts.)
+  const outlined = (r: Road) => !!map.streets && !r.scenery;
   const edges = overlapGraph(map.roads);
   edges.forEach((others, i) => {
     for (const j of others) {
-      if (j <= i || (map.roads[i].lift ?? 0) !== (map.roads[j].lift ?? 0)) continue;
+      if (j <= i || outlined(map.roads[i]) || outlined(map.roads[j]) || (map.roads[i].lift ?? 0) !== (map.roads[j].lift ?? 0)) continue;
       issues.push({ kind: 'flickering-overlap', at: map.roads[i].points[0], detail: `${map.roads[i].id} / ${map.roads[j].id}`, severity: 1 });
     }
   });

@@ -204,7 +204,7 @@ export function placeParkedCars(map: MapData): { parked: ParkedCar[]; stats: Par
     if (spare < room) continue;
     const rand = seeded(`parking:${road.id}`);
     // Sides: +1 is the left of the way's direction, -1 the right.
-    let sides: (1 | -1)[] = road.oneway ? [-1] : spare >= 2 * room ? [-1, 1] : [rand() < 0.5 ? -1 : 1];
+    let sides: (1 | -1)[] = road.oneway ? [-1] : spare >= 2 * room && road.w > 9 ? [-1, 1] : [rand() < 0.5 ? -1 : 1];
     if (road.noParking === 'both') sides = [];
     else if (road.noParking) sides = sides.filter((s) => s !== (road.noParking === 'left' ? 1 : -1));
     if (!sides.length) continue;

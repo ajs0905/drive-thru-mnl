@@ -50,11 +50,15 @@ export interface GraphEdge {
   /** Meters at the start and end covered by a junction polygon (0 if none), in the direction of travel. */
   trimStart: number;
   trimEnd: number;
+  /** Where a car's nose stops at its end (m before it): behind the stop line, or a meter before the junction. */
+  stopEnd: number;
   oneway: boolean;
   /** Part of a roundabout or traffic circle. */
   roundabout: boolean;
   /** In the main strongly connected component. */
   main: boolean;
+  /** On the C5 works, which end at the playable edge: traffic turns off before them, everyone else drives there. */
+  works: boolean;
 }
 
 export interface RoadGraph {
@@ -73,8 +77,24 @@ export interface RoadGraph {
 export function graphRoad(r: Road, playable?: Point[]): boolean {
   if (r.cls === 'path' || r.scenery || r.points.length < 2) return false;
   if (!playable || playable.length < 3) return true;
-  // A road poking out past the edge (a ramp the edge cuts across) can't be driven: the edge is a wall.
+  // A road poking out past the edge (a ramp the edge cuts across) can't be driven: the edge is a wall. (C5 can, up to it: `upToEdge`.)
   return r.points.every((p) => pointInRing(p, playable) || distanceToRing(p, playable) < 1);
+}
+
+/** C5 runs on past the edge: its longest stretch inside, so a chase down there is on a road the cops know. */
+export function upToEdge(r: Road, playable?: Point[]): Road {
+  if (!r.part || !playable || playable.length < 3) return r;
+  const inside = r.points.map((p) => pointInRing(p, playable));
+  if (inside.every(Boolean)) return r;
+  let [from, to] = [0, 0];
+  for (let i = 0, start = 0; i <= inside.length; i++) {
+    if (i < inside.length && inside[i]) continue;
+    if (i - start > to - from) [from, to] = [start, i];
+    start = i + 1;
+  }
+  const cut = { ...r, points: r.points.slice(from, to), trim: [from ? 0 : (r.trim?.[0] ?? 0), to < inside.length ? 0 : (r.trim?.[1] ?? 0)] as [number, number] };
+  if (r.z) cut.z = r.z.slice(from, to);
+  return cut;
 }
 
 /**
@@ -99,7 +119,8 @@ export function buildRoadGraph(map: Pick<MapData, 'roads'> & Partial<Pick<MapDat
   };
   const edges: GraphEdge[] = [];
   const closed = closedRoads(map.roads, map.fixtures ?? []);
-  map.roads.forEach((r, ri) => {
+  map.roads.forEach((road, ri) => {
+    const r = upToEdge(road, map.playable);
     if (!graphRoad(r, map.playable) || closed.has(ri)) return;
     const z = r.points.map((_, i) => r.z?.[i] ?? 0);
     const acc = [0];
@@ -110,13 +131,13 @@ export function buildRoadGraph(map: Pick<MapData, 'roads'> & Partial<Pick<MapDat
     const [a, b] = [node(r.points[0], z[0]), node(r.points[r.points.length - 1], z[z.length - 1])];
     const total = laneCount(r);
     const lanes = r.oneway ? total : Math.max(1, Math.floor(total / 2));
-    const base = { road: ri, length, time: length / SPEEDS[cls], cls, w: r.w, lanes, oneway: !!r.oneway, roundabout: !!r.roundabout, main: false };
+    const base = { road: ri, length, time: length / SPEEDS[cls], cls, w: r.w, lanes, oneway: !!r.oneway, roundabout: !!r.roundabout, main: false, works: !!r.part };
     const [t0, t1] = [Math.max(0, r.trim?.[0] ?? 0), Math.max(0, r.trim?.[1] ?? 0)];
     const fwd = edges.length;
-    edges.push({ ...base, forward: true, from: a, to: b, points: r.points, acc, z, twin: -1, trimStart: t0, trimEnd: t1 });
+    edges.push({ ...base, forward: true, from: a, to: b, points: r.points, acc, z, twin: -1, trimStart: t0, trimEnd: t1, stopEnd: Math.max(t1 + 1, r.hold?.[1] ?? 0) });
     if (!r.oneway || opts.againstOneWay) {
       const time = r.oneway ? base.time * (opts.againstOneWay ?? 1) : base.time;
-      edges.push({ ...base, time, forward: false, from: b, to: a, points: [...r.points].reverse(), acc: acc.map((s) => length - s).reverse(), z: [...z].reverse(), twin: fwd, trimStart: t1, trimEnd: t0 });
+      edges.push({ ...base, time, forward: false, from: b, to: a, points: [...r.points].reverse(), acc: acc.map((s) => length - s).reverse(), z: [...z].reverse(), twin: fwd, trimStart: t1, trimEnd: t0, stopEnd: Math.max(t0 + 1, r.hold?.[0] ?? 0) });
       edges[fwd].twin = fwd + 1;
     }
   });
@@ -214,9 +235,9 @@ export function anchorPose(g: RoadGraph, a: Anchor): { p: Point; heading: number
  * The anchor nearest `p` (map space), at height `z` above the ground (a height difference
  * counts three times, so a car under a flyover snaps to the road it's on, not the deck).
  * With a heading, two-way roads give the direction closest to it. Only main-network edges
- * unless `any`. Null if nothing within `reach` meters.
+ * unless `any` (or `works`: C5's too, for the chase). Null if nothing within `reach` meters.
  */
-export function snap(g: RoadGraph, p: Point, opts: { heading?: number; z?: number; reach?: number; any?: boolean } = {}): (Anchor & { d: number }) | null {
+export function snap(g: RoadGraph, p: Point, opts: { heading?: number; z?: number; reach?: number; any?: boolean; works?: boolean } = {}): (Anchor & { d: number }) | null {
   const reach = opts.reach ?? 60;
   let best: (Anchor & { d: number }) | null = null;
   for (const { item } of g.grid.query([p[0] - reach, p[1] - reach], [p[0] + reach, p[1] + reach])) {
@@ -236,7 +257,7 @@ export function snap(g: RoadGraph, p: Point, opts: { heading?: number; z?: numbe
       s = e.length - s;
       e = g.edges[ei];
     }
-    if (!opts.any && !e.main) continue;
+    if (!opts.any && !e.main && !(opts.works && e.works)) continue;
     best = { edge: ei, s, d };
   }
   return best;

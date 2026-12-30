@@ -16,6 +16,7 @@ Mostly in the pipeline (`pipeline/`) and `src/geometry/`.
 - **Contour tracing, Ramer-Douglas-Peucker simplification and a breadth-first distance transform**: wall off empty lots at the back of the sidewalk.
 - **Rotating calipers (minimum-area rectangles) and polygon scaling**: hip roofs on houses, towers stepped back from their podiums.
 - **Separating Axis Theorem (SAT) overlap tests**: keep parked cars, roadblocks, street furniture and reset spots clear of obstacles.
+- **Polygon offsetting and booleans** (Clipper): one outline for all asphalt, sidewalks and curbs cut from it, corners rounded by growing and shrinking a shape.
 
 ## Spatial indexing and graphs
 

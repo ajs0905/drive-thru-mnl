@@ -6,17 +6,27 @@
  * it has any) is the light's. Their strength follows the look's street lights, so by day
  * there's nothing to see, and whoever draws them hides them (`lampsOn`).
  *
- * They lie `ROAD_LIGHT_Y` over the ground: over the highest asphalt (cityGeometry.ts ROAD_Y).
+ * They lie `ROAD_LIGHT_Y` over the ground: over the sidewalks (geometry/streets.ts STREET_Y).
  */
 import { AddEquation, BufferAttribute, BufferGeometry, CustomBlending, OneFactor, OneMinusSrcColorFactor, ShaderMaterial, type Side } from 'three';
 import { GROUND_NOISE, groundNoise, PUDDLES } from './groundNoise';
 import { BEAM_SIDE } from './carSurroundings';
 import { HILL_GLSL, HILL_UNIFORMS } from './hillShader';
+import { STYLE } from './lightStyle';
 import { LOOK, LOOK_UNIFORM, LOOK_VERTEX } from './look';
 
-/** How high the street lights' pools lie (m, over the highest crossing), and how far over the road under its wheels a car's lights do. */
-export const ROAD_LIGHT_Y = 0.26;
-export const CAR_LIGHT_LIFT = 0.045;
+/** How high the street lights' pools lie (m, over the sidewalks and the grass), and how far over the road under its wheels a car's lights do. */
+export const ROAD_LIGHT_Y = 0.39;
+export const CAR_LIGHT_LIFT = 0.165;
+
+/**
+ * Light that falls on the ground is drawn right after the ground and before everything that stands on it (with the lamps on):
+ * cars, walls and posts then cover it, however high it lies, and a car's shadow is laid over it. By day the ground has its usual turn.
+ */
+export const GROUND_TURN = { ground: -3, light: -2 } as const;
+export const groundTurn = () => (lampsOn() ? GROUND_TURN.ground : 0);
+/** Has its turn among the solid things, before them: see `GROUND_TURN`. */
+const fallsOnGround = (m: ShaderMaterial) => { m.transparent = false; return m; };
 
 /** Whether the street lights and headlights show at all right now. */
 export const lampsOn = () => LOOK.now.lamps > 0.02;
@@ -62,7 +72,7 @@ const FLAT = `
   gl_Position = projectionMatrix * viewMatrix * world;`;
 
 /** `vertex` sets vWorld and gl_Position (from `place`), `fragment` the light `c` (from vAt, -1 to 1 across the quad, and vTint). */
-function light(vertex: string, fragment: string, side: Side = 0, varyings = ''): ShaderMaterial {
+function light(vertex: string, fragment: string, side: Side = 0, varyings = '', after = ''): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: { look: LOOK_UNIFORM, ...HILL_UNIFORMS, groundNoise: { value: groundNoise() } },
     vertexShader: `#include <common>
@@ -84,6 +94,7 @@ void main() {
   mat4 place = modelMatrix * instanceMatrix;${vertex}
   vFar = length(vWorld - cameraPosition);
   #include <logdepthbuf_vertex>
+  ${after}
 }`,
     fragmentShader: `#include <common>
 #include <logdepthbuf_pars_fragment>
@@ -102,7 +113,7 @@ float grain() {
   float wet = lookWetAt(vFar);
   if (wet <= 0.0) return dryGrain();
   float sparkle = pow(texture2D(groundNoise, vWorld.xz / ${GROUND_NOISE.grain.toFixed(1)}).g, 5.0) * (1.0 - smoothstep(5.0, 16.0, vFar)) * wet;
-  return dryGrain() * mix(1.0, mix(0.66, 0.34, lookPuddle(vWorld.xz, vFar)), wet) + sparkle * 0.3;
+  return dryGrain() * mix(1.0, mix(${STYLE.wet[0].toFixed(2)}, ${STYLE.wet[1].toFixed(2)}, lookPuddle(vWorld.xz, vFar)), wet) + sparkle * 0.3;
 }
 void main() {
   #include <logdepthbuf_fragment>
@@ -126,17 +137,43 @@ void main() {
   });
 }
 
-const WARM = 'vec3(1.0, 0.76, 0.46)';
+const WARM = STYLE.color;
 
-/** A street light's pool: wide and even under the lamp, then falling away. */
+/**
+ * As `FLAT`, but it also shows on whatever lies up to `REACH` m over it (it's drawn right after the ground, so that's only
+ * the ground's own rises: the first bit of a ramp, its low side): its depth is that of the plane that much higher.
+ */
+const REACH = 1.2;
+const OVER_RISES = `
+  vec4 world = place * vec4(position, 1.0);
+  world.y += hillAt(world.xz);
+  vWorld = world.xyz;
+  gl_Position = projectionMatrix * viewMatrix * world;
+  float over = max(cameraPosition.y - world.y, 0.01);
+  float nearer = clamp((over - ${REACH.toFixed(1)}) / over, 0.4, 1.0);
+  vec4 there = projectionMatrix * viewMatrix * vec4(mix(cameraPosition, world.xyz, nearer), 1.0);
+  gl_Position.z = there.z / there.w * gl_Position.w;`;
+
+const NEARER_DEPTH = '#ifdef USE_LOGDEPTHBUF\n  vFragDepth = 1.0 + gl_Position.w * nearer;\n#endif';
+
+/**
+ * A street light's pool: a bright patch right under the lamp, and a weak wide light round it. Up on a deck it ends at the
+ * road's edges: the matrix's y column (a flat quad has no use for it) holds the way the lamp's arm points, and how far the
+ * road goes on behind the lens and in front of it (0 where it isn't cut off).
+ */
 export const poolMaterial = () =>
-  light(
-    FLAT,
+  fallsOnGround(light(
+    OVER_RISES,
     `float d = length(vAt);
   if (d > 1.0) discard;
-  float a = 1.0 / (1.0 + d * d * 3.6);
-  vec3 c = ${WARM} * 1.1 * pow(lookLamps, 1.5) * a * a * (1.0 - smoothstep(0.5, 1.0, d)) * grain();`,
-  );
+  float w = 1.0 / (1.0 + d * d * ${STYLE.soft.toFixed(1)});
+  float a = ${STYLE.core.toFixed(2)} * exp(-d * d * ${STYLE.tight.toFixed(1)}) + ${STYLE.wide.toFixed(2)} * w * w * (1.0 - smoothstep(0.5, 1.0, d));
+  if (vEdge.y > 0.0) a *= smoothstep(-0.35, 0.05, vEdge.x + vEdge.y) * smoothstep(-0.35, 0.05, vEdge.z - vEdge.x);
+  vec3 c = ${WARM} * pow(lookLamps, 1.5) * a * grain();`,
+    0,
+    'varying vec3 vEdge;',
+    `${NEARER_DEPTH}\n  vEdge = vec3(dot(world.xz - place[3].xz, instanceMatrix[1].xy), instanceMatrix[1].zw);`,
+  ));
 
 /** A street light's glow, round its lens and facing the camera: mostly below it, since it shines down. From far off it's a point of light, where the lens is too small to see. */
 export const glowMaterial = () =>
@@ -172,7 +209,7 @@ export const coneMaterial = () =>
   if (distance(lamp, cameraPosition) > 160.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);`,
     `float across = vAt.x / mix(0.071, 1.0, vAt.y);
   float a = pow(max(0.0, 1.0 - across * across), 1.6) * pow(max(0.0, 1.0 - vAt.y), 1.3) * smoothstep(0.0, 0.03, vAt.y);
-  vec3 c = ${WARM} * 0.3 * pow(lookLamps, 1.5) * a * (1.0 + 0.9 * lookRain) * smoothstep(3.0, 10.0, far) * (1.0 - smoothstep(45.0, 160.0, far));`,
+  vec3 c = ${WARM} * 0.3 * pow(lookLamps, 1.5) * a * (1.0 + ${(0.9 * STYLE.cone).toFixed(2)} * lookRain) * smoothstep(3.0, 10.0, far) * (1.0 - smoothstep(45.0, 160.0, far));`,
     2,
   );
 
@@ -183,15 +220,12 @@ export const coneMaterial = () =>
  * the distance to the wall on the left, in front and on the right (carSurroundings.ts `walls`).
  */
 export const beamMaterial = () =>
-  light(
+  fallsOnGround(light(
     `
   vWalls = instanceMatrix[1].xyz;
   vSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz) * 2.0);
   vLamp = pow(lookLamps, 1.2);
-  vec4 world = place * vec4(position.x, 0.0, position.z, 1.0);
-  world.y += hillAt(world.xz);
-  vWorld = world.xyz;
-  gl_Position = projectionMatrix * viewMatrix * world;`,
+  ${OVER_RISES.replace('vec4(position, 1.0)', 'vec4(position.x, 0.0, position.z, 1.0)')}`,
     `float z = (vAt.y * 0.5 + 0.5) * vSize.y;
   float x = vAt.x * vSize.x;
   float wide = 0.85 + 0.4 * z;
@@ -207,11 +241,12 @@ export const beamMaterial = () =>
   vec3 c = vTint * vLamp * a * grain();`,
     0,
     'varying vec3 vWalls;\nvarying vec2 vSize;\nvarying float vLamp;',
-  );
+    NEARER_DEPTH,
+  ));
 
 /** The tail lamps on the road right behind a car: one soft red wash from the bumper (the quad's +z) backward. */
 export const tailMaterial = () =>
-  light(
+  fallsOnGround(light(
     FLAT,
     `float z = 0.5 - vAt.y * 0.5;
   float spread = mix(0.4, 0.7, z);
@@ -221,29 +256,30 @@ export const tailMaterial = () =>
   // Wet, the lamps are mirrored: brighter, and in the puddles most of all.
   float wet = mix(1.0, 1.3 + 1.1 * lookPuddle(vWorld.xz, far), lookWetAt(far));
   vec3 c = vTint * 0.45 * pow(lookLamps, 1.4) * a * dryGrain() * wet;`,
-  );
+  ));
 
 /** A light bar's flash over the road round the car. */
 export const washMaterial = () =>
-  light(
+  fallsOnGround(light(
     FLAT,
     `float d = length(vAt);
   if (d > 1.0) discard;
   float a = 1.0 / (1.0 + d * d * 3.6);
   vec3 c = vTint * pow(lookLamps, 0.7) * a * a * (1.0 - smoothstep(0.5, 1.0, d)) * dryGrain() * mix(1.0, 0.75 + 0.9 * lookPuddle(vWorld.xz, far), lookWetAt(far));`,
-  );
+  ));
 
 /**
  * A lamp mirrored in the wet road: a short soft streak on the ground, worked out per lamp from
  * where the camera would see it. A street light's lies near its post's foot (rough wet asphalt
  * smears a high light back toward it; at the true mirror point the lamps of both curbs lined up
- * in the middle of the road). A car's own lamps stay joined to the car. `ground`: how high the road is.
+ * in the middle of the road). A car's own lamps stay joined to the car. The matrix's y column is as long as the lamp is
+ * high over its road, so it lies on whatever road that is: up on a flyover, down on C5.
  */
-export const streakMaterial = (ground: number) =>
+export const streakMaterial = () =>
   light(
     `
   vec3 lamp = place[3].xyz;
-  float ground = ${ground.toFixed(3)};
+  float ground = lamp.y - length(place[1].xyz);
   vec2 to = lamp.xz - cameraPosition.xz;
   float dist = max(length(to), 0.01);
   vec2 dir = to / dist;
@@ -259,14 +295,14 @@ export const streakMaterial = (ground: number) =>
   vAt = vec2(position.x, mix(from, upto, along) - hit);
   vSpan = vec2(hit - from, mix(1.0, 1.9, low) * (upto - hit));
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
-  if (dist > 95.0 || lookWet <= 0.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);`,
+  if (dist > ${STYLE.far.toFixed(1)} || lookWet <= 0.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);`,
     `float a = exp(-vAt.x * vAt.x * 4.5);
   a *= pow(max(0.0, 1.0 - (vAt.y < 0.0 ? -vAt.y / max(vSpan.x, 0.1) : vAt.y / max(vSpan.y, 0.1))), 1.4);
   float puddle = lookPuddle(vWorld.xz, far);
   // Broken up by the grain; bright only where water stands.
   a *= mix(dryGrain(), 0.6 + 0.8 * texture2D(groundNoise, vWorld.xz / 6.3 + vec2(0.0, lookTime * 0.03)).r, puddle);
-  a *= mix(0.3, 0.85, puddle);
-  vec3 c = vTint * a * lookWetAt(far) * (1.0 - smoothstep(22.0, 85.0, far));`,
+  a *= mix(${STYLE.mirror[0].toFixed(2)}, ${STYLE.mirror[1].toFixed(2)}, puddle);
+  vec3 c = vTint * a * lookWetAt(far) * (1.0 - smoothstep(22.0, ${(STYLE.far - 10).toFixed(1)}, far));`,
     2,
     'varying vec2 vSpan;',
   );

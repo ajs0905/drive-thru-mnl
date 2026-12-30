@@ -4,6 +4,7 @@
  * Real OSM data is messy, so this is defensive: anything it can't use is
  * counted in stats.skipped with a reason instead of crashing the build.
  */
+import { LANES } from './corrections';
 import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
 import { createProjection, type LatLon, type Projection } from '../src/geo/projection';
 import { polygonArea } from '../src/geometry/polygon';
@@ -266,9 +267,9 @@ export function extractMap(fc: FeatureCollection, opts: ExtractOptions = {}): Ma
       // Underground walkways can't be seen and nobody drives on them.
       if (tunnel && cls === 'path' && t.tunnel !== 'building_passage') return skip('underground');
       const bridge = typeof t.bridge === 'string' && BRIDGES.has(t.bridge);
-      const w = Math.round(roadWidth(highway, cls, t) * scale * 100) / 100;
+      const w = Math.round(roadWidth(highway, cls, id in LANES ? { ...t, lanes: String(LANES[id]), width: undefined } : t) * scale * 100) / 100;
       const drivable = cls !== 'path';
-      const lanes = drivable ? parseLanes(t.lanes) : undefined;
+      const lanes = drivable ? LANES[id] ?? parseLanes(t.lanes) : undefined;
       const oneway = drivable && isOneway(t);
       const maxspeed = drivable ? parseMaxspeed(t.maxspeed) : undefined;
       const roundabout = drivable && (t.junction === 'roundabout' || t.junction === 'circular');

@@ -8,8 +8,9 @@ import { useEffect, useMemo } from 'react';
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3, type Material } from 'three';
 import type { Dressing } from '../map/types';
 import type { MovedProps } from './Dressing';
-import { coneMaterial, glowMaterial, lampsOn, lightQuad, poolMaterial, ROAD_LIGHT_Y, streakMaterial } from './lightMaterials';
+import { coneMaterial, glowMaterial, GROUND_TURN, lampsOn, lightQuad, poolMaterial, ROAD_LIGHT_Y, streakMaterial } from './lightMaterials';
 import { LOOK } from './look';
+import { STYLE } from './lightStyle';
 import { WEATHER } from './weather';
 import { LENS, streetLights } from './streetLights';
 
@@ -46,8 +47,8 @@ function build(pieces: Dressing[], moved?: MovedProps) {
     m.renderOrder = order;
     return m;
   };
-  const layers = [layer(strip, lensMaterial, 0), layer(quad, glowMaterial(), 2), layer(quad, coneMaterial(), 2), layer(quad, poolMaterial(), 2), layer(quad, streakMaterial(ROAD_LIGHT_Y), 2)];
-  const warm = new Color(0.4, 0.304, 0.184);
+  const layers = [layer(strip, lensMaterial, 0), layer(quad, glowMaterial(), 2), layer(quad, coneMaterial(), 2), layer(quad, poolMaterial(), GROUND_TURN.light), layer(quad, streakMaterial(), 2)];
+  const warm = new Color(...STYLE.streak);
   lights.forEach((_, i) => layers[4].setColorAt(i, warm));
   const [q, none, at, size, up] = [new Quaternion(), new Quaternion(), new Vector3(), new Vector3(), new Vector3(0, 1, 0)];
   const places = lights.map(({ piece, kind, x, z }) => {
@@ -60,13 +61,23 @@ function build(pieces: Dressing[], moved?: MovedProps) {
       new Matrix4().compose(at.set(x, under + 0.005, z), q.setFromAxisAngle(up, piece.rot), size.set(L.long, DEEP, L.wide)),
       new Matrix4().compose(at.set(x, under - GLOW, z), none, size.set(s, s, s)),
       new Matrix4().compose(at.set(x, under - DEEP, z), none, size.set(big ? 4.2 : 2.4, 1, 1)),
-      new Matrix4().compose(at.set(x, ROAD_LIGHT_Y + y, z), none, size.set(L.pool, 1, L.pool)),
-      new Matrix4().compose(at.set(x, under - GLOW, z), none, size.set(2.6, 1, 1)),
+      edged(onRoad(x, ROAD_LIGHT_Y + y, z, L.pool, piece.tilt), piece, L.out),
+      new Matrix4().compose(at.set(x, under - GLOW, z), none, size.set(2.6, under - GLOW - y - ROAD_LIGHT_Y, 1)),
     ];
   });
   const group = new Group();
   group.add(...layers);
   return { group, layers, places, lensMaterial, knock: lights.map((l) => moved?.knockOf.get(l.piece) ?? -1) };
+}
+
+/** A light's spot on the road, leaning with it on a ramp. */
+const onRoad = (x: number, y: number, z: number, r: number, [east, north] = [0, 0]) => new Matrix4().set(r, 0, 0, x, east * r, 1, -north * r, y, 0, 0, r, z, 0, 0, 0, 1);
+
+/** Up on a deck the light ends where the road does (lightMaterials.ts `poolMaterial`): the lamp stands on the one edge, the other is `far` from it. */
+function edged(m: Matrix4, piece: Dressing, out: number): Matrix4 {
+  const on = piece.far ? [Math.cos(piece.rot), -Math.sin(piece.rot), out + 0.2, piece.far - out] : [0, 0, 0, 0];
+  on.forEach((v, i) => (m.elements[4 + i] = v));
+  return m;
 }
 
 const gone = new Matrix4().makeScale(0, 0, 0);

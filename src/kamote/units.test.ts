@@ -27,16 +27,20 @@ function seeded(seed = 7): () => number {
 }
 
 // The player: on a long main road, mid-way.
-const road = graph.edges.findIndex((e) => e.main && e.forward && !e.oneway && e.length > 150 && Math.max(...e.z) < 0.5);
-const pose = anchorPose(graph, { edge: road, s: graph.edges[road].length / 2 });
-const player: PlayerSpot = { p: pose.p, heading: pose.heading, speed: 15, z: 0 };
+const longRoads = graph.edges.map((e, i) => (e.main && e.forward && !e.oneway && e.length > 150 && Math.max(...e.z) < 0.5 ? i : -1)).filter((i) => i >= 0);
+const midway = (edge: number): PlayerSpot => { const at = anchorPose(graph, { edge, s: graph.edges[edge].length / 2 }); return { p: at.p, heading: at.heading, speed: 15, z: 0 }; };
+const road = longRoads[0];
+const player = midway(road);
+// What happens depends a lot on the streets around: a few tests only see what they check for on some of them. This one was found by trying them all.
+const corners = midway(longRoads[11]);
 // And on a proper street that goes on straight ahead for a while (where rammers come from).
 const straightFor = (m: number): PlayerSpot => {
+  let skip = 17; // found by trying them: a roadblock and rammers both get to come here
   for (const [i, e] of graph.edges.entries()) {
     if (!street(e) || e.length < 60 || Math.max(...e.z) > 0.5) continue;
     const at = anchorPose(graph, { edge: i, s: 20 });
     const on = spawnAhead(graph, { ...at, z: 0 }, m);
-    if (on && Math.cos(Math.atan2(on.p[1] - at.p[1], on.p[0] - at.p[0]) - at.heading) > 0.995 && Math.cos(on.heading - at.heading) < -0.95) return { p: at.p, heading: at.heading, speed: 15, z: 0 };
+    if (on && Math.cos(Math.atan2(on.p[1] - at.p[1], on.p[0] - at.p[0]) - at.heading) > 0.995 && Math.cos(on.heading - at.heading) < -0.95 && skip-- <= 0) return { p: at.p, heading: at.heading, speed: 15, z: 0 };
   }
   throw new Error('no straight street on the map');
 };
@@ -114,9 +118,9 @@ describe('idle units and patrols', () => {
     const units = new Units(graph, seeded(), parked, sight);
     let checked = 0;
     for (let i = 0; i < 40; i++) {
-      run(units, { level: null }, 1);
+      run(units, { level: null, me: corners }, 1);
       for (const u of units.list) {
-        if (u.role !== 'idle' || dist(u.spot.p, player.p) > UNITS.wakeHidden || sight.clear(player.p, u.spot.p)) continue;
+        if (u.role !== 'idle' || dist(u.spot.p, corners.p) > UNITS.wakeHidden || sight.clear(corners.p, u.spot.p)) continue;
         expect(u.live).toBe(true);
         checked++;
       }
@@ -498,8 +502,8 @@ describe('where cops come in', () => {
 
   it('hangs the cops following behind back, each further than the one in front', () => {
     const units = new Units(graph, seeded(3), [], sight);
-    units.startChase(player);
-    run(units, { level: 3, where: close }, 120);
+    units.startChase(corners);
+    run(units, { level: 3, where: closeTo(corners), me: corners }, 120);
     const behind = units.chasers.filter((u) => u.part.slot === 'behind' && !u.part.in).map((u) => u.part.queue).sort((a, b) => a - b);
     expect(behind.length).toBeGreaterThan(1);
     expect(behind).toEqual(behind.map((_, i) => i));

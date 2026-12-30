@@ -16,6 +16,8 @@ export interface Road {
   name?: string;
   /** Surface width in meters (from width / lanes / oneway tags, see pipeline/roadWidth.ts). */
   w: number;
+  /** Its width at each point, where a flyover or ramp takes more room than its lanes (`w`). */
+  ws?: number[];
   /** OSM layer: 1 = one level up (flyovers, footbridges), -1 = below (underpasses). */
   layer?: number;
   /** Bridge, viaduct, or other raised structure. */
@@ -51,12 +53,14 @@ export interface Road {
    * a few millimeters higher per layer so overlapping surfaces don't flicker.
    */
   lift?: number;
+  /** Where a car's nose waits at the start and end (m from that end): behind the line painted there. 0: none. */
+  hold?: [start: number, end: number];
   /** Part of the C5 works by SM Aura (pipeline/levels.ts): drawn and built by geometry/c5Works.ts instead of as a plain road. */
   part?: C5Part;
 }
 
 /** `nb` and `sb` are C5's two sides, `inner`, `pocket` and `merge` the lanes joining them down in the cut. */
-export type C5Part = 'nb' | 'sb' | 'inner' | 'pocket' | 'merge' | 'lane' | 'service' | 'bridge' | 'upper' | 'ramp' | 'flyover';
+export type C5Part = 'nb' | 'sb' | 'inner' | 'pocket' | 'merge' | 'lane' | 'service' | 'bridge' | 'upper' | 'ramp' | 'flyover' | 'lower';
 
 export type SidewalkSides = 'both' | 'left' | 'right' | 'none';
 
@@ -72,6 +76,8 @@ export interface Junction {
   patch?: true;
   /** Between roads of the C5 works: drawn with them. */
   part?: true;
+  /** Its asphalt is in `streets`. */
+  covered?: true;
 }
 
 /**
@@ -91,6 +97,60 @@ export interface Crossing {
   z: number;
   /** Class of the road it crosses (its asphalt shows between the bars). */
   cls: RoadClass;
+}
+
+/** A flat shape: the outer ring and its holes, each a list of points as in map/streets.ts (`pack`), like every list of points in `Streets`. */
+export type Shape = number[][];
+
+/**
+ * The streets as they're drawn (pipeline/roads): one outline of asphalt and what lies around it. Everything painted is measured
+ * along the streets' own lines: the line's index, meters along it, meters to its left.
+ */
+export interface Streets {
+  /** Each street's line, and its height over the street level where it leaves the ground (station, height, ...). */
+  lines: { p: number[]; z?: number[] }[];
+  /** Lane and edge lines: line, meters to its left, from, to, how many dashes (0: no gaps), 1 for yellow. */
+  runs: number[][];
+  /** Lines to wait at: line, station, from and to across it. */
+  bars: number[][];
+  /** Turn arrows: line, station of the tail, meters to its left, the ways to go (1 left, 2 ahead, 4 right, added up). */
+  arrows: number[][];
+  /** The edge lines along the curbs. */
+  edge: number[][];
+  /** Short ones round the end of an island that C5's own line reaches: C5 draws them on in its own color (geometry/c5Works.ts), so no line changes color halfway round. */
+  around?: number[][];
+  /** The lines round the medians and islands C5 runs along (pipeline/roads/rings.ts), drawn with C5's own. */
+  rings?: { p: number[]; yellow?: boolean }[];
+  /** Yellow boxes, painted as their outline and one big X: the four corners, in turn. */
+  boxes: number[][];
+  /** Lines of their own where ramps leave and join: their points, height over the street level, width, and how many dashes (0: no gaps). */
+  paint?: { p: number[]; z?: number[]; w: number; n: number }[];
+  /** The stripes in the painted triangles there: the four corners, the long sides first to second and fourth to third, then their heights over the street level if they have any. */
+  hatch?: number[][];
+  /** The curb islands round the ends of the ramps' walls: rows of eight points across (`islands` in geometry/streets.ts), from behind to the front, and each point's height over the asphalt. */
+  noses?: { p: number[]; z: number[] }[];
+  /** Asphalt sloping up to a ramp's low edge there: along the street, along the edge, and how high the edge is over the street level. */
+  aprons?: { a: number[]; b: number[]; z: number[]; /** So many pieces from the start lie under a curb island: not drawn, seen edge-on they'd show through it. */ under?: number }[];
+  /** Streets, driveways, sidewalks and the ground of the blocks, cut to pieces. */
+  main: Shape[];
+  side: Shape[];
+  walk: Shape[];
+  ground: Shape[];
+  /** Asphalt filled in between C5's own roads: drawn like theirs. */
+  mend?: Shape[];
+  /** The grass on medians and islands (pipeline/roads/greens.ts), and its edges where paving goes across. */
+  green?: Shape[];
+  greenEdge?: number[][];
+  /** The curb: the asphalt's outline, asphalt on the left. */
+  curb: number[][];
+  /** The low curb round the parks, open where a path comes in. */
+  lawnCurb?: number[][];
+  /** The ground of the ways through the parks. */
+  ways?: Shape[];
+  /** Where the curb is lowered (geometry/ramps.ts): x, y at the curb, the way into the sidewalk (radians), half the width. */
+  ramps?: number[][];
+  /** The sidewalk on those ramps, cut where its height changes. */
+  slopes?: Shape[];
 }
 
 /** Where a building's render height came from. */
@@ -122,6 +182,8 @@ export interface Area {
   id: string;
   kind: AreaKind;
   landuse?: string;
+  /** Level with the sidewalks, and cut so nothing lies over anything else (pipeline/roads/level.ts). */
+  level?: true;
   rings: Ring[];
 }
 
@@ -130,7 +192,7 @@ export interface Area {
  * two kinds pipeline/lots.ts puts around empty lots: construction hoarding (ribbed metal)
  * and a plastered lot wall with pillars.
  */
-export type BarrierKind = 'wall' | 'fence' | 'hedge' | 'rail' | 'hoarding' | 'lotwall';
+export type BarrierKind = 'wall' | 'fence' | 'hedge' | 'rail' | 'hoarding' | 'lotwall' | 'island' | 'sitegate';
 
 export interface Barrier {
   id: string;
@@ -194,7 +256,7 @@ export type DressingKind =
   | 'booth' | 'stall' | 'wheelstop'
   | 'shed' | 'kiosk' | 'planter' | 'hydrant' | 'bin'
   | 'streetlight' | 'signal' | 'signalpole'
-  | 'signstop' | 'signoneway' | 'signspeed';
+  | 'signstop' | 'signoneway' | 'signspeed' | 'signnose' | 'separator';
 
 export interface Dressing {
   k: DressingKind;
@@ -209,6 +271,10 @@ export interface Dressing {
   c?: number;
   /** Height of the ground it stands on (m), where that isn't street level. */
   y?: number;
+  /** A lamp up on a deck: how far from its foot the road ends on the other side (m). */
+  far?: number;
+  /** How much the road under it rises per meter east and north: a lamp's light lies on it, a separator stands on it. */
+  tilt?: Point;
 }
 
 /** A car parked at the curb (pipeline/parking.ts). */
@@ -219,7 +285,7 @@ export interface ParkedCar {
   /** Model and paint: indices into PARKED_MODELS and PARKED_PAINTS (src/car/parked.ts). */
   v: number;
   c: number;
-  /** Height it stands at (three.js y), when not the street's: a stall on a parking deck's floor (added at run time, not in the map file). */
+  /** Height it stands at (three.js y), when not the street's: on raised land, or a stall on a parking deck's floor (those are added at run time). */
   y?: number;
 }
 
@@ -309,6 +375,8 @@ export interface MapData {
   roads: Road[];
   /** Junction polygons between drivable roads. */
   junctions: Junction[];
+  /** The generated streets, drawn instead of the plain road pieces inside the playable area. */
+  streets?: Streets;
   crossings: Crossing[];
   buildings: Building[];
   areas: Area[];

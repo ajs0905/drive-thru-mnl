@@ -29,7 +29,7 @@ import { contactMaterial, OVER_LIGHTS, SHADOW_LIFT, shadowQuad, sunShadowMateria
 import { geometryFromArrays } from './meshUtils';
 import type { RoadSpray } from './spray';
 import { WEATHER } from './weather';
-import { beamFan, beamMaterial, CAR_LIGHT_LIFT, lampsOn } from './lightMaterials';
+import { beamFan, beamMaterial, CAR_LIGHT_LIFT, GROUND_TURN, lampsOn } from './lightMaterials';
 import { LOOK as SKY_LOOK } from './look';
 import { stopAt } from './roadLights';
 import { OLD_PHYSICS } from './physicsChoice';
@@ -155,7 +155,7 @@ function buildTraffic(scene: Object3D, count: number) {
   const beamGeometry = beamFan();
   const beamGlow = beamMaterial();
   const beams = instanced(beamGeometry, beamGlow, count);
-  beams.renderOrder = 2;
+  beams.renderOrder = GROUND_TURN.light;
   for (let i = 0; i < count; i++) beams.setColorAt(i, BEAM.color);
   return {
     material,

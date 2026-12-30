@@ -8,18 +8,21 @@ import { Color, Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three
 import { RoadSpray } from './spray';
 import { WEATHER } from './weather';
 import type { SirenGlow } from '../car/sirens';
-import { beamFan, beamMaterial, CAR_LIGHT_LIFT, lampsOn, lightQuad, streakMaterial, tailMaterial, washMaterial } from './lightMaterials';
+import { beamFan, beamMaterial, CAR_LIGHT_LIFT, GROUND_TURN, lampsOn, lightQuad, streakMaterial, tailMaterial, washMaterial } from './lightMaterials';
 
 /** The player and the cops: a full chase at the top level, a roadblock waiting, the cops about and the wrecks. */
 export const LIT_CARS = 32;
 export const ROAD_LIGHTS = {
   /** Headlights: color, how far they reach and how wide the light gets (m, half). */
-  beam: { color: [0.74, 0.67, 0.53], reach: 11, wide: 8.5 },
+  beam: { color: [0.74, 0.67, 0.53], reach: 12, wide: 8.5 },
   /** Tail lamps: color, how far back (m, half), how wide, and how strong driving and braking (or standing). */
   tail: { color: [0.85, 0.07, 0.04], reach: 1.7, wide: 1.4, driving: 0.22, braking: 0.71, rate: 10 },
   /** Light bar: colors, reach (m), and how far to its side each is. */
   siren: { red: [0.75, 0.06, 0.04], blue: [0.07, 0.16, 0.9], reach: 7.5, side: 1.6 },
 };
+
+/** Over how many meters a slope is measured, what's too little and too much for a ramp (m per m), and when the car has been moved (m). */
+const SLOPE = { over: 2.5, least: 0.025, most: 0.3, lost: 12 };
 
 export interface CarLights {
   x: number;
@@ -55,6 +58,8 @@ export class RoadLights {
   /** The water their tires throw up on a wet road (drawn on its own: it shows with the lamps off too). */
   readonly spray = new RoadSpray();
   private readonly was = new Float32Array(LIT_CARS * 2);
+  /** How steep the road under each car is (m per m, the way it points), and where that was measured from. */
+  private readonly steep = Array.from({ length: LIT_CARS }, () => ({ rise: 0, x: NaN, y: 0, z: 0 }));
   /** Its lamps mirrored in a wet road: two headlights, two tail lamps, and the light bar's halves. */
   private readonly streaks: InstancedMesh;
   private readonly free = Array.from({ length: LIT_CARS }, (_, i) => LIT_CARS - 1 - i);
@@ -62,21 +67,21 @@ export class RoadLights {
 
   constructor() {
     const quad = lightQuad(2);
-    const mesh = (material: InstancedMesh['material'], count: number, shape = quad) => {
+    const mesh = (material: InstancedMesh['material'], count: number, shape = quad, turn: number = GROUND_TURN.light) => {
       const out = new InstancedMesh(shape, material, count);
       for (let i = 0; i < count; i++) {
         out.setMatrixAt(i, m.makeScale(0, 0, 0));
         out.setColorAt(i, c.setRGB(0, 0, 0));
       }
       out.frustumCulled = false;
-      out.renderOrder = 2;
+      out.renderOrder = turn;
       this.group.add(out);
       return out;
     };
     this.beams = mesh(beamMaterial(), LIT_CARS, beamFan());
     this.tails = mesh(tailMaterial(), LIT_CARS);
     this.washes = mesh(washMaterial(), LIT_CARS * 2);
-    this.streaks = mesh(streakMaterial(0.25), LIT_CARS * 6);
+    this.streaks = mesh(streakMaterial(), LIT_CARS * 6, quad, 2);
     this.group.visible = false;
   }
 
@@ -92,6 +97,7 @@ export class RoadLights {
   }
 
   private clear(slot: number) {
+    this.steep[slot].x = NaN;
     m.makeScale(0, 0, 0);
     this.beams.setMatrixAt(slot, m);
     this.tails.setMatrixAt(slot, m);
@@ -114,9 +120,16 @@ export class RoadLights {
     if (car.ground === null || car.dark) return this.clear(slot);
     const { beam, tail, siren } = ROAD_LIGHTS;
     const y = car.ground + CAR_LIGHT_LIFT;
+    const rise = this.rise(slot, car.x, car.ground, car.z, car.fx, car.fz);
     q.setFromAxisAngle(up, Math.atan2(car.fx, car.fz));
     const put = (mesh: InstancedMesh, i: number, along: number, side: number, wide: number, long: number, turned: boolean) =>
-      mesh.setMatrixAt(i, m.compose(at.set(car.x + car.fx * along + car.fz * side, y, car.z + car.fz * along - car.fx * side), turned ? q : none, size.set(wide, 1, long)));
+{
+      m.compose(at.set(car.x + car.fx * along + car.fz * side, y + rise * along, car.z + car.fz * along - car.fx * side), turned ? q : none, size.set(wide, 1, long));
+      // Leaning with the road on a ramp.
+      if (turned) m.elements[9] += rise * long;
+      else { m.elements[1] += rise * car.fx * wide; m.elements[9] += rise * car.fz * long; }
+      mesh.setMatrixAt(i, m);
+    };
     put(this.beams, slot, car.half + beam.reach, 0, beam.wide, beam.reach, true);
     stopAt(this.beams, slot, car.walls);
     this.beams.setColorAt(slot, c.setRGB(beam.color[0], beam.color[1], beam.color[2]));
@@ -133,7 +146,7 @@ export class RoadLights {
     }
     if (WEATHER.wet > 0) {
       const lamp = (i: number, along: number, side: number, high: number, wide: number, r: number, g: number, b: number, k: number) => {
-        this.streaks.setMatrixAt(slot * 6 + i, m.compose(at.set(car.x + car.fx * along + car.fz * side, y + high, car.z + car.fz * along - car.fx * side), none, size.set(wide, 1, 1)));
+        this.streaks.setMatrixAt(slot * 6 + i, m.compose(at.set(car.x + car.fx * along + car.fz * side, y + high, car.z + car.fz * along - car.fx * side), none, size.set(wide, high + CAR_LIGHT_LIFT - 0.05, 1)));
         this.streaks.setColorAt(slot * 6 + i, c.setRGB(r, g, b).multiplyScalar(k));
       };
       const red = this.red[slot];
@@ -147,6 +160,21 @@ export class RoadLights {
       }
     }
     this.changed();
+  }
+
+  /** The slope of the road, from the height it had a few meters back; 0 where it's only a curb or a bump. */
+  private rise(slot: number, x: number, y: number, z: number, fx: number, fz: number): number {
+    const e = this.steep[slot];
+    const along = (x - e.x) * fx + (z - e.z) * fz;
+    const far = Math.hypot(x - e.x, z - e.z);
+    // Put somewhere else, or sideways: from here on.
+    if (!(far < SLOPE.lost)) Object.assign(e, { rise: 0, x, y, z });
+    else if (far > SLOPE.over) {
+      const now = Math.abs(along) > far * 0.7 ? (y - e.y) / along : 0;
+      e.rise += ((Math.abs(now) < SLOPE.least || Math.abs(now) > SLOPE.most ? 0 : now) - e.rise) * 0.6;
+      Object.assign(e, { x, y, z });
+    }
+    return e.rise;
   }
 
   private changed() {

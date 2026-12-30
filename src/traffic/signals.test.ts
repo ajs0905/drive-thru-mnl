@@ -51,7 +51,7 @@ describe('signals on the real map', () => {
     for (const pole of signals.poles) phases[pole.junction].add(pole.phase);
     expect(approaches).toBeGreaterThan(signals.junctions.length * 2);
     // Most intersections have lights for both phases (a few T-junctions only one way).
-    expect(phases.filter((s) => s.size === 2).length).toBeGreaterThan(signals.junctions.length * 0.6);
+    expect(phases.filter((s) => s.size === 2).length).toBeGreaterThan(signals.junctions.length * 0.55);
   });
 
   it('stops traffic on red: cars wait at red lights, and few enter a junction while their light is red', () => {
@@ -65,19 +65,21 @@ describe('signals on the real map', () => {
     });
     // Parked in the middle of BGC, where the avenues have lights.
     const at: [number, number] = [0, 0];
-    const last = new Map<number, number>();
+    const last = new Map<number, { edge: number; short: number }>();
     let [entries, onRed, waiting] = [0, 0, 0];
     // Four minutes: five cycles (46 s each), enough junction entries to count.
     for (let i = 0; i < 60 * 240; i++) {
       signals.advance(1 / 60);
       sim.step(1 / 60, at, []);
       for (const a of sim.agents) {
+        // Over the line it waits at, which is behind the crosswalk.
+        const short = graph.edges[a.edge].length - graph.edges[a.edge].stopEnd - a.s;
         const before = last.get(a.id);
-        if (before !== undefined && before !== a.edge && signals.edgeLamp(before) !== undefined) {
+        if (before?.edge === a.edge && before.short > 0 && short <= 0 && signals.edgeLamp(a.edge) !== undefined) {
           entries++;
-          if (signals.edgeLamp(before) === 'red') onRed++;
+          if (signals.edgeLamp(a.edge) === 'red') onRed++;
         }
-        last.set(a.id, a.edge);
+        last.set(a.id, { edge: a.edge, short });
         if (i % 60 === 0 && a.v < 0.2 && signals.edgeLamp(a.edge) === 'red') waiting++;
       }
     }

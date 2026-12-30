@@ -53,6 +53,17 @@ export function spawnOnRoad(map: Pick<MapData, 'roads'>, near: Point, facing?: n
  * Rotation around three.js +y that turns the car (which faces +z in its own frame) to
  * a map heading. Map (x, y) is three.js (x, -z), so heading h faces (cos h, 0, -sin h).
  */
+/** The rotation of something turned by `yaw` that stands on ground rising `tilt` per meter east and north. */
+export function standing(yaw: number, tilt?: readonly [number, number]): { x: number; y: number; z: number; w: number } {
+  const [s, c] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
+  if (!tilt) return { x: 0, y: s, z: 0, w: c };
+  // From straight up to the ground's own up, after the turn.
+  const l = Math.hypot(tilt[0], 1, tilt[1]);
+  const [x, z, w] = [tilt[1] / l, tilt[0] / l, 1 + 1 / l];
+  const k = 1 / Math.hypot(x, z, w);
+  return { x: k * (x * c - z * s), y: k * w * s, z: k * (z * c + x * s), w: k * w * c };
+}
+
 export function yawForHeading(heading: number): number {
   return Math.atan2(Math.cos(heading), -Math.sin(heading));
 }

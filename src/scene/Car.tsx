@@ -87,6 +87,7 @@ export function Car({
   cameraBlockers,
   ground,
   ceilings,
+  flyovers,
   indoors,
   session,
   paused = false,
@@ -107,6 +108,8 @@ export function Car({
   ground?: RefObject<RapierCollider | null>;
   /** Decks and slabs overhead (the structures): under one close above, the camera comes in low; and keeps in front of them while it is. */
   ceilings?: RefObject<RapierCollider | null>;
+  /** The flyovers' asphalt, overhead just the same. */
+  flyovers?: RefObject<RapierCollider | null>;
   /** Whether a spot (three.js space, the car's base) is inside a parking building: no rain there. */
   indoors?: (x: number, y: number, z: number) => boolean;
   /** Shared with the HUD and the touch controls. */
@@ -477,6 +480,7 @@ export function Car({
     // Under a low ceiling (a parking deck's slab over the car or over where the camera would
     // be): in close and low, under it.
     const overhead = ceilings?.current;
+    const above = flyovers?.current;
     const own = body.current ?? undefined;
     let ceiling = Infinity;
     if (overhead) {
@@ -484,13 +488,13 @@ export function Car({
         [v.pos.x, v.pos.z],
         [cam.position[0], cam.position[2]],
       ]) {
-        const up = world.castRay(new rapier.Ray({ x, y: v.pos.y + LOW_CEILING.from, z }, { x: 0, y: 1, z: 0 }), LOW_CEILING.probe, true, undefined, undefined, undefined, own, (c) => c.handle === overhead.handle);
+        const up = world.castRay(new rapier.Ray({ x, y: v.pos.y + LOW_CEILING.from, z }, { x: 0, y: 1, z: 0 }), LOW_CEILING.probe, true, undefined, undefined, undefined, own, (c) => c.handle === overhead.handle || c.handle === above?.handle);
         if (up) ceiling = Math.min(ceiling, v.pos.y + LOW_CEILING.from + up.timeOfImpact - DECK.slab);
       }
     }
     // And whether a flyover or a deck keeps the rain off.
     if (WEATHER.cloud > 0 || WEATHER.wet > 0) {
-      const cover = overhead && world.castRay(new rapier.Ray({ x: v.pos.x, y: v.pos.y + LOW_CEILING.from, z: v.pos.z }, { x: 0, y: 1, z: 0 }), RAIN_COVER, true, undefined, undefined, undefined, own, (c) => c.handle === overhead.handle);
+      const cover = overhead && world.castRay(new rapier.Ray({ x: v.pos.x, y: v.pos.y + LOW_CEILING.from, z: v.pos.z }, { x: 0, y: 1, z: 0 }), RAIN_COVER, true, undefined, undefined, undefined, own, (c) => c.handle === overhead.handle || c.handle === above?.handle);
       const inside = indoors?.(v.pos.x, v.pos.y, v.pos.z) ?? false;
       WEATHER.roof += ((cover || inside ? 1 : 0) - WEATHER.roof) * damp(LOW_CEILING.rate, dt);
       WEATHER.inside += ((inside ? 1 : 0) - WEATHER.inside) * damp(LOW_CEILING.rate * 2, dt);

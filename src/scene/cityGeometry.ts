@@ -4,10 +4,12 @@
  */
 import { addFlatPolygon, addWalls, FLOOR_HEIGHT, windowCode, WINDOWS } from '../geometry/extrude';
 import { addFormedBuilding, buildingForm, CIVIC, COMMERCIAL, HOUSES, RESIDENTIAL, UTILITY } from '../geometry/buildingForm';
-import { addEdgeFence } from '../geometry/edgeFence';
+import { addSiteFence, addEdgeFence } from '../geometry/edgeFence';
 import { hexToRgb, MeshBuilder, shade, srgbToLinear, to3, type RGB, type Vec3 } from '../geometry/meshBuilder';
 import type { Area, BarrierKind, Building, MapData, Point, Road, RoadClass } from '../map/types';
-import { addDeckStructure, addDisc, addPillar, addRoadRibbon, addSidewalk, addZebra, cutBackPieces, deckJoins, DECKS, MARK, markCode, type DeckStyle } from '../geometry/road';
+import { addFarStreets, addStreets, FAR_LIFT, STREET_Y } from '../geometry/streets';
+import { carriedBy } from '../geometry/cityFlyovers';
+import { addDeckStructure, addDisc, addPillar, addRoadRibbon, addSidewalk, addZebra, cutBackPieces, deckJoins, DECKS, halfOf, MARK, markCode, type DeckStyle } from '../geometry/road';
 import { laneCount, RANK, sidewalkBands } from '../map/roads';
 import type { Vec4 } from '../geometry/meshBuilder';
 import { CHUNK_SIZE, ChunkedBuilder, chunkKey, type Chunk } from '../geometry/chunks';
@@ -110,23 +112,31 @@ export const BARRIER_COLORS: Record<BarrierKind, { side: string; top: string }> 
   // Construction hoarding (green painted metal, dark steel posts) and a plastered lot wall.
   hoarding: { side: '#3f7a5f', top: '#2f5d49' },
   lotwall: { side: '#ddd6c6', top: '#c3bba9' },
+  island: { side: '#dedbd0', top: '#c9c5b9' },
+  sitegate: { side: '#59636a', top: '#59636a' },
 };
 
 /** Post colors along hoarding and lot walls (BARRIER_POSTS), and the hoarding's dark top band. */
-const POST_COLORS: Partial<Record<BarrierKind, string>> = { hoarding: '#3b3f42', lotwall: '#cec6b4' };
+const POST_COLORS: Partial<Record<BarrierKind, string>> = { hoarding: '#3b3f42', lotwall: '#cec6b4', sitegate: '#3b3f42' };
 const HOARDING_BAND = { height: 0.35, color: '#2c4f40' };
 
 // Small steps up so overlapping layers don't flicker. Major roads sit on top where
 // pieces still overlap; sidewalks sit under everything so road corners cover them.
 // Wheels stand on one flat ground at 0.2 (Drive.tsx GROUND_Y), so every road a car
 // drives on stays within a tire's tread of it: no tires sunk in the asphalt, none floating.
-export const ROAD_Y: Record<RoadClass, number> = { path: 0.12, service: 0.18, minor: 0.2, major: 0.215 };
+export const ROAD_Y: Record<RoadClass, number> = { path: 0.12, service: 0.18, minor: 0.2, major: 0.21 };
 export const SIDEWALK_Y = 0.1;
 /** Patches filling small gaps between roads: under every road surface, over sidewalks and paths. */
 export const PATCH_Y = 0.14;
 export const CROSSING_Y = 0.235;
 /** How much higher each drawing layer of overlapping same-class roads is (m); 8 layers stay under crossings. */
 export const ROAD_LIFT = 0.006;
+/** With generated streets the city is cut in squares this big (m): small enough to skip most of what's off screen, few enough draw calls. */
+const CITY_CELL = 300;
+/** The blocks' ground stands higher than plain ground, level with the sidewalks (geometry/streets.ts). */
+export const BLOCK_RISE = 0.24;
+/** Land level with the sidewalks: a hair apart by kind. */
+const LEVEL_Y: Record<Area['kind'], number> = { landuse: 0.325, water: 0.326, park: 0.328, plaza: 0.33, parking: 0.332 };
 const SIDEWALK_WIDTH: Record<RoadClass, number> = { major: 3, minor: 2, service: 1.5, path: 0 };
 
 
@@ -230,6 +240,9 @@ export interface CityMeshes {
   scenery: LayerChunk[];
   roads: LayerChunk[];
   ground: LayerChunk[];
+  /** Roads and ground of the same squares, simpler: drawn in their place far from the camera. Empty on a map without generated streets. */
+  farRoads: LayerChunk[];
+  farGround: LayerChunk[];
   /** The bare ground under all of it, level again far out. */
   base: LayerChunk[];
   /** Concrete for flyovers and footbridges (deck edges, barriers, pillars), plus walls, fences and hedges. */
@@ -252,20 +265,29 @@ export interface CityMeshes {
 const COARSE = { full: 1, half: 1.5, plain: 2.2 };
 export function buildCity(map: MapData, detail: keyof typeof COARSE = 'full'): CityMeshes {
   const t0 = performance.now();
-  const buildings = new ChunkedBuilder({ aux: true });
-  const scenery = new ChunkedBuilder({ aux: true });
+  const buildings = new ChunkedBuilder({ aux: true }, map.streets ? CITY_CELL : CHUNK_SIZE);
+  const scenery = new ChunkedBuilder({ aux: true }, map.streets ? CITY_CELL * 2 : CHUNK_SIZE);
   // How far each may stray from the hills (m): under half of what lies between it and the next layer.
   const near = nearPlay(map);
   // On hills they're many more triangles, so in smaller squares: more of what's off screen is skipped.
   const k = COARSE[detail];
-  const size = HILLS.on ? CHUNK_SIZE / 2 : CHUNK_SIZE;
+  const size = map.streets ? CITY_CELL : HILLS.on ? CHUNK_SIZE / 2 : CHUNK_SIZE;
   const roads = new ChunkedBuilder({ aux: true, hills: 0.007 * k, near }, size);
   const ground = new ChunkedBuilder({ hills: 0.016 * k, near }, size);
-  const base = new ChunkedBuilder({ hills: 0.05 * k, near }, size);
+  /** Whole squares of the playable area are covered by the blocks' own ground: the bare ground under them is only there so no gap shows the sky. */
+  const covered = coveredSquares(map);
+  const base = new ChunkedBuilder({ hills: 0.05 * k, near: near && ((x, y) => near(x, y) && !covered(x, y)) }, map.streets ? CITY_CELL * 2 : size);
   const edge = new MeshBuilder({ hills: 0.1 });
   const fence = new MeshBuilder({ aux: true, hills: 0.03 });
-  const structures = new ChunkedBuilder({ hills: 0.02 * k, near });
-  addBase(base);
+  const structures = new ChunkedBuilder({ hills: 0.02 * k, near }, map.streets ? CITY_CELL : CHUNK_SIZE);
+  // The blocks' own ground, between the sidewalks and whatever lies on it.
+  const blocks = new ChunkedBuilder({ hills: 0.035 * k, near }, size);
+  // Sidewalks and curbs stand clear of the asphalt, so they may stray more than paint may.
+  const walks = new ChunkedBuilder({ hills: 0.026 * k, near }, size);
+  // The same streets as seen from afar: no curbs, edge lines or arrows, laid loosely over the hills.
+  const farRoads = new ChunkedBuilder({ aux: true, hills: 0.09, near }, size);
+  const farGround = new ChunkedBuilder({ hills: 0.12, near }, size);
+  addBase(base, covered);
 
   // Kamote Mode's parking decks stand in for their buildings (scene/ParkingDecks.tsx draws them).
   const decks = new Set(decksOf(map).map((d) => d.site.id));
@@ -296,10 +318,17 @@ export function buildCity(map: MapData, detail: keyof typeof COARSE = 'full'): C
   const drive: DeckStyle = { ...DECKS.drive, ...concrete };
   const walk: DeckStyle = { ...DECKS.walk, ...concrete };
   addRoads(roads, structures, map, drive, walk);
+  if (map.streets) addRoads(farRoads, null, map, drive, walk);
+  const inside = (p: Point) => !!map.streets && !!map.playable && pointInRing(p, map.playable);
+  const streetColors = { major: col(PALETTE.road.major), service: col(PALETTE.road.service), walk: col(PALETTE.sidewalk), curb: shade(col(PALETTE.sidewalk), 1.25), ground: col(PALETTE.baseGround), white: shade(col(PALETTE.marking), 0.92), path: col(PALETTE.road.path) };
+  if (map.streets) { addStreets(roads, walks, blocks, map.streets, streetColors, detail !== 'plain'); addFarStreets(farRoads, farGround, map.streets, streetColors); }
 
   const landuseY = landuseHeights(map.areas);
   for (const a of map.areas) {
-    if (a.rings[0]?.length) addFlatPolygon(ground.at(vertexCentroid(a.rings[0])), a.rings, areaY(a, landuseY), col(areaColor(a)));
+    if (!a.rings[0]?.length) continue;
+    const [at, y, color] = [vertexCentroid(a.rings[0]), a.level ? LEVEL_Y[a.kind] : areaY(a, landuseY) + (inside(a.rings[0][0]) ? BLOCK_RISE : 0), col(areaColor(a))];
+    addFlatPolygon((a.kind === 'landuse' ? blocks : ground).at(at), a.rings, y, color);
+    if (map.streets) addFlatPolygon(farGround.at(at), a.rings, y + FAR_LIFT, color);
   }
 
   if (map.playable && map.playable.length >= 3) {
@@ -310,10 +339,13 @@ export function buildCity(map: MapData, detail: keyof typeof COARSE = 'full'): C
   for (const b of map.barriers ?? []) {
     const c = BARRIER_COLORS[b.kind];
     const mb = structures.at(b.points[Math.floor(b.points.length / 2)]);
-    addBarrier(mb, b.points, BARRIER_THICKNESS[b.kind], b.h, col(c.side), col(c.top));
-    if (b.kind === 'hoarding') addBarrierBand(mb, b.points, BARRIER_THICKNESS.hoarding + 0.02, b.h - HOARDING_BAND.height, b.h, col(HOARDING_BAND.color));
+    // The lots kept free have the edge's own ribbed sheets.
+    const site = b.id.startsWith('lot/site/');
+    if (site) addSiteFence(fence, b.points, b.h, b.kind === 'sitegate');
+    else addBarrier(mb, b.points, BARRIER_THICKNESS[b.kind], b.h, col(c.side), col(c.top));
+    if (b.kind === 'hoarding' && !site) addBarrierBand(mb, b.points, BARRIER_THICKNESS.hoarding + 0.02, b.h - HOARDING_BAND.height, b.h, col(HOARDING_BAND.color));
     const posts = BARRIER_POSTS[b.kind];
-    if (posts) {
+    if (posts && !(site && b.kind === 'hoarding')) {
       const pc = col(POST_COLORS[b.kind] ?? c.side);
       for (const { p, dir } of postsAlong(b.points, posts.every)) {
         const half = posts.size / 2;
@@ -331,7 +363,9 @@ export function buildCity(map: MapData, detail: keyof typeof COARSE = 'full'): C
     buildings: buildings.build(),
     scenery: scenery.build(),
     roads: roads.build(),
-    ground: ground.build(),
+    ground: joined([ground.build(), walks.build(), blocks.build()]),
+    farRoads: farRoads.build(),
+    farGround: farGround.build(),
     base: base.build(),
     structures: structures.build(),
     edge: edge.build(),
@@ -340,7 +374,7 @@ export function buildCity(map: MapData, detail: keyof typeof COARSE = 'full'): C
   return {
     ...out,
     triangles:
-      buildings.triangleCount + scenery.triangleCount + roads.triangleCount + ground.triangleCount + base.triangleCount +
+      buildings.triangleCount + scenery.triangleCount + roads.triangleCount + ground.triangleCount + base.triangleCount + blocks.triangleCount + walks.triangleCount +
       structures.triangleCount + edge.triangleCount + fence.triangleCount,
     ms: performance.now() - t0,
   };
@@ -353,14 +387,36 @@ const onRoof = (b: Building): Prop[] => {
 };
 
 /** How far the bare ground reaches, past the haze (m), and how far it lies under the rest, so big areas don't flicker against it from far away. */
-const BASE = { far: 16000, y: -0.15, cell: 160 };
+const BASE = { far: 16000, y: -0.15, under: -1.4, cell: 160 };
+/** The squares of the bare ground that lie wholly in the playable area, under the generated streets and blocks. C5's cut has its own ground. */
+function coveredSquares(map: MapData): (x: number, y: number) => boolean {
+  const ring = map.playable;
+  if (!map.streets || !ring || !HILLS.on) return () => false;
+  const hole = map.terrain?.outline;
+  const box = hole?.length ? ringBounds(hole) : null;
+  const done = new Map<string, boolean>();
+  const c = BASE.cell;
+  return (x, y) => {
+    const [i, j] = [Math.floor((x - HILLS.x0) / c), Math.floor((y - HILLS.y0) / c)];
+    const key = `${i},${j}`;
+    let is = done.get(key);
+    if (is === undefined) {
+      const [x0, y0] = [HILLS.x0 + i * c, HILLS.y0 + j * c];
+      const mid: Point = [x0 + c / 2, y0 + c / 2];
+      is = pointInRing(mid, ring) && distanceToRing(mid, ring) > c * 0.75 && !(box && x0 < box.maxX && x0 + c > box.minX && y0 < box.maxY && y0 + c > box.minY);
+      done.set(key, is);
+    }
+    return is;
+  };
+}
 /** The bare ground: laid over the hills where there are any, one big square round them. */
-function addBase(cells: ChunkedBuilder) {
+function addBase(cells: ChunkedBuilder, covered: (x: number, y: number) => boolean) {
   const up: Vec3 = [0, 1, 0];
   const white: RGB = [1, 1, 1];
   const square = (x0: number, y0: number, x1: number, y1: number) => {
     const mb = cells.at([(x0 + x1) / 2, (y0 + y1) / 2]);
-    const [a, b, c, d] = [to3(x0, y0, BASE.y), to3(x1, y0, BASE.y), to3(x1, y1, BASE.y), to3(x0, y1, BASE.y)];
+    const y = covered((x0 + x1) / 2, (y0 + y1) / 2) ? BASE.under : BASE.y;
+    const [a, b, c, d] = [to3(x0, y0, y), to3(x1, y0, y), to3(x1, y1, y), to3(x0, y1, y)];
     mb.triangle(a, b, c, up, white);
     mb.triangle(a, c, d, up, white);
   };
@@ -373,6 +429,14 @@ function addBase(cells: ChunkedBuilder) {
   square(-f, y1, f, f);
   square(-f, y0, x0, y1);
   square(x1, y0, f, y1);
+}
+
+/** Meshes of the same square put together: one draw call instead of three. */
+function joined(layers: LayerChunk[][]): LayerChunk[] {
+  const by = new Map<string, LayerArrays[]>();
+  for (const layer of layers) for (const c of layer) by.set(c.key, [...(by.get(c.key) ?? []), c.arrays]);
+  const glue = (list: Float32Array[]) => { const out = new Float32Array(list.reduce((s, a) => s + a.length, 0)); let at = 0; for (const a of list) { out.set(a, at); at += a.length; } return out; };
+  return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([key, l]) => ({ key, arrays: l.length === 1 ? l[0] : { position: glue(l.map((a) => a.position)), normal: glue(l.map((a) => a.normal)), color: glue(l.map((a) => a.color)) } }));
 }
 
 /** Groups props by grid cell (the cell of each prop's own position), in a stable order. */
@@ -403,11 +467,39 @@ function endAux(r: Road, atStart: boolean, total: number, mark: number): (q: Poi
   return ([x, y]) => [u + (x - p[0]) * d[0] + (y - p[1]) * d[1], (x - p[0]) * -d[1] + (y - p[1]) * d[0], r.w / 2, mark];
 }
 
+/** The flyovers' asphalt: how worn it gets, how high up (m) it's all there, and over how many meters it fades out at a joint. */
+const WORN_DECK = { most: 0.8, full: 1.3, fade: 24 };
+const smoothstep = (t: number) => { const q = Math.max(0, Math.min(1, t)); return q * q * (3 - 2 * q); };
+/** Where a road of C5 runs on as a street of the city, straight on. */
+function wornJoints(roads: Road[]): { p: Point; z: number; on: Road; first: boolean }[] {
+  const ends = roads.filter((r) => r.part).flatMap((r) => ([0, 1] as const).map((e) => { const n = r.points.length; const [p, q] = e ? [r.points[n - 1], r.points[n - 2]] : [r.points[0], r.points[1]]; return { p, z: r.z?.[e ? n - 1 : 0] ?? 0, h: Math.atan2(p[1] - q[1], p[0] - q[0]) }; }));
+  return roads.filter((r) => !r.part && r.oneway && r.cls !== 'path' && !r.scenery && r.points.length > 1).flatMap((on) => ([true, false] as const).flatMap((first) => {
+    const n = on.points.length;
+    const [p, q] = first ? [on.points[0], on.points[1]] : [on.points[n - 1], on.points[n - 2]];
+    const e = ends.find((o) => o.p[0] === p[0] && o.p[1] === p[1] && Math.cos(Math.atan2(q[1] - p[1], q[0] - p[0]) - o.h) > 0.8);
+    return e ? [{ p, z: e.z, on, first }] : [];
+  }));
+}
+
+/** The stretches of a road that leave the ground, a little before to a little after. */
+function offGround(r: Road): { pts: Point[]; zs: number[] }[] {
+  const out: { pts: Point[]; zs: number[] }[] = [];
+  let run: { pts: Point[]; zs: number[] } | null = null;
+  r.points.forEach((p, i) => {
+    const z = r.z![i];
+    const near = Math.abs(z) > 0.02 || Math.abs(r.z![i - 1] ?? 0) > 0.02 || Math.abs(r.z![i + 1] ?? 0) > 0.02;
+    if (near) { if (!run) out.push((run = { pts: [], zs: [] })); run.pts.push(p); run.zs.push(z); } else run = null;
+  });
+  return out.filter((e) => e.pts.length > 1);
+}
+
 /**
  * Roads, junction polygons, sidewalks and crossings into the road layer; flyover
- * structure into its own layer.
+ * structure into its own layer (none for the version seen from afar).
  */
-function addRoads(roadCells: ChunkedBuilder, structureCells: ChunkedBuilder, map: MapData, drive: DeckStyle, walk: DeckStyle) {
+function addRoads(roadCells: ChunkedBuilder, structureCells: ChunkedBuilder | null, map: MapData, drive: DeckStyle, walk: DeckStyle) {
+  /** Made by the road generator: on the ground its asphalt, sidewalk and lines are in `map.streets`, only what's up in the air is drawn here. */
+  const made = (r: Road) => !!map.streets && !r.scenery && !r.part && r.cls !== 'path';
   /** Everything for one road goes into the cell of its middle point. */
   const mid = (r: Road) => r.points[Math.floor(r.points.length / 2)];
   // Road ends that meet other roads but have no junction polygon get a disc to fill
@@ -424,7 +516,7 @@ function addRoads(roadCells: ChunkedBuilder, structureCells: ChunkedBuilder, map
   // Sidewalks first: they sit under the roads, so road corners and junctions cover them.
   const sidewalk = col(PALETTE.sidewalk);
   for (const r of map.roads) {
-    if (r.cls === 'path' || r.z || r.part) continue;
+    if (r.cls === 'path' || r.z || r.part || made(r)) continue;
     const sides = sidewalkBands(r);
     const w = SIDEWALK_WIDTH[r.cls];
     const roads = roadCells.at(mid(r));
@@ -433,18 +525,31 @@ function addRoads(roadCells: ChunkedBuilder, structureCells: ChunkedBuilder, map
   }
 
   const joins = deckJoins(map.roads);
+  /** What the road works draw (geometry/cityFlyovers.ts): flyovers for cars and their columns. Without them, or for a footbridge, the plain deck. */
+  const works = !!map.streets;
+  const carried = works ? carriedBy(map) : new Map();
+  const deck = (r: Road) => { if (!works || r.cls === 'path') addDeckStructure(structureCells!.at(mid(r)), r.points, r.w, r.z!, r.cls === 'path' ? walk : drive, joins.get(r.id)); };
+  // C5's worn asphalt goes on over the flyovers, a little less worn, and fades out down their ramps; and into the streets that carry C5's roads on.
+  const joints = map.streets ? wornJoints(map.roads) : [];
+  const worn = (p: Point, z: number) => Math.max(WORN_DECK.most * smoothstep(z / WORN_DECK.full), ...joints.map((j) => (Math.abs(j.z - z) < 2 ? smoothstep(1 - Math.hypot(p[0] - j.p[0], p[1] - j.p[1]) / WORN_DECK.fade) : 0)));
   // Paths first so higher classes land on top in the merged buffer too.
   const order: RoadClass[] = ['path', 'service', 'minor', 'major'];
   for (const cls of order) {
     const color = col(PALETTE.road[cls]);
     for (const r of map.roads) {
-      if (r.cls !== cls || r.part) continue; // C5's works are drawn by scene/C5Works.tsx
+      if (r.cls !== cls || r.part || (map.streets?.ways && cls === 'path' && !r.scenery && !r.z)) continue; // C5's works are drawn by scene/C5Works.tsx, footpaths on the ground by geometry/streets.ts
       const roads = roadCells.at(mid(r));
+      if (made(r)) {
+        if (!r.z) continue;
+        for (const up of offGround(r)) addRoadRibbon(roads, up.pts, r.w, STREET_Y.road + 0.008, col(PALETTE.road.major), { z: up.zs, worn }, halfOf(r)); // the street's asphalt goes on under it a little
+        if (structureCells) deck(r);
+        continue;
+      }
       const mark = cls === 'path' ? 0 : markCode(MARK.lanes, { lanes: laneCount(r), oneway: r.oneway, rank: RANK[cls] });
-      const y = ROAD_Y[cls] + (r.lift ?? 0) * ROAD_LIFT;
+      const y = ROAD_Y[cls] + (r.lift ?? 0) * ROAD_LIFT + (cls === 'path' && !r.scenery && !r.z && map.streets ? BLOCK_RISE + (structureCells ? 0 : FAR_LIFT * 1.6) : 0);
       addRoadRibbon(roads, r.points, r.w, y, color, { z: r.z, trim: r.trim, mark });
       // The cut-back ends as plain asphalt, so curves and merges never leave a gap.
-      for (const piece of cutBackPieces(r.points, r.z, r.trim)) addRoadRibbon(roads, piece.pts, r.w, y, color, { z: piece.zs });
+      for (const piece of cutBackPieces(r.points, r.z, r.trim)) addRoadRibbon(roads, piece.pts, r.w, y, color, { z: piece.zs, ...(cls !== 'path' && { mark: markCode(MARK.street) }) });
       const net = cls === 'path' ? 'w' : 'd';
       const total = length(r.points);
       for (const atStart of [true, false]) {
@@ -455,18 +560,18 @@ function addRoads(roadCells: ChunkedBuilder, structureCells: ChunkedBuilder, map
         // A hair below the ribbons, so only the wedge gaps show.
         addDisc(roads, p, r.w / 2, y - 0.015 + (r.z?.[i] ?? 0), color, 8, endAux(r, atStart, total, mark));
       }
-      if (r.z) addDeckStructure(structureCells.at(mid(r)), r.points, r.w, r.z, cls === 'path' ? walk : drive, joins.get(r.id));
+      if (r.z && structureCells) deck(r);
     }
   }
 
   // Pillars under decks and posts under raised buildings (placed by pipeline/structures.ts).
-  for (const p of map.pillars ?? []) addPillar(structureCells.at(p.p), p, drive.color, drive.underside);
+  if (structureCells) for (const p of map.pillars ?? []) if (!carried.has(p)) addPillar(structureCells.at(p.p), p, drive.color, drive.underside);
 
   for (const j of map.junctions ?? []) {
-    if (j.part) continue;
-    addFlatPolygon(roadCells.at(j.ring[0]), [j.ring], (j.patch ? PATCH_Y : ROAD_Y[j.cls]) + j.z, col(PALETTE.road[j.cls]));
+    if (j.part || j.covered) continue;
+    addFlatPolygon(roadCells.at(j.ring[0]), [j.ring], (j.patch ? PATCH_Y : ROAD_Y[j.cls]) + j.z, col(PALETTE.road[j.cls]), false, map.streets && j.cls === 'major' ? () => [0, 0, 0, markCode(MARK.street)] : undefined);
   }
 
   // Zebras: white bars over the road's own asphalt color, so lane lines don't show through.
-  for (const c of map.crossings ?? []) addZebra(roadCells.at(c.c), c.c, c.dir, c.half, c.w, CROSSING_Y + c.z, col(PALETTE.road[c.cls]));
+  for (const c of map.crossings ?? []) addZebra(roadCells.at(c.c), c.c, c.dir, c.half, c.w, CROSSING_Y + c.z + (structureCells ? 0 : FAR_LIFT), col(PALETTE.road[c.cls]));
 }

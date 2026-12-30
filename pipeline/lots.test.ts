@@ -113,11 +113,11 @@ describe('placeLots', () => {
     expect(placeLots(map(block(), [site]))).toEqual(placeLots(map(block(), [site])));
   });
 
-  it('walls vacant land with a lot wall and gardens with a hedge', () => {
+  it('walls vacant land with a lot wall and leaves parks open', () => {
     const vacant = placeLots(map(block(), [{ ...site, landuse: 'brownfield' }]));
     expect(new Set(vacant.barriers.map((b) => b.kind))).toEqual(new Set(['lotwall']));
     const garden = placeLots(map(block(), [{ id: 'g', kind: 'park', rings: [square(0, 0, 120)] }]));
-    expect(new Set(garden.barriers.map((b) => b.kind))).toEqual(new Set(['hedge']));
+    expect(garden.barriers).toHaveLength(0);
   });
 
   it('opens the chosen park with lamps and no walls, and leaves the other open parks as they are', () => {
