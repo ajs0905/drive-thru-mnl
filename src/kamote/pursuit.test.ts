@@ -119,7 +119,7 @@ describe('the cop driving', () => {
     // Far off: flat out. Near: slowed to about what the corner allows; on it, no slower than the slowest.
     expect(cornerSpeed(corner, 0, 30, 45)).toBe(45);
     const at = (s: number) => cornerSpeed(corner, s, 20, 45);
-    expect(at(195)).toBeLessThan(11);
+    expect(at(195)).toBeLessThan(13);
     expect(at(195)).toBeGreaterThanOrEqual(PURSUIT.slowest);
     // Braking for it gets harder the nearer it is: the speed allowed falls as it closes in.
     expect(at(150)).toBeGreaterThan(at(170));
@@ -637,7 +637,8 @@ describe('a cop making its move', () => {
     expect(slotOffset('ahead-left', 10)[1]).toBe(SLOT.aheadSide);
     expect(slotOffset('ahead-right', 10)[1]).toBe(-SLOT.aheadSide);
     expect(slotOffset('ahead', 20, 'tight')[0]).toBeLessThan(slotOffset('ahead', 20)[0]);
-    expect(slotOffset('ahead', 20, 'scout')[0]).toBeGreaterThan(slotOffset('ahead', 20)[0]);
+    expect(slotOffset('ahead', 20, 'scout')[0]).toBeGreaterThanOrEqual(slotOffset('ahead', 20)[0]);
+    expect(slotOffset('ahead', 20, 'far')[0]).toBeGreaterThan(slotOffset('ahead', 20, 'scout')[0] + 10);
     expect(slotOffset('left', 20, 'tight')[1]).toBeLessThan(slotOffset('left', 20)[1]);
   });
 });

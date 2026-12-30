@@ -105,7 +105,14 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
         groups.set(key, [...(groups.get(key) ?? []), at++]);
       }
     });
-    const choose = (deck: number, m: PropMaterial, inside: boolean): Material => (m === 'lamp' ? shared.lamp! : inside ? insides[deck][`${m}In` as 'atlasIn' | 'metalIn'] : shared[m]!);
+    // Their own materials, not the building's: one that draws both single meshes and instances is worked out anew at every switch, a good many times a frame.
+    const loose = {
+      lamp: new MeshBasicMaterial({ color: 0xf1f6ff, toneMapped: false }),
+      atlas: new MeshLambertMaterial({ map: textures.atlas, alphaTest: 0.5, side: DoubleSide }),
+      metal: new MeshLambertMaterial({ color: 0x5f666e }),
+    };
+    const looseIn = lights.map((light) => ({ atlas: deckLitMaterial({ map: textures.atlas, alphaTest: 0.5, side: DoubleSide }, light), metal: deckLitMaterial({ color: 0x6d737a }, light) }));
+    const choose = (deck: number, m: PropMaterial, inside: boolean): Material => (m === 'lamp' ? loose.lamp : inside ? looseIn[deck][m] : loose[m]);
     const instances: { mesh: InstancedMesh; props: number[] }[] = [];
     for (const [key, members] of groups) {
       const [deck, look, where] = key.split('|');
@@ -118,7 +125,7 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
       }
     }
     for (const parts of models.values()) for (const part of parts) geometries.push(part.geometry);
-    const materials = [...Object.values(shared), ...insides.flatMap((x) => Object.values(x))].filter((m): m is Material => m !== undefined);
+    const materials = [...Object.values(shared), ...insides.flatMap((x) => Object.values(x)), ...Object.values(loose), ...looseIn.flatMap((x) => Object.values(x))].filter((m): m is Material => m !== undefined);
     return { root, materials, glow: shared.glow as MeshBasicMaterial, textures, lights, casters, bays, geometries, list, instances, version: -1, shown: '' };
   }, [map]);
 

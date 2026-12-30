@@ -2,8 +2,9 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Scrape } from './carFx';
 
-/** Lighter things than this (kg) are cones, bins and signs: no sparks. */
+/** Lighter things than this (kg) are props (signs, bins, lamps, barriers): they spark when they're hit, not all the way along. The lightest ones (cones) don't. */
 const HEAVY = 400;
+const LIGHTEST = 10;
 /** A contact leaning more than this is the ground or a curb's top, not a wall. */
 const FLAT = 0.6;
 
@@ -20,7 +21,8 @@ export function scrapesOf(world: RAPIER.World, b: RAPIER.RigidBody, colliders: r
       const o = other.parent();
       if (o === b) return;
       const still = !o || o.isFixed();
-      if (!still && o.mass() < HEAVY) return;
+      const prop = !still && o.mass() < HEAVY;
+      if (prop && o.mass() < LIGHTEST) return;
       let [x, y, z, nx, nz, n] = [0, 0, 0, 0, 0, 0];
       let [ahead, sx, sy, sz] = [-Infinity, 0, 0, 0];
       world.contactPair(own, other, (m, flipped) => {
@@ -43,7 +45,7 @@ export function scrapesOf(world: RAPIER.World, b: RAPIER.RigidBody, colliders: r
       const rvx = v.x + w.y * (z - c.z) - w.z * (y - c.y) - (u?.x ?? 0);
       const rvz = v.z + w.x * (y - c.y) - w.y * (x - c.x) - (u?.z ?? 0);
       const into = rvx * nx + rvz * nz;
-      out.push({ x, y, z, nx, nz, vx: rvx - into * nx, vz: rvz - into * nz, ox: u?.x ?? 0, oz: u?.z ?? 0, going, sx, sy, sz, wall: still, left: (x - c.x) * lx + (z - c.z) * lz > 0 });
+      out.push({ x, y, z, nx, nz, vx: rvx - into * nx, vz: rvz - into * nz, ox: u?.x ?? 0, oz: u?.z ?? 0, going, sx, sy, sz, wall: still, prop: prop ? o.handle : null, left: (x - c.x) * lx + (z - c.z) * lz > 0 });
     });
   }
   return out;

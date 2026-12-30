@@ -22,6 +22,19 @@ describe('tire marks and smoke', () => {
     expect(front.smoke).toBeLessThan(back.smoke / 2);
   });
 
+  it('leaves dark lines turning hard, and a wisp of smoke off the back in the hardest turns', () => {
+    const corner = slide({ speed: 17, turning: 24 });
+    expect(corner.mark).toBeGreaterThan(0.7);
+    expect(corner.smoke).toBeLessThan(0.05);
+    const hardest = slide({ speed: 25, turning: 32 });
+    expect(hardest.smoke).toBeGreaterThan(0.25);
+    expect(hardest.smoke).toBeLessThan(0.45);
+    expect(slide({ speed: 25, turning: 32, front: true }).smoke).toBe(0);
+    // Not in an easy turn, nor a slow one.
+    expect(slide({ speed: 25, turning: 12 }).mark).toBe(0);
+    expect(slide({ speed: 8, turning: 24 }).mark).toBe(0);
+  });
+
   it('marks for hard braking and the handbrake', () => {
     expect(slide({ brake: 1, slowing: 11, front: true }).mark).toBeGreaterThan(0.6);
     expect(slide({ handbrake: true }).mark).toBeGreaterThan(0.6);
@@ -102,8 +115,13 @@ describe('scrapes', () => {
     expect(t.going).toBeGreaterThan(19);
   });
 
-  it('leaves out light things and the road', () => {
-    expect(rub(beside(30, 0))).toEqual([]);
+  it('finds a prop it knocks into, to spark once, and leaves out cones and the road', () => {
+    const [t] = rub(beside(30, 0));
+    expect(t.prop).not.toBeNull();
+    expect(t.wall).toBe(false);
+    expect(t.going).toBeGreaterThan(15);
+    expect(rub(beside(1200, 18))[0].prop).toBeNull();
+    expect(rub(beside(4, 0))).toEqual([]);
     expect(rub(() => {})).toEqual([]);
   });
 });

@@ -26,8 +26,9 @@ import { RigidBody, useBeforePhysicsStep, useRapier, type RapierCollider, type R
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { kick, STILL, stepBody } from '../car/bodyMotion';
-import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, livelyFov, livelyPull, livelyView, LOW_CEILING, lowCeilingView, punchFor, RISE, riseOver, roomFor, roomier, shakeOffset, shiftIn, speedFov, stepBounce, stepRise, stepTilt, turnToward, viewDirection, type Spring, type Vec3 } from '../car/chaseCamera';
+import { kick, STILL, stepBody, stepPlayerBody } from '../car/bodyMotion';
+import { ARCH_ROOM, seatBody } from '../car/archRoom';
+import { CHASE, cameraPull, chaseView, clipDistance, compressedLift, crashShake, damp, fadePunch, livelyFov, livelyPull, LIVELY, livelyView, LOW_CEILING, lowCeilingView, punchFor, RISE, riseOver, roomFor, roomier, shakeOffset, shiftIn, speedFov, stepBounce, stepRise, stepTilt, turnToward, viewDirection, type Spring, type Vec3 } from '../car/chaseCamera';
 import { GameCar, NEW_LIFT, playerHandling } from '../physics/playerCar';
 import { OLD_PHYSICS } from './physicsChoice';
 import { hillAt } from '../geometry/hills';
@@ -40,6 +41,7 @@ import { restLift, wheelHardPoint, type CarSpec } from '../car/spec';
 import { cabinCollider, chassisCollider, newDriveState, poseLost, resetOnGround, RESET, setupWheels, stepVehicle, type DriveState, type FindReset, type VehicleController } from '../car/vehicle';
 import { crashRollStep, newCrashRoll, TAKEDOWN, WRECK_VIEW, wreckView } from '../kamote/takedowns';
 import { KAMOTE } from '../kamote/violations';
+import { CLOSE_PASS, ClosePass, PassWatch, type PassedCar } from '../car/closePass';
 import { isCarBody, PARKED_BODY } from '../car/parked';
 import { setCarIndoor } from './carShine';
 import { blinkAfterReset, contactShadow, placeShadow, placeSunShadow, poseBody, poseCaliper, prepareCarModel, setBrakeLights, setReverseLights, sitOnRoad, sunShadowMesh, updateHalos, updateSirens } from './carModel';
@@ -182,7 +184,7 @@ export function Car({
         if (!live) return;
         const car = () => sim.current.car;
         const wheels = spec.wheels.map((w, i) => ({ node: model.wheels[w.name], front: w.front, contact: () => car()?.model.wheels[i].contact ?? false, slipping: () => car()?.model.wheels[i].slipping ?? false, ground: () => car()?.model.contactY[i] ?? null }));
-        const fx = new CarFx(model.body, wheels, PIPES[spec.id] ?? [], BACKFIRE[spec.id] ?? 0, reduceFlashing);
+        const fx = new CarFx(model.body, wheels, PIPES[spec.id] ?? [], BACKFIRE[spec.id] ?? 0, [spec.halfExtents[0], spec.halfExtents[2]], reduceFlashing);
         const { gl, scene, camera } = get();
         scene.add(fx.world);
         gl.compile(fx.world, camera, scene);
@@ -227,6 +229,9 @@ export function Car({
     height: { y: 0, v: 0 } as Spring,
     punch: 0,
     tilt: 0,
+    // Cars going by close: the last one's nudge, and the watch for the next.
+    pass: new ClosePass(),
+    watch: new PassWatch(),
     shiftAt: -9,
     revs: 0,
     time: 0,
@@ -421,7 +426,7 @@ export function Car({
 
     // The body's drawn lean from acceleration, and the jolt at each upshift. The new physics leans the body for real a little too, so it draws a bit less (`NEW_LEAN`).
     const lean = car ? NEW_LEAN : 1;
-    v.body = stepBody(v.body, drive.accel.forward * lean, drive.accel.left * lean, dt);
+    v.body = car ? stepPlayerBody(v.body, drive.accel.forward * lean, drive.accel.left, dt) : stepBody(v.body, drive.accel.forward * lean, drive.accel.left * lean, dt);
     if (drive.gearbox.upshifts > v.upshifts) {
       v.body = kick(v.body);
       if (car && v.placed && Math.abs(speed) > 3) {
@@ -429,7 +434,11 @@ export function Car({
         pushed.current?.shifted(v.revs, sim.current.gas);
       }
     }
-    poseBody(model, v.body.pitch, v.body.roll);
+    // Never down onto its own wheels: they'd come up through the hood.
+    const seat = car
+      ? seatBody((ARCH_ROOM as Partial<Record<string, [number, number]>>)[spec.id], spec.wheels.map((w) => ({ x: w.x, z: w.z, front: w.front, up: model.wheels[w.name].position.y - spec.wheelY })), v.body.pitch, v.body.roll)
+      : { pitch: v.body.pitch, roll: v.body.roll, up: 0 };
+    poseBody(model, seat.pitch, seat.roll, seat.up);
     v.upshifts = drive.gearbox.upshifts;
     if (car) v.revs = car.revs();
     v.time += dt;
@@ -453,6 +462,12 @@ export function Car({
     v.height = first ? { y: v.pos.y, v: 0 } : stepBounce(v.height, v.pos.y, dt);
     v.tilt = car && !first ? stepTilt(v.tilt, drive.accel.left, dt) : 0;
     v.placed = true;
+    v.pass.step(dt);
+    if (car && body.current) {
+      const by = v.watch.look(carsBeside(world, rapier, body.current, v.fwd), [spec.halfExtents[2], spec.halfExtents[0]], speed);
+      if (by) v.pass.by(by.side, by.strength);
+    }
+    if (session) session.passing = v.pass.blur;
     const nitroView = burn.current?.view;
     nitroView?.step(dt, burn.current!.tank.burning, burn.current!.tank.burns);
     // Looking back: the same view turned round (the camera's own direction keeps trailing the car's).
@@ -533,8 +548,10 @@ export function Car({
     camera.position.y += hillAt(camera.position.x, -camera.position.z) + (nitroView?.up ?? 0);
     const look: [number, number, number] = [cam.lookAt[0], cam.lookAt[1] + hillAt(cam.lookAt[0], -cam.lookAt[2]), cam.lookAt[2]];
     camera.lookAt(...look);
-    // Leaning slightly into turns (new physics, not looking back or in a wreck).
-    if (v.tilt && !swing && !(s.keys.lookBack || (session?.touch.lookBack ?? false))) camera.rotateZ(-v.tilt);
+    // Leaning slightly into turns, and off a car going by close (new physics, not looking back or in a wreck).
+    const leanMost = (LIVELY.tilt.most * Math.PI) / 180;
+    const leaning = Math.max(-leanMost, Math.min(leanMost, v.tilt + v.pass.lean));
+    if (leaning && !swing && !(s.keys.lookBack || (session?.touch.lookBack ?? false))) camera.rotateZ(-leaning);
     const fov = (car ? livelyFov : speedFov)(v.speed) + (nitroView?.fov ?? 0);
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = fov;
@@ -584,7 +601,7 @@ export function Car({
     onSpeed?.(shown);
     if (car && pushed.current) {
       const t = body.current?.linvel();
-      pushed.current.update({ dt, speed: Math.abs(shown), slip: car.model.telemetry.slip, slowing: speed > 0 ? -drive.accel.forward : 0, brake: sim.current.braked, gas: sim.current.gas, handbrake: sim.current.pulled, vx: t?.x ?? 0, vz: t?.z ?? 0, wet: WEATHER.wet });
+      pushed.current.update({ dt, speed: Math.abs(shown), slip: car.model.telemetry.slip, slowing: speed > 0 ? -drive.accel.forward : 0, turning: drive.crashing ? 0 : Math.abs(drive.accel.left), brake: sim.current.braked, gas: sim.current.gas, handbrake: sim.current.pulled, vx: t?.x ?? 0, vz: t?.z ?? 0, wet: WEATHER.wet });
     }
     if (burn.current) {
       const { tank, view: seen, fx, eye } = burn.current;
@@ -641,6 +658,29 @@ function writeNitro(session: DriveSession, tank: Nitro, show: number) {
   n.burning = tank.burning;
   n.show = show;
 }
+
+/** The traffic and parked cars right by the car, as it sees them (car/closePass.ts). */
+function carsBeside(world: ReturnType<typeof useRapier>['world'], rapier: ReturnType<typeof useRapier>['rapier'], body: RapierRigidBody, fwd: Vector3): PassedCar[] {
+  const v = body.linvel();
+  if (Math.hypot(v.x, v.z) < CLOSE_PASS.over) return NONE_BESIDE;
+  const t = body.translation();
+  const len = Math.hypot(fwd.x, fwd.z) || 1;
+  const [fx, fz] = [fwd.x / len, fwd.z / len];
+  const out = new Map<number, PassedCar>();
+  world.collidersWithAabbIntersectingAabb(t, BESIDE, (c) => {
+    const o = c.parent();
+    if (!o || o.handle === body.handle || out.has(o.handle) || !isCarBody(o.userData)) return true;
+    const p = o.translation();
+    const w = o.linvel();
+    const h = c.shape.type === rapier.ShapeType.Cuboid || c.shape.type === rapier.ShapeType.RoundCuboid ? c.halfExtents() : null;
+    const [dx, dz] = [p.x - t.x, p.z - t.z];
+    out.set(o.handle, { id: o.handle, along: dx * fx + dz * fz, left: dx * fz - dz * fx, half: [h?.z ?? 2.2, h?.x ?? 0.9], by: (v.x - w.x) * fx + (v.z - w.z) * fz });
+    return true;
+  });
+  return [...out.values()];
+}
+const BESIDE = { x: 7, y: 1.5, z: 7 };
+const NONE_BESIDE: PassedCar[] = [];
 
 /**
  * The traffic or parked car (a body marked car/parked.ts `isCarBody`) the car just crashed

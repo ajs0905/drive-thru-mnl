@@ -23,6 +23,8 @@ export const BODY = {
   /** Spring (per s^2) and damping (per s): a little under critical, so it overshoots once. */
   stiffness: 140,
   damping: 15,
+  /** The player's car in a turn (`playerRoll`): it leans on up to `most` (rad), about two thirds of it by `at` m/s^2, and heavier: a softer spring that takes a moment. */
+  player: { most: 0.075, at: 12, stiffness: 70, damping: 11 },
   /** Nose-down spin given to the body at each upshift (rad/s). */
   shiftKick: 0.35,
 };
@@ -39,9 +41,24 @@ export function leanFor(forward: number, left: number): { pitch: number; roll: n
   };
 }
 
+/** How far the player's car leans out of a turn pulling `left` m/s^2 to its left: more the harder it turns, never all at once at its most. */
+export function playerRoll(left: number): number {
+  const P = BODY.player;
+  return Math.sign(left) * P.most * (1 - Math.exp(-Math.abs(left) / P.at));
+}
+
 /** The body after `dt` seconds, springing toward the lean for these accelerations. */
 export function stepBody(b: BodyMotion, forward: number, left: number, dt: number): BodyMotion {
   return stepBodyInto({ ...b }, forward, left, dt);
+}
+
+/** `stepBody` for the player's car: the same pitch, its own roll (`BODY.player`). */
+export function stepPlayerBody(b: BodyMotion, forward: number, left: number, dt: number): BodyMotion {
+  const P = BODY.player;
+  const h = Math.min(dt, 1 / 30);
+  const out = stepBody(b, forward, 0, dt);
+  const rollVel = b.rollVel + (P.stiffness * (playerRoll(left) - b.roll) - P.damping * b.rollVel) * h;
+  return { ...out, rollVel, roll: clamp(b.roll + rollVel * h, -P.most * 1.2, P.most * 1.2) };
 }
 
 /** `stepBody` in place (no new object: traffic steps dozens of these a frame). Returns `b`. */

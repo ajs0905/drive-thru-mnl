@@ -15,7 +15,9 @@ import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { Color, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type BufferGeometry, type Material, type Mesh, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { CODE_MODELS, DRESSING, DRESSING_TINTS } from '../geometry/dressing';
+import { ARMS, CODE_MODELS, DRESSING, DRESSING_TINTS } from '../geometry/dressing';
+import { hillAt } from '../geometry/hills';
+import { pieceInFace } from './inFace';
 import type { Dressing as Piece } from '../map/types';
 import { showInstances } from './instances';
 import type { ParkedPoses } from './parkedPoses';
@@ -27,6 +29,9 @@ const DRESS = { step: 20, base: 0.1 };
 /** One kind: its mesh, and every piece of it as a position, a world matrix and a color, plus where it is in the knockable or breakaway list (-1 if not). */
 interface Kind {
   mesh: InstancedMesh;
+  /** Its size, and how far its arm reaches out at the top (m, 0: none). */
+  size: readonly [number, number, number];
+  arm: number;
   reach: 'near' | 'mid' | 'far';
   xs: Float32Array;
   zs: Float32Array;
@@ -81,6 +86,8 @@ export function Dressing({ pieces, near, mid, far, shadows, moved }: { pieces: P
       kinds.push({
         mesh,
         reach: DRESSING[k].reach,
+        size: DRESSING[k].size,
+        arm: k in ARMS ? ARMS[k as keyof typeof ARMS] : 0,
         xs: Float32Array.from(list, (p) => p.p[0]),
         zs: Float32Array.from(list, (p) => -p.p[1]),
         matrices: list.map((p) => new Matrix4().compose(new Vector3(p.p[0], DRESS.base + (p.y ?? 0), -p.p[1]), q.setFromAxisAngle(up, p.rot), one)),
@@ -114,7 +121,7 @@ export function Dressing({ pieces, near, mid, far, shadows, moved }: { pieces: P
     if (same && Math.hypot(focus.x - state.at.x, focus.z - state.at.z) < DRESS.step) return;
     Object.assign(state, { near, mid, far, kinds: built.kinds, knocked, broken });
     state.at.copy(focus);
-    fill(built.kinds, focus, { near, mid, far }, moved);
+    fill(built.kinds, focus, { near, mid, far }, camera.position, moved);
     invalidate();
   });
 
@@ -137,7 +144,7 @@ const pq = new Quaternion();
 const pv = new Vector3();
 const unit = new Vector3(1, 1, 1);
 
-function fill(kinds: Kind[], focus: Vector3, reaches: Record<Kind['reach'], number>, moved?: MovedProps) {
+function fill(kinds: Kind[], focus: Vector3, reaches: Record<Kind['reach'], number>, camera: Vector3, moved?: MovedProps) {
   for (const k of kinds) {
     const reach = reaches[k.reach];
     const r2 = reach > 0 ? (reach + DRESS.step) ** 2 : -1;
@@ -146,7 +153,7 @@ function fill(kinds: Kind[], focus: Vector3, reaches: Record<Kind['reach'], numb
       // Broken: gone (its debris is drawn instead). Knocked: where its body is.
       if (moved && k.broke[i] >= 0 && moved.broke.moved.has(k.broke[i])) continue;
       const pose = moved && k.knock[i] >= 0 ? moved.knock.moved.get(k.knock[i]) : undefined;
-      if (pose && pose.y < -50) continue;
+      if (pose && (pose.y < -50 || pieceInFace(pose, k.size, k.arm, camera, hillAt(pose.x, -pose.z)))) continue;
       const [dx, dz] = pose ? [pose.x - focus.x, pose.z - focus.z] : [k.xs[i] - focus.x, k.zs[i] - focus.z];
       if (dx * dx + dz * dz > r2) continue;
       k.mesh.setMatrixAt(n, pose ? posed.compose(pv.set(pose.x, pose.y, pose.z), pq.set(pose.qx, pose.qy, pose.qz, pose.qw), unit) : k.matrices[i]);

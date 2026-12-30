@@ -23,7 +23,8 @@ import { ParkedPoses } from './scene/parkedPoses';
 import { roadblocksFor } from './geometry/roadblocks';
 import { PALETTE, ROAD_Y, type CityMeshes } from './scene/cityGeometry';
 import { initialGraphics, graphicsName, presetGraphics, presetOf, saveGraphics, settingsOf, type Graphics } from './scene/graphics';
-import { alwaysRender, dprFor, nextFactor, QUALITIES, supportsReversedDepth, supportsWebgl, type Quality } from './scene/quality';
+import { capFrames, framePace } from './scene/frameCap';
+import { alwaysRender, dprFor, QUALITIES, ResolutionPace, supportsReversedDepth, supportsWebgl, type Quality } from './scene/quality';
 import { Sky } from './scene/Sky';
 import { Sun } from './scene/Sun';
 import { Surroundings } from './scene/Surroundings';
@@ -64,6 +65,7 @@ const BigMap = lazy(loadBigMap);
 const ParkingDecks = lazy(() => import('./scene/ParkingDecks'));
 const Roadblocks = lazy(() => import('./scene/Roadblocks').then((m) => ({ default: m.Roadblocks })));
 const C5Works = lazy(() => import('./scene/C5Works'));
+const PerfReadout = lazy(() => import('./scene/PerfReadout'));
 const Drive = lazy(loadDrive);
 
 const PARAMS = new URLSearchParams(window.location.search);
@@ -74,6 +76,8 @@ const PARAMS = new URLSearchParams(window.location.search);
 const MAP_VIEW = PARAMS.has('cam') || PARAMS.get('view') === 'map';
 /** Frame rate, draw calls and triangles in a corner: `?debug` (and always in the map view), or turned on in Settings. */
 const DEBUG = MAP_VIEW || PARAMS.has('debug');
+/** `?perf`: what a frame spends its time on (scene/PerfReadout.tsx). */
+const PERF = PARAMS.has('perf');
 /** For testing the cars: `?drive=highway-sedan` (or another cop id) drives that cop, `?drive=mnl12` (or another player's car, by its number or its id) drives it without buying it, `?cops` parks all the cop cars behind the start. */
 const DRIVE_CAR = carFromLink(PARAMS.get('drive'));
 const COP_LINEUP = PARAMS.has('cops');
@@ -101,6 +105,8 @@ const APP_KEYS: Record<string, AppId> = { KeyP: 'laladrop', KeyC: 'kamotecam', K
 
 /** A phone or tablet: touch controls, and the touch version of the help. */
 const TOUCH = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+// Phones: 60 frames a second at most, whatever their screen can do (benchmarks aside).
+if (TOUCH && !alwaysRender()) capFrames();
 
 // Checked once: reversed depth if the GPU has it, otherwise a logarithmic depth buffer.
 // `?depth=log` forces the logarithmic one, to see what phones without the extension see.
@@ -149,13 +155,22 @@ function FrameProbe({ onFrame }: { onFrame: (calls: number, triangles: number) =
   return null;
 }
 
+/** The performance factor, kept outside React: changing it doesn't redraw the app. */
+interface HeldFactor {
+  factor: number;
+}
+
 /**
  * Adaptive resolution: averages the frame rate over runs of 30 consecutive frames and
- * nudges the performance factor (see nextFactor). Gaps between frames (idle, on-demand
- * rendering) are skipped, so not drawing doesn't look like being slow.
+ * nudges the performance factor (see quality.ts `ResolutionPace`). Gaps between frames (idle,
+ * on-demand rendering) are skipped, so not drawing doesn't look like being slow. The canvas
+ * takes its new size here, in the same frame it's drawn again: changed between two frames, it
+ * could show empty (black) for one, and the whole app was gone through again for it.
  */
-function AdaptiveResolution({ factor, onChange, active }: { factor: number; onChange: (f: number) => void; active: boolean }) {
+function AdaptiveResolution({ held, range, active }: { held: HeldFactor; range: [number, number]; active: boolean }) {
   const run = useRef({ frames: 0, time: 0, warm: 0 });
+  const pace = useMemo(() => new ResolutionPace(), []);
+  const get = useThree((s) => s.get);
   useFrame((_, delta) => {
     const r = run.current;
     // Only while frames run back to back (not the odd frame drawn while paused), and not the
@@ -171,10 +186,12 @@ function AdaptiveResolution({ factor, onChange, active }: { factor: number; onCh
     r.frames++;
     r.time += delta;
     if (r.frames >= 30) {
-      const next = nextFactor(factor, r.frames / r.time);
+      const next = pace.next(held.factor, r.frames / r.time, r.time, framePace.work);
       r.frames = 0;
       r.time = 0;
-      if (next !== factor) onChange(next);
+      if (next === held.factor) return;
+      held.factor = next;
+      get().setDpr(dprFor(range, next, window.devicePixelRatio || 1));
     }
   });
   return null;
@@ -291,9 +308,9 @@ export default function App() {
     setTime(t);
   };
   const settings = useMemo(() => settingsOf(drawn), [drawn]);
-  // Performance factor: 1 = full resolution for the tier, lower when FPS drops.
-  const [factor, setFactor] = useState(1);
-  const dpr = dprFor(settings.dpr, factor, window.devicePixelRatio || 1);
+  // Performance factor: 1 = full resolution for the tier, lower when FPS drops (`AdaptiveResolution` changes it without redrawing the app).
+  const [resolution] = useState<HeldFactor>(() => ({ factor: 1 }));
+  const dpr = dprFor(settings.dpr, resolution.factor, window.devicePixelRatio || 1);
   const pickGraphics = (g: Graphics) => {
     saveGraphics(g);
     setGraphics(g);
@@ -302,7 +319,7 @@ export default function App() {
   const pickPreset = (q: Quality) => {
     const g = presetGraphics(q);
     pickGraphics(g);
-    setFactor(1);
+    resolution.factor = 1;
     setDrawn(g);
   };
 
@@ -377,11 +394,11 @@ export default function App() {
       setPanel(null);
       setPanelOut(false);
       if (drawn === graphics) return;
-      setFactor(1);
+      resolution.factor = 1;
       setDrawn(graphics);
     }, 150);
     return () => clearTimeout(t);
-  }, [panelOut, drawn, graphics]);
+  }, [panelOut, drawn, graphics, resolution]);
   // `waiting`: all loaded, the loading screen asks to continue. `leaving`: it's fading off the drive. `again`: the city was already up when PLAY was pressed.
   const [drive, setDrive] = useState({ step: STEP.engine as number, mounted: false, waiting: false, leaving: false, loaderShown: false, again: false });
   // What stopped PLAY: the browser has no WebGL, or the drive's own code didn't download.
@@ -607,9 +624,9 @@ export default function App() {
     if (drawn === graphics) return;
     const { x, y, heading, height } = session.car;
     session.requestTeleport({ p: [x, y], heading, z: height });
-    setFactor(1);
+    resolution.factor = 1;
     setDrawn(graphics);
-  }, [game, session, drawn, graphics]);
+  }, [game, session, drawn, graphics, resolution]);
 
   // A trip from the tablet: its loading screen covers the game (which stands still meanwhile), the car is moved
   // under it (held still), and once the game draws evenly there the screen leaves and the game comes back. The
@@ -762,7 +779,7 @@ export default function App() {
           <fog attach="fog" args={['#000000']} />
           <DayCycle setting={FORCED_TIME ?? time} running={driving && !holdPhysics} rain={FORCED_RAIN} flashes={!reduceFlashing} />
           {/* Lower the resolution when the frame rate drops, raise it again with headroom (not during a trip: the new size would hitch as the game comes back). */}
-          <AdaptiveResolution factor={factor} onChange={setFactor} active={ALWAYS_RENDER || (driving && !holdPhysics && trip === null)} />
+          <AdaptiveResolution held={resolution} range={settings.dpr} active={ALWAYS_RENDER || (driving && !holdPhysics && trip === null)} />
           {trip?.covered && <WhenSteady key={trip.n} onSteady={tripSteady} />}
           <ResumeClock running={driving && !holdPhysics} />
           <Sky clouds={settings.clouds} />
@@ -811,6 +828,11 @@ export default function App() {
               />
             )}
           </Suspense>
+          {PERF && driving && (
+            <Suspense fallback={null}>
+              <PerfReadout session={session} />
+            </Suspense>
+          )}
           <FrameProbe onFrame={onFrame} />
         </Canvas>
       )}

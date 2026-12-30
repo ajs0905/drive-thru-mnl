@@ -4,6 +4,7 @@
  * the player's car and all meeting there. Kept by the director (one for the chase); each cop
  * asks how far back along it it is, and where to be. Pure.
  */
+import { bendWith } from '../../car/turning';
 import type { Point } from '../../map/types';
 
 export const TRAIL = {
@@ -95,7 +96,7 @@ export class Trail {
     for (let x = 0; x <= ahead && back - x > over; x += 4) {
       const turn = Math.abs(wrap(this.at(back - x - over).heading - this.at(back - x + over * 0.5).heading));
       if (turn < 0.12) continue;
-      const bend = Math.max(7, Math.sqrt((grip * over * 1.5) / turn));
+      const bend = Math.max(7, bendWith(Math.sqrt((grip * over * 1.5) / turn)));
       most = Math.min(most, Math.sqrt(bend * bend + 2 * brake * Math.max(0, x - 4)));
     }
     return most;

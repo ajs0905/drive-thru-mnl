@@ -25,6 +25,7 @@
  * to the far side sent the cop away), and it brakes for the bends like a player would.
  */
 import type { DriveInput } from '../../car/controls';
+import { bendWith } from '../../car/turning';
 import type { Point } from '../../map/types';
 import { pointOnRoute, type Route } from '../../routing/route';
 import { PURSUIT, type Moving } from '../pursuit';
@@ -145,7 +146,7 @@ export function cornerSpeed(route: Route, s: number, speed: number, top: number,
     const turn = Math.abs(wrap(b - a));
     if (turn < 0.02) continue;
     const radius = Math.max(P.cornerOver / turn, P.cornerRoom / (1 - Math.cos(turn / 2)));
-    const bend = Math.max(P.slowest, Math.sqrt(P.cornerGrip * grip * radius));
+    const bend = Math.max(P.slowest, bendWith(Math.sqrt(P.cornerGrip * grip * radius)));
     want = Math.min(want, Math.sqrt(bend * bend + 2 * P.cornerBrake * Math.max(0, x - P.cornerEvery)));
   }
   return want;
@@ -269,6 +270,8 @@ export function steerTo(d: Driver, cop: Moving, order: Order, top: number, dt: n
   const rate = d.heading === null || dt <= 0 ? 0 : clamp(wrap(cop.heading - d.heading) / dt, -P.settleMost, P.settleMost);
   d.heading = cop.heading;
   let steer = clamp((err - (cop.speed > P.turnSpeed ? rate * P.settle : 0)) / (P.fullLock * (1 + P.calmer * Math.max(0, cop.speed))), -1, 1);
+  // Changing lanes round something: as hard as that takes.
+  if (way?.side && way.turn !== undefined && cop.speed > P.dodgeFrom) steer = clamp((way.turn + (way.turn - rate) * P.dodgeSure) / P.turns, -1, 1);
   d.mode = order.mode;
   // Waiting behind another cop isn't being stuck.
   let held = false;

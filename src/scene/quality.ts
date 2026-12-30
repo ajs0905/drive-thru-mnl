@@ -69,15 +69,49 @@ export function dprFor(range: [number, number], factor: number, screen: number):
 /** Frame rates below this lower the resolution; above `RAISE_FPS` raise it again. */
 export const LOWER_FPS = 45;
 export const RAISE_FPS = 57;
+/** Past this share of a frame spent on the game's own work (frameCap.ts `framePace`), it's the processor that's slow, not the graphics card. */
+export const BUSY = 0.7;
 
 /**
  * Next performance factor after measuring an average frame rate over a run of
- * consecutive frames. Steps down faster than up, so it settles instead of bouncing.
+ * consecutive frames, and what a frame's own work took (`work`, ms; 0: not known). Steps down faster than up, so it settles instead of bouncing.
  */
-export function nextFactor(factor: number, fps: number): number {
+export function nextFactor(factor: number, fps: number, work = 0): number {
+  // The processor is what's slow: a coarser picture wouldn't make it faster.
+  if (fps < LOWER_FPS && work * fps > BUSY * 1000) return factor;
   if (fps < LOWER_FPS) return Math.max(0, Math.round((factor - 0.2) * 10) / 10);
   if (fps > RAISE_FPS) return Math.min(1, Math.round((factor + 0.1) * 10) / 10);
   return factor;
+}
+
+/**
+ * When the resolution changes. Each change makes the canvas anew, which a phone feels, so it
+ * goes down after a slow stretch but back up only after `calm` s with headroom, and twice as
+ * long again each time going up turned out too much (up to `most` s): it used to go up and
+ * down over and over in a long chase.
+ */
+export const RESOLUTION = { calm: 4, most: 60, soon: 8 };
+
+export class ResolutionPace {
+  private good = 0;
+  private wait = RESOLUTION.calm;
+  private raisedFor = Infinity;
+
+  /** The next factor after `time` s at `fps` on average. */
+  next(factor: number, fps: number, time: number, work = 0): number {
+    this.raisedFor += time;
+    const to = nextFactor(factor, fps, work);
+    if (to < factor) {
+      if (this.raisedFor < RESOLUTION.soon) this.wait = Math.min(RESOLUTION.most, this.wait * 2);
+      this.good = 0;
+      return to;
+    }
+    this.good = to > factor ? this.good + time : 0;
+    if (to === factor || this.good < this.wait) return factor;
+    this.good = 0;
+    this.raisedFor = 0;
+    return to;
+  }
 }
 
 /** Continuous rendering (`?render=always`), for benchmarks. Otherwise frames are drawn only when something changes. */

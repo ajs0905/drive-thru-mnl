@@ -30,6 +30,7 @@
  */
 import type { Boost } from '../car/nitro';
 import type { DriveInput } from '../car/controls';
+import { turning } from '../car/turning';
 import { hillPull } from '../geometry/hills';
 import { axles, inertiaOf, type Handling } from './handling';
 import { combine, gripFor, lateralShare } from './tire';
@@ -150,6 +151,48 @@ const GRIP_BY_SPEED: [number, number][] = [
   [55, 1.3],
 ];
 
+/** A player's quick tap of the steering stays a small correction: its extra turning (car/turning.ts) rises by the power `curve`, all of it once the steering has been held this much (`CarModel.held`, 0 to 1). Going straight on it holds the road against a shove: from `pushed` of it, all of it sliding this far (`slide`, rad). On the handbrake or in a slide it starts from `sliding`. At the speed of a corner (`EASE.from`) it's `low`: from more of it, and all of it sooner. */
+export const TAP = { pushed: 0.3, held: 0.6, curve: 4, slide: 0.12, sliding: 0.6, low: { from: 0.3, held: 0.55 } };
+
+/**
+ * The player's steering comes on and goes off over a moment instead of at once, so the car has some weight: pressed, the
+ * first `first` of it at `quick` a second (it answers right away), the rest at `build`; let go, it's back at `back`, and
+ * steered over to the other side at `over`. In a slide or on the handbrake it's as quick as the hands (`free` a second).
+ * The front tires bite into the turn by it: from `least` of the most they can, rising by the power `curve`.
+ *
+ * All of that is for speed: none of it up to `from` m/s, where the corners are (the car turns in at once and a tap gets
+ * its extra sooner, `TAP.low`), all of it from `full`.
+ */
+export const EASE = { first: 0.3, quick: 8, build: 3.2, back: 6.5, over: 9, free: 30, least: 0.12, curve: 1.3, from: 22, full: 29 };
+
+/** How much weight the player's steering has at this speed (m/s), 0 to 1 (`EASE.from` to `EASE.full`). */
+export function steerWeight(speed: number): number {
+  const k = clamp((speed - EASE.from) / (EASE.full - EASE.from), 0, 1);
+  return k * k * (3 - 2 * k);
+}
+
+/** Turning hard at speed costs the player some of it: from `from` m/s^2 sideways, all of it (`most` m/s^2) at `full`, over `above` m/s. */
+export const SCRUB = { from: 16, full: 32, most: 1.8, above: 14 };
+
+/** The steering `e` a moment `dt` later, for hands at `to` (-1 to 1), with this much weight (0: as quick as the hands; `EASE`). */
+export function easeSteer(e: number, to: number, weight: number, dt: number): number {
+  const E = EASE;
+  let left = dt;
+  let now = e;
+  for (let k = 0; k < 4 && left > 1e-6 && now !== to; k++) {
+    const against = now !== 0 && Math.sign(to) !== Math.sign(now);
+    const more = !against && Math.abs(to) > Math.abs(now);
+    // One piece at a time, each at its own speed.
+    const goal = against ? 0 : more && Math.abs(now) < E.first ? Math.sign(to) * Math.min(E.first, Math.abs(to)) : to;
+    const slow = against ? (to === 0 ? E.back : E.over) : more ? (Math.abs(now) < E.first ? E.quick : E.build) : E.back;
+    const rate = 1 / lerp(1 / E.free, 1 / slow, weight);
+    const need = Math.abs(goal - now) / rate;
+    now = need <= left ? goal : now + Math.sign(goal - now) * rate * left;
+    left -= Math.min(need, left);
+  }
+  return now;
+}
+
 /** The tail stepping out on the gas (handling.ts `Feel.tail`): all of it up to `full` m/s, none from `none`, and none left of it once it slides `most` rad (short of `DRIFT.slide`), so it never turns into a drift by itself. */
 export const TAIL = { full: 20, none: 45, most: 0.17 };
 
@@ -160,6 +203,18 @@ export const TAIL = { full: 20, none: 45, most: 0.17 };
  * swing damped `swing` a second), and a slide only goes on as a drift past `on` rad with the wheel turned over `turn`.
  */
 const DRAG_BRAKE = { along: 0.75, turning: 0.6, loose: 5, on: 0.45, turn: 0.5, catches: 0.6, swing: 2.5, kicks: 0.3 };
+/**
+ * The handbrake turns the car, not only its nose: on it (and for the moment it's caught after, `DRAG_BRAKE.catches`)
+ * the way the car goes comes round to where it points, `pull` of the angle between them a second, at most `most`
+ * (rad/s, slow and at speed). Without it the car slid straight on, side first. `spin`: how much the nose keeps coming
+ * round with the steering held over (rad/s^2).
+ */
+export const CARVE = { pull: 1.7, most: [1.1, 0.8] as [number, number], spin: 3.4 };
+/**
+ * A cop in a chase that slides without having been hit (out of a turn round, off a bend) gets hold again: past `from`
+ * rad of slide the way it goes comes round to its nose, `pull` of the angle a second, at most `most` (rad/s).
+ */
+export const HOLD_ON = { from: 0.06, pull: 5, most: 1.8 };
 /**
  * On a hill. Off the gas a car is held where it stands: nothing pulls it under `still` m/s, all of it from `rolls` on.
  * The most a crest or a dip lifts or presses it (m/s^2), and how fast it's felt (a second), so it never jolts.
@@ -327,6 +382,8 @@ export class CarModel {
   readonly comLocal: Vec3;
 
   private steer = 0;
+  /** The player's steering as it comes on (`easeSteer`). */
+  private eased = 0;
   private gear = 1;
   private shiftLeft = 0;
   private reversing = false;
@@ -445,6 +502,8 @@ export class CarModel {
   /** Each wheel's contact point's height (world y) at the last step, or null off the ground. */
   readonly contactY: (number | null)[] = [];
 
+  /** Too far off for anyone to see how its wheels stand: one ray a tire, wherever it drives. */
+  coarse = false;
   /** Feeling the tires' shape for this much longer (s, `EVEN`), and how far down the ground was under each wheel's middle at the last step (m; null: none in reach). */
   private rough = 0;
   private under: (number | null)[] = [];
@@ -487,7 +546,7 @@ export class CarModel {
 
   /** Back to standing still (after a reset). */
   reset() {
-    this.steer = 0;
+    this.steer = this.eased = 0;
     this.gear = 1;
     this.shiftLeft = 0;
     this.pulled = 0;
@@ -510,7 +569,7 @@ export class CarModel {
   }
 
   /** One step: reads the body, works out every force and pushes the body. Call before the engine steps its world. */
-  step(ch: Chassis, input: DriveInput, dt: number, opts: CarOptions = CAR_OPTIONS) {
+  step(ch: Chassis, hands: DriveInput, dt: number, opts: CarOptions = CAR_OPTIONS) {
     const h = this.h;
     const tw = opts.tweaks;
     // Its weight now (a cop's, by what it's doing): every force that goes with mass goes with it, so a heavier car handles the same.
@@ -534,6 +593,16 @@ export class CarModel {
       const l = unrotate(rot, a);
       return rotate(rot, v3(l.x / inertia[0], l.y / inertia[1], l.z / inertia[2]));
     };
+
+    // The player's hands, as the car takes them: over a moment, but at once in a slide or on the handbrake.
+    let input = hands;
+    let slides = false;
+    const weight = h.handbrake ? steerWeight(flat) : 0;
+    if (h.handbrake) {
+      slides = hands.handbrake || this.amount > 0.05 || this.catching > 0 || this.loose > 0 || (flat > 4 && Math.abs(Math.atan2(sideways, Math.max(Math.abs(along), 1))) > TAP.slide);
+      this.eased = easeSteer(this.eased, clamp(hands.steer, -1, 1), slides ? 0 : weight, dt);
+      input = { ...hands, steer: this.eased };
+    }
 
     // --- A hit's sudden pitch and roll, mostly taken out: a hit spins or shoves the car, it doesn't flip it.
     const spin = unrotate(rot, w);
@@ -577,7 +646,9 @@ export class CarModel {
       const vFront = add(v, cross(w, arm));
       const heading = Math.atan2(dot(vFront, left), Math.max(dot(vFront, fwd), 1));
       const most = h.tires.front.peak * STEER_SLIP;
-      const limited = clamp(steerAngle, heading - most, heading + most);
+      // The player's comes on by how far it's steered (`EASE`): into the turn only, so catching the car is always all there.
+      const into = most * lerp(1, lerp(EASE.least, 1, Math.min(1, Math.abs(this.eased)) ** EASE.curve), weight);
+      const limited = clamp(steerAngle, heading - (this.eased < 0 ? into : most), heading + (this.eased > 0 ? into : most));
       steerAngle = lerp(steerAngle, limited, clamp((along - 6) / 8, 0, 1) * h.assists.steer);
     }
 
@@ -587,6 +658,14 @@ export class CarModel {
     this.biting = Math.max(0, this.biting - dt);
     const bite = clamp(this.biting / SHOVED.back, 0, 1);
     const hold = clamp(-this.loose / LOOSE.back, 0, 1);
+
+    // How hard it turns now.
+    const long = clamp(this.held / TAP.held, 0, 1);
+    const shoved = Math.min(1, Math.abs(bodySlip) / TAP.slide);
+    const quick = lerp(TAP.low.from, 1, Math.max(clamp(this.held / TAP.low.held, 0, 1), shoved));
+    const heavy = Math.max(slides ? lerp(TAP.sliding, 1, long) : long ** TAP.curve, lerp(TAP.pushed, 1, shoved) * Math.max(0, 1 - 3 * Math.abs(this.eased)));
+    const meant = this.pace.top !== null || shoved === 1 ? 1 : lerp(quick, heavy, weight);
+    const sharp = 1 + (turning(flat) - 1) * h.feel.turn * hold * meant;
 
     // --- Drift: the handbrake starts it.
     this.updateDrift(input, flat, bodySlip, dt);
@@ -656,7 +735,8 @@ export class CarModel {
     const reach = sus.free + 2 * r + 0.05;
     for (let i = 0; i < n; i++) mounts.push(add(pos, rotate(rot, this.mount(i))));
     const under = mounts.map((m) => ch.castDown(add(m, scale(up, r)), down, reach));
-    if (this.isEven(ch, mounts, under, up, fwd, ahead)) this.rough = Math.max(0, this.rough - dt);
+    if (this.coarse) this.rough = 0;
+    else if (this.isEven(ch, mounts, under, up, fwd, ahead)) this.rough = Math.max(0, this.rough - dt);
     else this.rough = EVEN.keep;
     this.under = under.map((u) => u?.distance ?? null);
     for (let i = 0; i < n; i++) {
@@ -752,7 +832,6 @@ export class CarModel {
 
     // --- Tires.
     let own = v3(0, 0, 0);
-    const raise = lerp(sus.raise, Math.max(sus.raise, SMOOTH.level), smooth);
     const driven = h.wheels.map((wh) => (wh.front ? frontDrive : 1 - frontDrive));
     const drivenLoad = [0, 0];
     h.wheels.forEach((wh, i) => (drivenLoad[wh.front ? 0 : 1] += loads[i]));
@@ -761,7 +840,10 @@ export class CarModel {
     const brakeTotal = Math.max(brakePedal, autoBrake) * h.brakes.force * W * bites + rub * M;
     const bySpeed = graph(GRIP_BY_SPEED, flat);
     // Sideways only: a chaser's cornering, and holding a dodge.
-    const turnGrip = this.pace.turn * (1 + PLANTED.grip * this.planted) * (1 + SHOVED.grip * bite);
+    const turnGrip = Math.max(sharp, 1 + SHOVED.grip * bite) * this.pace.turn * (1 + PLANTED.grip * this.planted);
+    // Turning harder, it leans no more than it did: the tires' forces act higher up.
+    const level = 1 - (1 - sus.raise) / Math.max(1, turnGrip);
+    const raise = lerp(level, Math.max(level, SMOOTH.level), smooth);
     // The gas's extra weight in the grip budget, none in a drift (there the gas keeps the speed).
     const power = 1 + (h.feel.gas - 1) * (1 - this.amount);
     // The tail stepping out on the gas.
@@ -871,7 +953,8 @@ export class CarModel {
 
     if (dragging && flat > 1 && hits.some((x) => x)) {
       ch.applyImpulse(scale(normalize(flatten(v, up)), -dragging.drag * M * dt), com);
-      const kick = this.pulledFor < DRAG_BRAKE.kicks ? clamp(input.steer, -1, 1) * dragging.kick * clamp((flat - DRIFT.from) / 9, 0, 1) : 0;
+      const spin = this.pulledFor < DRAG_BRAKE.kicks ? 0 : clamp(input.steer, -1, 1) * CARVE.spin * clamp((flat - DRIFT.from) / 9, 0, 1);
+      const kick = spin + (this.pulledFor < DRAG_BRAKE.kicks ? clamp(input.steer, -1, 1) * dragging.kick * clamp((flat - DRIFT.from) / 9, 0, 1) : 0);
       ch.applyTorqueImpulse(scale(up, (kick - yawRate * (Math.abs(input.steer) < 0.1 ? DRAG_BRAKE.loose : DRAG_BRAKE.turning)) * inertia[1] * dt));
     }
 
@@ -892,6 +975,21 @@ export class CarModel {
       if (h.handbrake && flat > 4 && hits.some((x) => x)) ch.applyTorqueImpulse(scale(up, (DRIFT_SIGN * bodySlip * h.handbrake.back * 1.5 - (Math.abs(input.steer) < 0.1 ? yawRate * DRAG_BRAKE.swing : 0)) * (1 - 0.6 * Math.abs(input.steer)) * inertia[1] * dt));
     }
 
+    // And it goes where it points: the way it's going comes round to its nose.
+    if (h.handbrake && (dragging || this.catching > 0) && flat > DRIFT.end && hits.some((x) => x) && input.steer * bodySlip <= 0) {
+      const round = Math.min(Math.abs(bodySlip) * CARVE.pull, lerp(CARVE.most[0], CARVE.most[1], fast)) * -Math.sign(bodySlip);
+      const push = scale(cross(up, normalize(flatten(v, up))), round * flat * M);
+      own = add(own, push);
+      ch.applyImpulse(scale(push, dt), com);
+    }
+
+    if (this.pace.top !== null && !input.handbrake && this.hitFor <= 0 && along > 4 && hits.filter((x) => x).length > 2) {
+      const off = Math.max(0, Math.abs(bodySlip) - HOLD_ON.from);
+      const push = scale(cross(up, normalize(flatten(v, up))), -Math.sign(bodySlip) * Math.min(off * HOLD_ON.pull, HOLD_ON.most) * flat * M);
+      own = add(own, push);
+      ch.applyImpulse(scale(push, dt), com);
+    }
+
     this.own = scale(own, dt / M);
 
     // --- Aero: drag and downforce; and the tires' rolling resistance.
@@ -899,6 +997,11 @@ export class CarModel {
     const sp = length(vFlat);
     if (sp > 0.1) ch.applyImpulse(scale(vFlat, -h.aero.drag * sp * (2 - clamp(gas, 0, 1)) * dt), com);
     if (sp > 0.1 && hits.some((x) => x)) ch.applyImpulse(scale(normalize(vFlat), -Math.min(sp * M, STOPPING.roll * M * 9.81 * dt)), com);
+    // Turning hard costs a bit of speed.
+    if (h.handbrake && this.amount === 0 && !this.crashing && hits.some((x) => x)) {
+      const scrub = SCRUB.most * clamp((Math.abs(this.telemetry.accel.left) - SCRUB.from) / (SCRUB.full - SCRUB.from), 0, 1) * clamp((sp - SCRUB.above) / 6, 0, 1);
+      if (scrub > 0) ch.applyImpulse(scale(normalize(vFlat), -scrub * M * dt), com);
+    }
     if (h.aero.downforce > 0) ch.applyImpulse(scale(up, -h.aero.downforce * sp * sp * dt), com);
 
     // --- Drift help, or the stability assist.
@@ -908,7 +1011,7 @@ export class CarModel {
     const swing = Math.max(brakePedal, (1 - gas) * TURN_IN.coast) * h.assists.turnIn;
     let turnIn = 0;
     if (anyOn && this.amount === 0 && along > TURN_IN.from && swing > 0 && Math.abs(input.steer) > 0.1) {
-      turnIn = clamp(input.steer, -1, 1) * Math.min(TURN_IN.most, TURN_IN.accel / along);
+      turnIn = clamp(input.steer, -1, 1) * Math.min(TURN_IN.most, (TURN_IN.accel * sharp) / along);
       const short = turnIn - yawRate;
       if (Math.sign(short) === Math.sign(turnIn)) ch.applyTorqueImpulse(scale(up, short * TURN_IN.rate * swing * assist * izz * dt));
     }
@@ -923,7 +1026,7 @@ export class CarModel {
       if (opts.driftMode && gas > 0.1 && sp > 2) ch.applyImpulse(scale(normalize(vFlat), h.drift.keep * k * gas * M * dt), com);
     } else if (anyOn && along > 4 && h.assists.stability > 0) {
       // The turn the front wheels ask for, at most what the tires can hold; or the turn-in help's.
-      let wanted = clamp((along * Math.tan(steerAngle)) / this.ax.base, -(h.feel.corner * 9.81) / Math.max(along, 5), (h.feel.corner * 9.81) / Math.max(along, 5));
+      let wanted = clamp((along * Math.tan(steerAngle)) / this.ax.base, -(h.feel.corner * sharp * 9.81) / Math.max(along, 5), (h.feel.corner * sharp * 9.81) / Math.max(along, 5));
       if (Math.abs(turnIn) > Math.abs(wanted)) wanted = turnIn;
       const extra = yawRate - wanted;
       // Only take out spin the car didn't ask for.

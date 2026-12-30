@@ -48,6 +48,10 @@ export const PURSUIT = {
   /** It steers by its heading `settle` s on, as fast as it's turning now (counted up to `settleMost` rad/s). */
   settle: 0.15,
   settleMost: 1.5,
+  /** Changing lanes round something, over `dodgeFrom` m/s: it steers for how fast that has to turn it (full lock turns it about `turns` rad/s, for small turns), and `dodgeSure` more of what it's short of that. */
+  dodgeFrom: 7,
+  turns: 2.8,
+  dodgeSure: 0.6,
   /** Following a route: look-ahead (m) for steering, base plus seconds of speed, clamped (aiming further cut the corners across the sidewalks). */
   look: 6,
   lookPerSpeed: 0.5,
@@ -137,12 +141,12 @@ export const PURSUIT = {
  * behind, at the rear corners, beside the doors, or ahead. `SLOT` sets them: the doors
  * `door` m to the side and `doorBack` m back; the rear corners `rearSide` m to the side and
  * `rear` m back; two abreast behind, `behindSide` to the side; ahead `ahead` m plus
- * `aheadPerSpeed` s of the player's speed. `Fit`: pulled in `tight` for a strike, or well
- * clear ahead (`scout`), or out at the rear corners between plays (`wide`), or level with the player's nose to shut the next lane (`block`). While closing on a spot it steers for a point `steerAhead` m (at
+ * `aheadPerSpeed` s of the player's speed. `Fit`: pulled in `tight` for a strike, or in
+ * front with room between (`scout`), or well clear ahead behind those (`far`), or still a long way down the road, for the player to come up to (`lead`), or out at the rear corners between plays (`wide`), or level with the player's nose to shut the next lane (`block`). While closing on a spot it steers for a point `steerAhead` m (at
  * least, or half a second of speed) past it, so it runs alongside instead of cutting in.
  */
 export type SlotName = 'behind' | 'behind-left' | 'behind-right' | 'rear-left' | 'rear-right' | 'left' | 'right' | 'ahead' | 'ahead-left' | 'ahead-right';
-export type Fit = 'usual' | 'tight' | 'scout' | 'wide' | 'block' | 'wall' | 'wall3' | 'lean';
+export type Fit = 'usual' | 'tight' | 'scout' | 'far' | 'wide' | 'block' | 'wall' | 'wall3' | 'lean' | 'lead';
 
 /** `aheadSide`: how far to the side (m) the spots ahead-left and ahead-right are (`tight`: side by side). */
 export const SLOT = {
@@ -156,7 +160,9 @@ export const SLOT = {
   aheadPerSpeed: 0.6,
   aheadSide: 3.4,
   tight: { door: 2.7, rear: 4.3, rearSide: 2.1, ahead: 8, aheadPerSpeed: 0.35, aheadSide: 1.9 },
-  scout: { ahead: 24, aheadPerSpeed: 0.9 },
+  scout: { ahead: 13, aheadPerSpeed: 0.55 },
+  far: { ahead: 24, aheadPerSpeed: 0.9 },
+  lead: { ahead: 18, aheadPerSpeed: 0.7 },
   wide: { rear: 8.5, rearSide: 3.3 },
   block: { door: 3.1, doorBack: -1.8 },
   /** The rolling block: close in front, two abreast with no way between them, or three across a wide road. */
@@ -176,7 +182,7 @@ export function aheadSlot(slot: SlotName): boolean {
 export function slotOffset(slot: SlotName, speed: number, fit: Fit = 'usual', gap: number = PURSUIT.gap): [number, number] {
   const P = PURSUIT;
   const ahead = Math.max(0, speed);
-  const s = fit === 'tight' ? { ...SLOT, ...SLOT.tight } : fit === 'scout' ? { ...SLOT, ...SLOT.scout } : fit === 'wide' ? { ...SLOT, ...SLOT.wide } : fit === 'block' ? { ...SLOT, ...SLOT.block } : fit === 'wall' ? { ...SLOT, ...SLOT.wall } : fit === 'lean' ? { ...SLOT, ...SLOT.lean } : fit === 'wall3' ? { ...SLOT, ...SLOT.wall3 } : SLOT;
+  const s = fit === 'tight' ? { ...SLOT, ...SLOT.tight } : fit === 'scout' ? { ...SLOT, ...SLOT.scout } : fit === 'far' ? { ...SLOT, ...SLOT.far } : fit === 'lead' ? { ...SLOT, ...SLOT.lead } : fit === 'wide' ? { ...SLOT, ...SLOT.wide } : fit === 'block' ? { ...SLOT, ...SLOT.block } : fit === 'wall' ? { ...SLOT, ...SLOT.wall } : fit === 'lean' ? { ...SLOT, ...SLOT.lean } : fit === 'wall3' ? { ...SLOT, ...SLOT.wall3 } : SLOT;
   const side = slot.endsWith('left') ? 1 : slot.endsWith('right') ? -1 : 0;
   if (slot === 'left' || slot === 'right') return [-s.doorBack, side * s.door];
   if (aheadSlot(slot)) return [s.ahead + ahead * s.aheadPerSpeed, side * s.aheadSide];

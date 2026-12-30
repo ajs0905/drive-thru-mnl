@@ -10,7 +10,7 @@ import { useLoader, useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { COPS } from '../car/cops';
-import { prepareCarModel } from './carModel';
+import { prepareCopModel } from './copModel';
 import { CopSmoke } from './copSmoke';
 
 /** When it goes over them (ms after the drive is set up). */
@@ -20,7 +20,7 @@ export function WarmUp() {
   const { gl, scene, camera } = useThree();
   const gltf = useLoader(GLTFLoader, `${import.meta.env.BASE_URL}${COPS['patrol-sedan'].model}`);
   useEffect(() => {
-    const cop = prepareCarModel(gltf.scene);
+    const cop = prepareCopModel(gltf.scene);
     const smoke = new CopSmoke();
     cop.root.add(smoke.group);
     // After the rest of the drive is in the scene, and again once its slower models are.

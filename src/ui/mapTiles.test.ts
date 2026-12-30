@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toCanvas, type MapViewport } from './mapCanvas';
+import { edgeBy, toCanvas, type MapViewport } from './mapCanvas';
 import { inCoarse, levelFor, LEVELS, TILE, tileOffset, tilesInView } from './mapTiles';
 
 /** Where a tile pixel (u, v) lands with the transform MapTiles.draw sets up (canvas rotate, y down). */
@@ -65,5 +65,17 @@ describe('map tiles', () => {
       expect(hit, `corner ${q}`).toBe(true);
     }
     expect(tiles.length).toBeLessThan(Math.ceil((300 * Math.SQRT2) / (size * view.scale) + 2) ** 2);
+  });
+});
+
+describe('the edge on a tile', () => {
+  const edge: [number, number][] = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]];
+  it('is only drawn where it, or its shadow, is', () => {
+    expect(edgeBy(edge, 400, 400, 600, 600)).toBe('inside');
+    expect(edgeBy(edge, 1400, 400, 1600, 600)).toBe('outside');
+    expect(edgeBy(edge, 900, 400, 1100, 600)).toBe('near');
+    // Its shadow reaches 30 m in.
+    expect(edgeBy(edge, 800, 400, 975, 600)).toBe('near');
+    expect(edgeBy(edge, 800, 400, 965, 600)).toBe('inside');
   });
 });

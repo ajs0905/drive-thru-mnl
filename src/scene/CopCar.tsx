@@ -66,7 +66,7 @@
 import { useFrame, useLoader } from '@react-three/fiber';
 import { RigidBody, useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
-import { Frustum, LOD, Matrix4, Quaternion, Sphere, Vector3 } from 'three';
+import { Frustum, LOD, Matrix4, Quaternion, Sphere, Vector3, type PerspectiveCamera } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { COPS } from '../car/cops';
 import { lampFlash, sirenGlow, SIRENS } from '../car/sirens';
@@ -77,7 +77,8 @@ import type { GameSession } from '../game/session';
 import { COP_HP, smokeStage } from '../kamote/takedowns';
 import { type Unit } from '../kamote/units';
 import { flatten, onHills } from './hillShader';
-import { contactShadow, placeShadow, placeSunShadow, prepareCarModel, setBrakeLights, setLampFlash, setReverseLights, sitOnRoad, sunShadowMesh, updateHalos, updateSirens, type CarModel } from './carModel';
+import { contactShadow, placeShadow, placeSunShadow, setBrakeLights, setLampFlash, setReverseLights, sitOnRoad, sunShadowMesh, updateHalos, updateSirens, type CarModel } from './carModel';
+import { prepareCopModel, rest } from './copModel';
 import { CarSurroundings } from './carSurroundings';
 import { lampsOn } from './lightMaterials';
 import { setCarIndoor } from './carShine';
@@ -88,6 +89,9 @@ import { useRoadLightSlot } from './useRoadLightSlot';
 import { underDeck } from '../geometry/parkingDecks';
 import type { DriveSession } from './driveSession';
 import { CopSmoke } from './copSmoke';
+
+/** Within this far (m) of where the near model gives way to the far one, both are kept up to date. */
+const EITHER = 8;
 
 /** The car's body sits about this far (m) over the road it's on. */
 const BODY_ABOVE_GROUND = 0.6;
@@ -129,7 +133,7 @@ export function CopCar({
   const spec = COPS[unit.kind];
   const [nearGltf, farGltf] = useLoader(GLTFLoader, [spec.model, spec.farModel ?? spec.model].map((m) => `${import.meta.env.BASE_URL}${m}`));
   const { models, lod } = useMemo(() => {
-    const [near, far] = [nearGltf, farGltf].map((g) => sitOnRoad(prepareCarModel(g.scene, false, spec.blueSirens), OLD_PHYSICS ? null : spec));
+    const [near, far] = [nearGltf, farGltf].map((g) => sitOnRoad(prepareCopModel(g.scene, spec.blueSirens), OLD_PHYSICS ? null : spec));
     const l = onHills(new LOD());
     l.addLevel(near.root, 0);
     l.addLevel(far.root, nearest);
@@ -184,8 +188,13 @@ export function CopCar({
     const s = made.s;
     lod.getWorldPosition(at.cop);
     lod.getWorldQuaternion(at.quat);
+    // Only the model that shows, and both about where they swap.
+    const from = flatten(state.camera.position).distanceTo(at.cop) / (state.camera as PerspectiveCamera).zoom - nearest;
+    rest(models[0], from > EITHER);
+    rest(models[1], from < -EITHER);
+    const shown = from > EITHER ? models.slice(1) : from < -EITHER ? models.slice(0, 1) : models;
     const wheels = spec.wheels.map((_, i) => made.drawnWheel(i));
-    for (const m of models) {
+    for (const m of shown) {
       spec.wheels.forEach((w, i) => {
         const node = m.wheels[w.name];
         node.position.y = wheels[i].y;
@@ -216,7 +225,7 @@ export function CopCar({
     const braking = s.drive.braking && !reversing && !dark;
     // The head and tail lamps flash with the light bar, a side at a time.
     lampFlash(flashTime, lights && !reduceFlashing, braking, flash);
-    for (const m of models) {
+    for (const m of shown) {
       updateSirens(m, glow);
       setBrakeLights(m, braking);
       setReverseLights(m, reversing);

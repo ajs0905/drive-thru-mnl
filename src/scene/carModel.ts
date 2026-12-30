@@ -355,9 +355,11 @@ function setHalo(sprite: Sprite, size: number, opacity: number, aspect = 1) {
   sprite.visible = opacity > 0.01;
 }
 
-/** Pitch and roll of the body (radians; see car/bodyMotion.ts). */
-export function poseBody(model: CarModel, pitch: number, roll: number) {
+/** Pitch and roll of the body (radians; see car/bodyMotion.ts), and how far it's lifted off its wheels (m; car/archRoom.ts). */
+export function poseBody(model: CarModel, pitch: number, roll: number, up = 0) {
   model.body.rotation.set(pitch, 0, roll);
+  const rest: number = (model.body.userData.restY ??= model.body.position.y);
+  model.body.position.y = rest + up;
 }
 
 /** The lamps' glow textures, made once for every car (a cop coming in mid-chase made its own, and sent them to the graphics card, four times over). */
@@ -409,13 +411,16 @@ export function flareTexture(height = 32): DataTexture {
   return tex;
 }
 
+/** A sprite's last line, drawn `HALO.toward` meters closer to the camera. */
+export const TOWARD_CAMERA = `mvPosition.xyz += normalize( - mvPosition.xyz ) * min( ${HALO.toward.toFixed(2)}, 0.5 * length( mvPosition.xyz ) );
+gl_Position = projectionMatrix * mvPosition;`;
+
 /** A halo material drawn HALO.toward meters closer to the camera than it is (same spot on screen). */
 function towardCamera(material: SpriteMaterial): SpriteMaterial {
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       'gl_Position = projectionMatrix * mvPosition;',
-      `mvPosition.xyz += normalize( - mvPosition.xyz ) * min( ${HALO.toward.toFixed(2)}, 0.5 * length( mvPosition.xyz ) );
-gl_Position = projectionMatrix * mvPosition;`,
+      TOWARD_CAMERA,
     );
   };
   material.customProgramCacheKey = () => 'halo-toward-camera';

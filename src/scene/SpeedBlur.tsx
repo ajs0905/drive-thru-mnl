@@ -29,7 +29,7 @@ import { NITRO_BLUR, nitroBlur, SPEED_BLUR, speedBlurAmount } from '../car/speed
 import type { DriveSession } from './driveSession';
 import { SpeedBlurShader } from './speedBlurShader';
 
-export function SpeedBlur({ speed, fast = true, nitro }: { speed: RefObject<number>; /** The blur at speed (a quality setting); off, only a burn's. */ fast?: boolean; /** The car's nitro, if it has any (the drive session's). */ nitro?: DriveSession['nitro'] }) {
+export function SpeedBlur({ speed, fast = true, session, nitro }: { speed: RefObject<number>; /** The blur at speed (a quality setting); off, only a burn's. */ fast?: boolean; /** With `fast`: a little more as another car goes by close (its `passing`). */ session?: DriveSession; /** The car's nitro, if it has any (the drive session's). */ nitro?: DriveSession['nitro'] }) {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
@@ -68,7 +68,7 @@ export function SpeedBlur({ speed, fast = true, nitro }: { speed: RefObject<numb
   }, [gl, built]);
 
   // Priority 1: this draws the frame instead of the renderer's automatic draw.
-  useFrame((_, dt) => drawFrame(built, speed.current ?? 0, fast, nitro?.show ?? 0, dt, gl, scene, camera), 1);
+  useFrame((_, dt) => drawFrame(built, speed.current ?? 0, fast, nitro?.show ?? 0, fast ? (session?.passing ?? 0) : 0, dt, gl, scene, camera), 1);
   return null;
 }
 
@@ -83,12 +83,12 @@ interface Built {
   shown: { strength: number };
 }
 
-/** Draws one frame: the scene, then the blur over its edges when it shows, or `burn` of a nitro burn's (0 to 1). */
-function drawFrame(built: Built, speed: number, fast: boolean, burn: number, dt: number, gl: WebGLRenderer, scene: Scene, camera: Camera) {
+/** Draws one frame: the scene, then the blur over its edges when it shows, or `burn` of a nitro burn's (0 to 1); `passing`, more of it as a car goes by. */
+function drawFrame(built: Built, speed: number, fast: boolean, burn: number, passing: number, dt: number, gl: WebGLRenderer, scene: Scene, camera: Camera) {
   gl.render(scene, camera);
   const shown = built.shown;
   shown.strength += ((fast ? speedBlurAmount(speed) : 0) - shown.strength) * Math.min(1, SPEED_BLUR.rate * dt);
-  const strength = Math.max(shown.strength, nitroBlur(speed, burn));
+  const strength = Math.max(shown.strength + passing, nitroBlur(speed, burn));
   if (strength < 0.002) return;
   const size = gl.getDrawingBufferSize(built.size);
   if (!built.texture || built.texture.image.width !== size.x || built.texture.image.height !== size.y) {

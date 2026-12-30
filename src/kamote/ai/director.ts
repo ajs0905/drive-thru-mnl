@@ -5,6 +5,7 @@
  *
  * **Who stands where** (`handOut`): one right behind the player, one at each side and up to
  * two ahead (by level: `flankers`, `scouts`); that's everyone who comes close between plays.
+ * From level 3 one or two more keep further ahead (`van`), whatever play is on.
  * Those beside and ahead keep their job for `stick` s or more (`standing`). The rest hang back
  * in support, in rows of two along the line the player drove (`trail`), and take a closer
  * cop's place when it drops out or is in a play.
@@ -171,6 +172,10 @@ export const DIRECTOR = {
   /** After a play that never came off, the next one is tried this soon (s; `againHot`, where they close in in a hurry); after a miss, this share of the calm. */
   again: 1.5,
   againHot: 0.7,
+  /** One further down the player's road than `from` m (once it is, until it's nearer than `to`), within `side` of a straight line there: it drives on ahead of them, slower, until they've come up. */
+  leads: { from: 90, to: 55, side: 0.35 },
+  /** With the player over `over` m/s nobody gets past them: a place ahead only goes to a cop less than `by` m behind their nose. */
+  passing: { over: 30, by: 12 },
   /** The cops ahead of the player are this far along their way again (m): left behind. */
   lost: -10,
   missed: 0.8,
@@ -287,6 +292,8 @@ export class Director {
   way = 0;
   /** The jobs between plays, by name: who has each, since when (s). */
   private readonly jobs = new Map<string, { id: number; since: number }>();
+  /** The ones far down the player's road, and the side each keeps to (`DIRECTOR.leads`). */
+  private readonly leading = new Map<number, SlotName>();
   /** The cops in support, in the order they stand behind the player. */
   private order: number[] = [];
   private clock = 0;
@@ -326,6 +333,7 @@ export class Director {
     this.play = this.setup = null;
     this.last = this.lastSet = null;
     this.jobs.clear();
+    this.leading.clear();
     this.time0 = false;
     this.parts.clear();
     this.resting.clear();
@@ -824,6 +832,18 @@ export class Director {
   private standing(rest: Map<number, DirectorCop>, w: DirectorWorld, L: LevelTactics, set: (id: number, part: Partial<Part>) => void) {
     const D = DIRECTOR;
     const player = { ...w.player, heading: this.way };
+    // Way down the road already: on ahead of the player until they've come up.
+    for (const c of [...rest.values()]) {
+      const f = frame(player, c.p);
+      if (f.along < (this.leading.has(c.id) ? D.leads.to : D.leads.from) || Math.abs(f.left) > f.along * D.leads.side) {
+        this.leading.delete(c.id);
+        continue;
+      }
+      const side = this.leading.get(c.id) ?? ([...this.leading.values()].filter((s) => s === 'ahead-left').length * 2 > this.leading.size ? 'ahead-right' : 'ahead-left');
+      this.leading.set(c.id, side);
+      set(c.id, { slot: side, fit: 'lead' });
+      rest.delete(c.id);
+    }
     const busy = this.play ? this.play.cops.map((c) => c.slot) : [];
     // The one nearest behind stays the lead.
     const lead = busy.some((s) => s.startsWith('behind')) ? undefined : this.order.find((id) => rest.has(id));
@@ -837,10 +857,13 @@ export class Director {
       for (const i of sides.slice(0, L.flankers)) wanted.push({ name: `side${i}`, ahead: false, part: L.doors && this.room[i] >= D.flank ? { slot: i ? 'right' : 'left', fit: shutting ? 'block' : L.leans && !this.sparing ? 'lean' : 'usual', firm: L.leans } : { slot: i ? 'rear-right' : 'rear-left', fit: 'wide' } });
     }
     if (!busy.some(aheadSlot)) for (let i = 0; i < L.scouts; i++) wanted.push({ name: `ahead${i}`, ahead: true, part: { slot: i ? 'ahead-right' : 'ahead-left', fit: 'scout' } });
+    // Further ahead there's room whatever play is on, with the cops for it: the place right behind the player comes first.
+    const spare = rest.size - wanted.length - (busy.some((s) => s.startsWith('behind')) ? 0 : 1);
+    for (let i = 0; i < Math.min(L.van ?? 0, spare); i++) wanted.push({ name: `van${i}`, ahead: true, part: { slot: i ? 'ahead-right' : 'ahead-left', fit: 'far' } });
     // The first side, then the first ahead, and so on.
     wanted.sort((a, b) => Number(a.name.slice(-1)) - Number(b.name.slice(-1)) || Number(a.ahead) - Number(b.ahead));
     const names = new Set(wanted.map((j) => j.name));
-    for (const name of this.jobs.keys()) if (!names.has(name) && !this.play) this.jobs.delete(name);
+    for (const name of this.jobs.keys()) if (!names.has(name) && (!this.play || name.startsWith('van'))) this.jobs.delete(name);
     const taken = new Set([...this.jobs].filter(([name, j]) => names.has(name) && rest.has(j.id)).map(([, j]) => j.id));
     for (const job of wanted) {
       const at = slotPoint(job.part.slot!, player, job.part.fit);
@@ -855,13 +878,15 @@ export class Director {
       let has = this.jobs.get(job.name);
       const holder = has && rest.get(has.id);
       const most = job.ahead ? D.off.scout : D.off.side;
-      if (has && (!holder || frame(player, holder.p).d > most)) {
+      // (Whoever's getting past in a slingshot has it all the same.)
+      const can = (c: DirectorCop) => !job.ahead || player.speed < D.passing.over || c.id === this.sling?.id || frame(player, c.p).along > -D.passing.by;
+      if (has && (!holder || frame(player, holder.p).d > most || !can(holder))) {
         if (holder) taken.delete(holder.id);
         this.jobs.delete(job.name);
         has = undefined;
       }
       if (!has || this.clock - has.since > D.stick) {
-        const free = [...rest.values()].filter((c) => !taken.has(c.id) && c.id !== lead && !(job.ahead && c.suv) && frame(player, c.p).d < most * 0.85).sort((a, b) => cost(a) - cost(b))[0];
+        const free = [...rest.values()].filter((c) => !taken.has(c.id) && c.id !== lead && !(job.ahead && c.suv) && can(c) && frame(player, c.p).d < most * 0.85).sort((a, b) => cost(a) - cost(b))[0];
         if (free && (!has || cost(free) + D.better < cost(rest.get(has.id)!))) {
           if (has) taken.delete(has.id);
           this.jobs.set(job.name, (has = { id: free.id, since: this.clock }));

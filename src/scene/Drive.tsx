@@ -250,7 +250,7 @@ export default function Drive({
       {game && <RunMarkers game={game} />}
       {game && map.dressing && <SignalLights game={game} pieces={map.dressing} near={signalsNear} paused={paused} knock={props?.knock} knockPoses={props?.knockPoses} />}
       {game && session && traffic > 0 && <Traffic game={game} map={map} count={traffic} near={trafficNear} car={carBody} session={session} walls={walls} shades={shades} spray={roadLights.spray} />}
-      {(speedBlur || (nitro && !reduceFlashing)) && <SpeedBlur speed={speed} fast={speedBlur} nitro={nitro && !reduceFlashing ? session?.nitro : undefined} />}
+      {(speedBlur || (nitro && !reduceFlashing)) && <SpeedBlur speed={speed} fast={speedBlur} session={session} nitro={nitro && !reduceFlashing ? session?.nitro : undefined} />}
       <Suspense fallback={null}>
         <WarmUp />
       </Suspense>

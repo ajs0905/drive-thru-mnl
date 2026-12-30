@@ -20,6 +20,8 @@ The brake pedal no longer spins them either (`STRAIGHT_BRAKES`): past 8 degrees 
 
 The cops keep the old brakes and handbrake: their U-turns are tuned on them.
 
+Since 2026-12-30 it also turns the way the car goes, not only its nose (`CARVE`): the nose came round but the car slid on straight ahead, and pulling the handbrake turned it less than not pulling it.
+
 ## Consequences
 
 - Held for a second at 70 to 110 km/h, over the eight cars: 35 to 47 km/h lost (23 to 34 before), and straight again 0.2 to 0.5 s after letting go (0.5 to 1.3 before).

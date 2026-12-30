@@ -8,7 +8,7 @@
  * moved and faded by its shader, so a long drift costs the same as a short one, and nothing is drawn
  * when there's nothing to see.
  */
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, Vector3, type Object3D, type Sprite } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Quaternion, ShaderMaterial, Vector3, Vector4, type Object3D, type Sprite } from 'three';
 import type { Vec3 } from '../car/chaseCamera';
 import { flame, glow, light, textures } from './flame';
 import { HILL_GLSL, HILL_UNIFORMS } from './hillShader';
@@ -29,6 +29,8 @@ export const CAR_FX = {
    * one goes past the camera in `blur` s (from, to). They last `life` s (from, to).
    */
   sparks: { kept: 2200, perMeter: 62, from: 2.5, most: 30, burst: 220, rub: 0.6, dots: 0.3, blur: [0.028, 0.068], life: { streak: [0.13, 0.33], dot: [0.25, 0.65] } },
+  /** Hitting a prop: sparks from this fast (m/s), how many (from there to `fast`), and how long (s) until the same one sparks again. */
+  props: { from: 4, fast: 28, burst: [40, 150], again: 0.8 },
   /** The scratch it leaves on a wall: pieces kept, each this long (m), how wide (m), and how strong at most. */
   scratch: { pieces: 260, step: 0.3, wide: 0.24, dark: 0.75, stay: 16, fade: 8 },
 };
@@ -62,6 +64,8 @@ export interface SlideInput {
   slipping: boolean;
   gas: number;
   handbrake: boolean;
+  /** Pulling this hard to a side (m/s^2, unsigned): the tires of a car turning hard leave marks. */
+  turning?: number;
 }
 
 /** What one wheel's slide leaves. */
@@ -73,8 +77,12 @@ export function slideOf(w: SlideInput, out: Slide): Slide {
   const locked = !w.front && w.handbrake ? ramp(3, 8, w.speed) * 0.8 : 0;
   const brake = Math.min(1, w.brake * 1.5) * ramp(7.5, 11, w.slowing) * ramp(2, 7, w.speed);
   const spin = w.slipping && w.gas > 0.5 ? 1 - ramp(9, 16, w.speed) : 0;
-  out.mark = Math.min(1, Math.max(side, locked, brake * 0.75, spin * 0.8));
-  out.smoke = Math.min(1, Math.max(side * ramp(3, 11, w.speed), locked * 0.5, brake * 0.3, spin * 0.7));
+  // Turning hard, from the speed of a corner up: dark lines, and a wisp of smoke off the back tires in the hardest ones.
+  const pull = w.turning ?? 0;
+  const turn = ramp(14, 23, pull) * ramp(9, 14, w.speed) * (w.front ? 0.6 : 0.85);
+  const wisp = w.front ? 0 : ramp(23, 31, pull) * ramp(11, 17, w.speed) * 0.35;
+  out.mark = Math.min(1, Math.max(side, locked, brake * 0.75, spin * 0.8, turn));
+  out.smoke = Math.min(1, Math.max(side * ramp(3, 11, w.speed), locked * 0.5, brake * 0.3, spin * 0.7, wisp));
   if (w.front) out.smoke *= 0.4;
   return out;
 }
@@ -335,11 +343,13 @@ class Sparks {
   private readonly place: InstancedBufferAttribute;
   private readonly flow: InstancedBufferAttribute;
   private readonly floor: InstancedBufferAttribute;
-  private readonly uniforms = { ...HILL_UNIFORMS, clock: { value: 0 }, going: { value: new Vector3() } };
+  /** `car`: its middle (x, z) and the way it points; `body`: its half width and half length. Sparks off its nose never show through it. */
+  private readonly uniforms = { ...HILL_UNIFORMS, clock: { value: 0 }, going: { value: new Vector3() }, car: { value: new Vector4(0, 0, 0, 1) }, body: { value: new Vector3() } };
   private next = 0;
   private until = 0;
 
-  constructor() {
+  constructor(half: readonly [number, number]) {
+    this.uniforms.body.value.set(half[0], half[1], 0);
     const S = CAR_FX.sparks;
     const n = S.kept;
     const quad = lightQuad();
@@ -348,7 +358,7 @@ class Sparks {
     g.setAttribute('position', quad.getAttribute('position'));
     this.place = new InstancedBufferAttribute(new Float32Array(n * 4).fill(-100), 4);
     this.flow = new InstancedBufferAttribute(new Float32Array(n * 4).fill(0.1), 4);
-    this.floor = new InstancedBufferAttribute(new Float32Array(n), 1);
+    this.floor = new InstancedBufferAttribute(new Float32Array(n * 2), 2);
     g.setAttribute('place', this.place);
     g.setAttribute('flow', this.flow);
     g.setAttribute('road', this.floor);
@@ -362,9 +372,11 @@ class Sparks {
 ${HILL_GLSL}
 attribute vec4 place;
 attribute vec4 flow;
-attribute float road;
+attribute vec2 road;
 uniform float clock;
 uniform vec3 going;
+uniform vec4 car;
+uniform vec3 body;
 varying vec2 vAt;
 varying float vAge;
 varying float vDot;
@@ -373,8 +385,13 @@ vec3 way(float t) {
   // Thrown, falling, slowed by the air, up again off the road.
   float d = (1.0 - exp(-t * 1.6)) / 1.6;
   vec3 p = place.xyz + flow.xyz * d - vec3(0.0, 4.9 * t * t, 0.0);
-  if (p.y < road) p.y = road + min(0.5, (road - p.y) * 0.35);
+  if (p.y < road.x) p.y = road.x + min(0.5, (road.x - p.y) * 0.35);
   return p;
+}
+// Behind its nose and no wider than the car: in it, or gone through it.
+bool through(vec2 p) {
+  vec2 d = p - car.xy;
+  return dot(d, car.zw) < body.y - 0.12 && abs(d.x * car.w - d.y * car.z) < body.x + 0.03;
 }
 void main() {
   float t = clock - place.w;
@@ -386,6 +403,7 @@ void main() {
   if (vAge < 0.0 || vAge > 1.0) return;
   float own = fract(place.x * 13.7 + place.z * 7.3 + place.w * 91.0);
   vec3 head = way(t);
+  if (road.y > 0.5 && through(head.xz)) return;
   float up = hillAt(head.xz);
   vec4 b = viewMatrix * vec4(head + vec3(0.0, up, 0.0), 1.0);
   vec4 mv;
@@ -396,7 +414,9 @@ void main() {
   } else {
     // A streak: where it was a moment ago, as the camera going along with the car saw it.
     float ago = min(t, mix(${S.blur[0].toFixed(3)}, ${S.blur[1].toFixed(3)}, own));
-    vec4 a = viewMatrix * vec4(way(t - ago) + going * ago + vec3(0.0, up, 0.0), 1.0);
+    vec3 tail = way(t - ago) + going * ago;
+    if (road.y > 0.5 && through(tail.xz)) return;
+    vec4 a = viewMatrix * vec4(tail + vec3(0.0, up, 0.0), 1.0);
     // Cut where it goes past the camera.
     const float NEAR = -0.7;
     if (a.z > NEAR && b.z > NEAR) return;
@@ -445,8 +465,9 @@ void main() {
     this.mesh.renderOrder = 5;
   }
 
-  /** The car goes (vx, vz) now, and the camera with it. */
-  tick(time: number, vx: number, vz: number) {
+  /** The car goes (vx, vz) now, and the camera with it; it's at (x, z), pointing (fx, fz). */
+  tick(time: number, vx: number, vz: number, x: number, z: number, fx: number, fz: number) {
+    this.uniforms.car.value.set(x, z, fx, fz);
     this.uniforms.clock.value = time;
     this.mesh.visible = time < this.until;
     this.uniforms.going.value.set(vx, 0, vz);
@@ -466,7 +487,30 @@ void main() {
       const back = Math.random();
       this.place.setXYZW(i, x + lx * back + r() * 0.1, y + r() * 0.5, z + lz * back + r() * 0.1, time - Math.random() * 0.016);
       this.flow.setXYZW(i, vx * share + nx * off + r() * side, (dot ? 0.8 : -0.3) + Math.random() * (dot ? 3.4 : 3.6) * Math.sqrt(wild), vz * share + nz * off + r() * side, dot ? -between(CAR_FX.sparks.life.dot) : between(CAR_FX.sparks.life.streak));
-      this.floor.setX(i, road);
+      this.floor.setXY(i, road, 0);
+    }
+    this.place.needsUpdate = this.flow.needsUpdate = this.floor.needsUpdate = true;
+    this.until = time + CAR_FX.sparks.life.dot[1];
+  }
+
+  /**
+   * `n` of them off something the car drove into at (x, y, z), going (vx, vz): a fan along the
+   * car's skin there, to both sides of the point (ax, az: along the skin), out from the car
+   * (ox, oz) and up, most of them kept up with the car, so they go round it and not through it.
+   */
+  fan(n: number, x: number, y: number, z: number, ax: number, az: number, ox: number, oz: number, road: number, vx: number, vz: number, hard: number, time: number) {
+    const r = () => Math.random() - 0.5;
+    for (let k = 0; k < n; k++) {
+      const i = this.next;
+      this.next = (i + 1) % CAR_FX.sparks.kept;
+      const dot = Math.random() < 0.45;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const across = side * (1.5 + Math.random() * (dot ? 6 : 9)) * (0.7 + 0.6 * hard);
+      const out = 0.5 + Math.random() * 3.5;
+      const keep = 0.72 + Math.random() * 0.36;
+      this.place.setXYZW(i, x + ax * side * Math.random() * 0.35, y + r() * 0.35, z + az * side * Math.random() * 0.35, time - Math.random() * 0.016);
+      this.flow.setXYZW(i, vx * keep + ax * across + ox * out, 0.6 + Math.random() * 4.2, vz * keep + az * across + oz * out, dot ? -between(CAR_FX.sparks.life.dot) : between(CAR_FX.sparks.life.streak));
+      this.floor.setXY(i, road, 1);
     }
     this.place.needsUpdate = this.flow.needsUpdate = this.floor.needsUpdate = true;
     this.until = time + CAR_FX.sparks.life.dot[1];
@@ -493,11 +537,15 @@ export interface Scrape {
   sz: number;
   /** It's a wall (or anything else that never moves), on the car's left or right. */
   wall: boolean;
+  /** It's a prop it knocks over (its body's handle), or null. */
+  prop: number | null;
   left: boolean;
 }
 
 /** What the car says each frame. */
 export interface CarFxFrame {
+  /** Pulling this hard to a side (m/s^2, unsigned). */
+  turning: number;
   dt: number;
   speed: number;
   slip: number;
@@ -527,7 +575,12 @@ export class CarFx {
   /** One for each side of the car. */
   private readonly scratches = new Marks(2, CAR_FX.scratch, 'vec3(0.55, 0.54, 0.52)', SCRATCHES);
   private readonly smoke = new Smoke();
-  private readonly sparks = new Sparks();
+  private readonly sparks: Sparks;
+  private readonly body: Object3D;
+  private readonly turn = new Quaternion();
+  private readonly ahead = new Vector3();
+  /** How it goes (m/s), as of the last frame. */
+  private readonly going = { x: 0, z: 0 };
   private readonly wheels: FxWheel[];
   private readonly pipes: { fire: Mesh; core: Mesh; glow: Sprite }[];
   private readonly shapes: BufferGeometry[];
@@ -546,12 +599,16 @@ export class CarFx {
   /** Each side's scratch: how high it runs, and whether it's being made now. */
   private readonly height = [0, 0];
   private readonly lined = [false, false];
+  /** Props hit lately, and when. */
+  private readonly knocked = new Map<number, number>();
 
   /** With Reduce flashing on: no backfire, and the hot spot doesn't flicker. */
   private readonly calm: boolean;
 
-  /** `pipes` in the body's frame; `size`: the backfire's (0: none). */
-  constructor(body: Object3D, wheels: FxWheel[], pipes: Vec3[], size: number, calm = false) {
+  /** `pipes` in the body's frame; `size`: the backfire's (0: none); `half`: the car's half width and half length (m). */
+  constructor(body: Object3D, wheels: FxWheel[], pipes: Vec3[], size: number, half: readonly [number, number], calm = false) {
+    this.body = body;
+    this.sparks = new Sparks(half);
     this.calm = calm;
     this.wheels = wheels;
     this.last = wheels.map(() => ({ x: 0, y: 0, z: 0, ago: 9 }));
@@ -601,11 +658,15 @@ export class CarFx {
     this.marks.tick(this.time);
     this.scratches.tick(this.time);
     this.smoke.tick(this.time);
-    this.sparks.tick(this.time, f.vx, f.vz);
+    this.body.getWorldPosition(this.at);
+    this.body.getWorldQuaternion(this.turn);
+    this.ahead.set(0, 0, 1).applyQuaternion(this.turn).setY(0).normalize();
+    this.sparks.tick(this.time, f.vx, f.vz, this.at.x, this.at.z, this.ahead.x, this.ahead.z);
+    [this.going.x, this.going.z] = [f.vx, f.vz];
     const S = CAR_FX.smoke;
     this.wheels.forEach((w, i) => {
       const y = w.ground();
-      const s = slideOf({ speed: f.speed, slip: f.slip, slowing: f.slowing, brake: f.brake, front: w.front, contact: w.contact() && y !== null, slipping: w.slipping(), gas: f.gas, handbrake: f.handbrake }, this.slide);
+      const s = slideOf({ speed: f.speed, slip: f.slip, slowing: f.slowing, brake: f.brake, front: w.front, contact: w.contact() && y !== null, slipping: w.slipping(), gas: f.gas, handbrake: f.handbrake, turning: f.turning }, this.slide);
       w.node.getWorldPosition(this.at);
       this.marks.touch(i, this.at.x, (y ?? this.at.y) + 0.012, this.at.z, s.mark * (1 - f.wet), this.time);
       const thick = s.smoke * (1 - f.wet);
@@ -651,7 +712,13 @@ export class CarFx {
     const S = CAR_FX.sparks;
     const on = [false, false];
     const road = this.wheels[0].ground() ?? this.at.y - 0.3;
+    let cars = 0;
+    for (const t of touches) if (t.prop === null) cars++;
     for (const t of touches) {
+      if (t.prop !== null) {
+        this.knock(t, road);
+        continue;
+      }
       const v = Math.max(Math.hypot(t.vx, t.vz), t.wall ? 0 : t.going * S.rub);
       const side = t.left ? 0 : 1;
       if (t.wall && v > 1.5 && !on[side]) {
@@ -662,8 +729,8 @@ export class CarFx {
         this.scratches.touch(side, t.x + t.nx * 0.03, this.height[side], t.z + t.nz * 0.03, ramp(1.5, 7, v), this.time, true);
       }
       if (v < S.from && !burst) continue;
-      this.owed += (v * dt * S.perMeter) / touches.length;
-      const n = burst ? Math.ceil(S.burst / touches.length) : Math.min(S.most, Math.floor(this.owed));
+      this.owed += (v * dt * S.perMeter) / cars;
+      const n = burst ? Math.ceil(S.burst / cars) : Math.min(S.most, Math.floor(this.owed));
       this.owed = burst ? 0 : Math.max(0, Math.min(this.owed - n, 1));
       if (n > 0) {
         // From the front of what touches to the back of it, about as high as the doors.
@@ -682,6 +749,18 @@ export class CarFx {
         this.scratches.lift(side);
         this.lined[side] = false;
       }
+  }
+
+  /** It drove into a prop: one burst where they meet, out to the sides and up. */
+  private knock(t: Scrape, road: number) {
+    const P = CAR_FX.props;
+    const last = this.knocked.get(t.prop!);
+    this.knocked.set(t.prop!, this.time);
+    if (this.knocked.size > 40) for (const [k, at] of this.knocked) if (this.time - at > P.again) this.knocked.delete(k);
+    if (t.going < P.from || (last !== undefined && this.time - last < P.again)) return;
+    const hard = ramp(P.from, P.fast, t.going);
+    const y = Math.max(t.sy, road + 0.4);
+    this.sparks.fan(Math.round(P.burst[0] + (P.burst[1] - P.burst[0]) * hard), t.sx - t.nx * 0.08, y, t.sz - t.nz * 0.08, -t.nz, t.nx, -t.nx, -t.nz, road, this.going.x, this.going.z, hard, this.time);
   }
 
   dispose() {

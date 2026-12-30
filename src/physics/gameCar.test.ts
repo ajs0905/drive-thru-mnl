@@ -182,7 +182,89 @@ function makeCop(player: keyof typeof PLAYER_CARS, level: number, weight: number
   return { world, body, car, maxTilt: 0, maxImpact: 0 };
 }
 
+describe('turning (the player: every car was too hard to turn, even on the handbrake)', () => {
+  const way = (run: Run) => (Math.atan2(run.body.linvel().x, run.body.linvel().z) * 180) / Math.PI;
+  const IDS = Object.keys(PLAYER_CARS) as (keyof typeof PLAYER_CARS)[];
+
+  it('turns every car hard with the gas held, flat on its wheels and never taken for a crash', () => {
+    for (const id of IDS) {
+      const run = makeCar(100 / 3.6, undefined, id);
+      drive(run, { throttle: 1, steer: 1 }, 1);
+      expect(way(run), id).toBeGreaterThan(id === 'jeepney' || id === 'fb-van' ? 27 : 39);
+      drive(run, { throttle: 1, steer: -1 }, 1);
+      expect(run.maxTilt, id).toBeLessThan(8);
+      expect(run.car.drive.impacts, id).toBe(0);
+    }
+  });
+
+  it('comes round on the handbrake: the way it goes, not only its nose', () => {
+    for (const id of IDS) {
+      const [free, pulled] = [makeCar(110 / 3.6, undefined, id), makeCar(110 / 3.6, undefined, id)];
+      drive(free, { throttle: 1, steer: 1 }, 1);
+      drive(pulled, { throttle: 1, steer: 1, handbrake: true }, 1);
+      expect(way(pulled), id).toBeGreaterThan(way(free) * 1.2);
+    }
+  });
+
+  it('has some weight: the turn builds up while it is held, eases off after, and a short press is a good deal less of it', () => {
+    for (const id of IDS) {
+      const run = makeCar(105 / 3.6, undefined, id);
+      const yaw = () => (run.body.angvel().y * 180) / Math.PI;
+      drive(run, { throttle: 1, steer: 1 }, 0.1);
+      const [soon, turned] = [yaw(), way(run)];
+      // It answers at once, but not with all it has.
+      expect(soon, id).toBeGreaterThan(6);
+      drive(run, { throttle: 1, steer: 1 }, 0.3);
+      const pressed = way(run) - turned;
+      drive(run, { throttle: 1, steer: 1 }, 0.5);
+      const held = yaw();
+      expect(soon, id).toBeLessThan(held * 0.45);
+      expect(pressed, id).toBeLessThan(20);
+      drive(run, { throttle: 1 }, 0.1);
+      expect(yaw(), id).toBeGreaterThan(held * 0.25);
+      drive(run, { throttle: 1 }, 0.4);
+      expect(Math.abs(yaw()), id).toBeLessThan(6);
+    }
+  });
+
+  it('turns in at once at the speed of a corner', () => {
+    for (const id of IDS) {
+      const at = (kmh: number) => {
+        const run = makeCar(kmh / 3.6, undefined, id);
+        const from = way(run);
+        drive(run, { throttle: 0.3, steer: 1 }, 0.4);
+        return way(run) - from;
+      };
+      expect(at(65), id).toBeGreaterThan(at(110) * 1.2);
+    }
+  });
+
+  it('keeps a quick tap of the steering a small correction', () => {
+    for (const id of IDS) {
+      const run = makeCar(140 / 3.6, undefined, id);
+      drive(run, { throttle: 1, steer: 1 }, 0.13);
+      drive(run, { throttle: 1 }, 1);
+      expect(way(run), id).toBeLessThan(9);
+      expect(Math.abs(run.body.angvel().y), id).toBeLessThan(0.05);
+    }
+  });
+});
+
 describe('the cops on the new car model', () => {
+  it('a cop thrown sideways gets hold again at once, unless it was hit', () => {
+    const slid = (hit: boolean) => {
+      const run = makeCop('supercar', 4, WEIGHT.base);
+      drive(run, { throttle: 1 }, 3);
+      const v = run.body.linvel();
+      if (hit) run.car.model.knocked(0.3);
+      run.body.setLinvel({ x: v.z * 0.5, y: v.y, z: v.z * 0.85 }, true);
+      drive(run, { throttle: 0.5 }, 0.3);
+      return Math.abs(run.car.model.telemetry.slip);
+    };
+    expect(slid(false)).toBeLessThan(0.12);
+    expect(slid(true)).toBeGreaterThan(slid(false) * 1.5);
+  });
+
   it('a cop at a chase\'s pace pulls away from the car it chases, Hot Hatch or Supercar, more at a higher level', () => {
     for (const player of ['hot-hatch', 'supercar'] as const) {
       const theirs = drive(makeCar(0, undefined, player), { throttle: 1 }, 5);

@@ -75,8 +75,8 @@ export const ASIDE = { faster: 11, wide: 5, before: 3, late: 1.1, pace: 9 };
 /** Stopping in front of the player: from level `track` on it keeps to their line while it's over `least` m/s. */
 const BLOCK = { track: 3, least: 2.5 };
 
-/** Leading a rolling block in (`lead`): from `from` m ahead, up to this share slower than the player, picking up speed at `pull` m/s^2, never under `least` m/s. */
-const LEAD = { from: 40, slower: 0.5, least: 8, pull: 3 };
+/** Leading a rolling block in (`lead`): from `from` m ahead, up to this share slower than the player (`wayOff`: one alone, still a long way down the road), picking up speed at `pull` m/s^2, never under `least` m/s. */
+const LEAD = { from: 40, slower: 0.5, wayOff: 0.78, least: 8, pull: 3 };
 
 /** A cop's situation this step: itself and the player, and where it is in the player's frame. */
 interface Situation {
@@ -280,11 +280,11 @@ const aside: Action = {
 /** Well ahead of the player with a part in a rolling block: on down its road, slower than them, until they've come up. */
 const lead: Action = {
   name: 'lead',
-  wants: (s) => (s.road && s.fit !== 'scout' && s.fit !== 'usual' && s.along > LEAD.from && s.along > s.gap * 0.7 && Math.cos(s.cop.heading - s.player.heading) > 0.5 ? 63 : 0),
+  wants: (s) => (s.road && s.fit !== 'scout' && s.fit !== 'far' && s.fit !== 'usual' && s.along > LEAD.from && s.along > s.gap * 0.7 && Math.cos(s.cop.heading - s.player.heading) > 0.5 ? 63 : 0),
   order(s) {
     const [far] = slotOffset(s.slot, s.pace, s.fit);
     // As fast as lets it be at their speed by the time they're there: it has to pick up that speed first.
-    const slower = Math.min(s.pace * LEAD.slower, Math.sqrt(2 * LEAD.pull * Math.max(0, s.along - far)));
+    const slower = Math.min(s.pace * (s.fit === 'lead' ? LEAD.wayOff : LEAD.slower), Math.sqrt(2 * LEAD.pull * Math.max(0, s.along - far)));
     return { mode: 'close', aim: s.road!.p, want: Math.max(LEAD.least, s.pace - slower), on: true, barge: s.tactic.wall };
   },
 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dprFor, guessQuality, nextFactor, QUALITY } from './quality';
+import { dprFor, guessQuality, nextFactor, QUALITY, RESOLUTION, ResolutionPace } from './quality';
 
 describe('guessQuality', () => {
   it('starts phones on low, small machines on medium, the rest on high', () => {
@@ -51,5 +51,29 @@ describe('nextFactor', () => {
     expect(nextFactor(0.5, 120)).toBe(0.6);
     expect(nextFactor(1, 144)).toBe(1);
     expect(nextFactor(0.7, 50)).toBe(0.7);
+    // The processor busy for most of the frame: the picture stays as sharp as it is.
+    expect(nextFactor(0.7, 35, 23)).toBe(0.7);
+    expect(nextFactor(0.7, 35, 12)).toBe(0.5);
+    expect(nextFactor(0.7, 58, 14)).toBeCloseTo(0.8);
+  });
+});
+
+describe('ResolutionPace', () => {
+  it('goes down at once, and up again only after a calm stretch, longer each time it was too much', () => {
+    const pace = new ResolutionPace();
+    let factor = 1;
+    // A phone that holds 60 at 0.8 and drops to 40 at 0.9: every half second for ten minutes.
+    let changes = 0;
+    for (let t = 0; t < 600; t += 0.5) {
+      const next = pace.next(factor, factor > 0.85 ? 40 : 60, 0.5);
+      if (next !== factor) changes++;
+      factor = next;
+    }
+    expect(factor).toBeLessThanOrEqual(0.9);
+    expect(changes).toBeLessThan(40);
+    const calm = new ResolutionPace();
+    let [f, up] = [0.5, 0];
+    for (let t = 0; f < 1 && t < 200; t += 0.5) [f, up] = [calm.next(f, 60, 0.5), t];
+    expect(up).toBeLessThan(RESOLUTION.calm * 6);
   });
 });

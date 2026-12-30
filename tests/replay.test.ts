@@ -9,6 +9,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { NO_KEYS } from '../src/car/controls';
+import { PLAYER_CAR_IDS, STARTER } from '../src/car/playerCars';
 import { GameSession } from '../src/game/session';
 import { newRun, startCountdown, stepRun, type CarSignals, type RunState } from '../src/game/run';
 import type { MapData } from '../src/map/types';
@@ -40,6 +41,10 @@ describe('the replay format', () => {
 describe('golden replays', () => {
   it('has some to play', () => {
     expect(replays.length).toBeGreaterThan(0);
+  });
+
+  it('has one for every car', () => {
+    expect(new Set(replays.map((r) => r.replay.car ?? STARTER))).toEqual(new Set(PLAYER_CAR_IDS));
   });
 
   for (const { id, replay } of replays) {

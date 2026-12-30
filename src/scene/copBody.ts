@@ -26,6 +26,7 @@ import { RING, ringAt, sideOf } from '../kamote/ai/ring';
 import { leanFor, pitSpin, ramRoll, ramShove, shuntSpin, swipeShove } from '../kamote/tactics';
 import { COP_HP, copRoll, crashDamageStep, crashRollStep, TAKEDOWN, damageShare, disabledBy, newCrashRoll, newCrashTally, noseMeets, sideRoll, tiltStep, TOTAL, weighted, weightFor, WEIGHT, WRECKER, wrecks, type HitBy } from '../kamote/takedowns';
 import { PATROL, type Unit } from '../kamote/units';
+import { anchorPose, snap } from '../routing/graph';
 import { drivePassing, openGaps, PASSING, passRoadblock, roadblockAhead, ROADBLOCKS, sampleAcross, type ChaseRoadblock, type Gap } from '../kamote/roadblocks';
 import { copBody, notACar, separate, spotFree } from './clearSpot';
 import type { CopReport, DriveSession } from './driveSession';
@@ -65,6 +66,10 @@ const FORMED = 5;
 const SPOT_EVERY = 0.1;
 /** Physics steps between a cop's feelers (and its look at the other cops): 15 times a second. */
 const FEEL_EVERY = 4;
+/** Further from the player than this (m) a cop thinks every other step (`from`), and stands on one ray a tire once it's off the screen (`coarse`) or too small on it to tell (`tiny`). In a long manhunt there are 25 cars about, most of them way back. */
+const FAR = { from: 70, coarse: 20, tiny: 130 };
+/** This near a road's middle (m) it's going by that road's way. */
+const ROAD_REACH = 15;
 /** Another cop going faster than this (m/s) is one to keep clear of (kamote/ai/crowd.ts); slower, the feelers find it like anything else in the way. */
 const ON_THE_MOVE = 3;
 /** Seconds upside down before it's put back (a chasing one is disabled instead; put back only if the game didn't take it, after `FLIPPED_CHASING`). */
@@ -108,6 +113,9 @@ const newSim = (unit: Unit, vc: VehicleController | null, car: GameCar | null, c
   /** The cops near it on the move; and steps until it feels and looks round again (each cop on its own step, so they don't all do it at once). */
   others: [] as Neighbour[],
   feelIn: unit.id % FEEL_EVERY,
+  /** Going on with its last input this step, and the car it last drove (`FAR`). */
+  resting: false,
+  driven: null as CarSpec | null,
   /** Searching round where the player was last seen: the spot it's heading for, and for how much longer. */
   search: null as Spot | null,
   searchFor: 0,
@@ -420,6 +428,13 @@ export class CopBody {
     if (would && meet.in < TOTAL.soon) game.wreckComing();
   }
 
+  /** Which way the road it's on goes (rad), or null off the roads. */
+  private roadWay(cop: Moving, y: number): number | null {
+    const g = this.game.graph;
+    const on = snap(g, cop.p, { heading: cop.heading, z: roadLevel(y, 0.6), reach: ROAD_REACH });
+    return on && anchorPose(g, on).heading;
+  }
+
   /** Is it coming the other way than the player (its rotation `r`)? */
   private headOn(r: { x: number; y: number; z: number; w: number }): boolean {
     const h = headingOfDirection(2 * (r.x * r.z + r.w * r.y), 1 - 2 * (r.x * r.x + r.y * r.y));
@@ -477,10 +492,19 @@ export class CopBody {
       const left = (to[0] - cop.p[0]) * Math.cos(heading) + (to[1] - cop.p[1]) * Math.sin(heading);
       input = left > 0.6 ? steerTo(s.driver, cop, { mode: 'hold', aim: to, want: Math.min(ROADBLOCKS.shut, 1 + left), set: true }, spec.tuning.topSpeed, dt, s.input) : PARKED;
     }
-    if (unit.role !== 'idle' && unit.role !== 'block' && unit.role !== 'lurk') {
+    // Well off, and at nothing that needs quick hands: it thinks every other step, on the same input in between.
+    const off = Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]);
+    const calm = off > FAR.from && (unit.role === 'chase' || unit.role === 'leave' || unit.role === 'patrol') && unit.charge <= 0 && !s.driver.move && !s.drive.crashing && s.crashed <= 0;
+    s.resting = calm && !s.resting && s.driven !== null;
+    const tick = calm ? dt * 2 : dt;
+    if (s.car) s.car.model.coarse = off > FAR.coarse && (off > FAR.tiny || session.cops.get(unit.id)?.onScreen === false);
+    if (s.resting) {
+      input = session.hold ? PARKED : s.input;
+      driven = s.driven!;
+    } else if (unit.role !== 'idle' && unit.role !== 'block' && unit.role !== 'lurk') {
       const chase = game.chase;
       const toward = (to: { p: [number, number]; heading: number; speed: number }, z: number) => {
-        if (wantsRoute(s.driver, dt)) takeRoute(s.driver, cop, game.copRoute({ ...planFrom(s.driver, cop), z: roadLevel(t.y, 0.6) }, { p: to.p, heading: to.heading, z }), to.p);
+        if (wantsRoute(s.driver, tick)) takeRoute(s.driver, cop, game.copRoute({ ...planFrom(s.driver, cop), z: roadLevel(t.y, 0.6) }, { p: to.p, heading: to.heading, z }), to.p);
       };
       // The feelers ignore the player's car, but for a cop getting past it to a spot ahead (it has to go round).
       const copAlong = (cop.p[0] - player.p[0]) * Math.cos(player.heading) + (cop.p[1] - player.p[1]) * Math.sin(player.heading);
@@ -492,20 +516,20 @@ export class CopBody {
         const things = thingsAhead(w, rapier, b, cop, passing ? null : (playerBody?.current ?? null), session.copColliders);
         // Beside the player: something in their way too? Then the lane round it is the one to shut.
         if (unit.role === 'chase' && (unit.part.slot === 'left' || unit.part.slot === 'right') && Math.abs(copAlong) < 8 && player.speed > 8 && inTheWay(player, things)) game.director.choke();
-        s.round = dodge(cop, [spec.halfExtents[2], spec.halfExtents[0]], s.driver.aim, unit.part.wall ? things.filter((o) => !o.cop) : things, s.driver.dodgeSide, (to) => wallTo(w, rapier, b, to, blockers[0], blockers[2]));
+        s.round = dodge(cop, [spec.halfExtents[2], spec.halfExtents[0]], s.driver.aim, unit.part.wall ? things.filter((o) => !o.cop) : things, s.driver.dodgeSide, (to) => wallTo(w, rapier, b, to, blockers[0], blockers[2]), things.length ? this.roadWay(cop, t.y) : null, s.round?.side ? s.round.aim : null);
       }
       if (unit.role === 'leave') {
         const goal = unit.goal ?? unit.spot;
         toward({ ...goal, speed: 0 }, goal.z);
-        pursue(s.driver, cop, { ...goal, speed: 0 }, false, spec.tuning.topSpeed * LEAVE_SHARE, dt, s.input, s.feel, undefined, undefined, undefined, undefined, undefined, s.round);
+        pursue(s.driver, cop, { ...goal, speed: 0 }, false, spec.tuning.topSpeed * LEAVE_SHARE, tick, s.input, s.feel, undefined, undefined, undefined, undefined, undefined, s.round);
       } else if (unit.role === 'patrol') {
         // Cruising by the rules to its next stop, in the right-hand lane.
         const goal = unit.goal ?? unit.spot;
-        if (wantsRoute(s.driver, dt) && (s.patrolTo !== goal || !s.driver.route)) {
+        if (wantsRoute(s.driver, tick) && (s.patrolTo !== goal || !s.driver.route)) {
           setRoute(s.driver, game.patrolRoute({ p: cop.p, heading, z: roadLevel(t.y, 0.6) }, goal));
           s.patrolTo = goal;
         }
-        pursue(s.driver, cop, { ...goal, speed: 0 }, false, PATROL.speed, dt, s.input, s.feel, undefined, undefined, undefined, undefined, undefined, s.round);
+        pursue(s.driver, cop, { ...goal, speed: 0 }, false, PATROL.speed, tick, s.input, s.feel, undefined, undefined, undefined, undefined, undefined, s.round);
       } else {
         // Its own eyes first. Another cop seeing the player: by the radio's last call (where,
         // and on the way they were going since), so it closes in a moment behind, not on the
@@ -527,7 +551,7 @@ export class CopBody {
         } else {
           // Down the player's road the way they were going, then searching round the furthest guess (the ring growing).
           const hunt = roadGuess(game.graph, chase.lastSeen, chase.unseen);
-          s.searchFor -= dt;
+          s.searchFor -= tick;
           const reached = (p: [number, number], m: number) => Math.hypot(p[0] - cop.p[0], p[1] - cop.p[1]) < m;
           if (chase.unseen > PURSUIT.guessFor && (s.search ? reached(s.search.p, SEARCH_REACHED) || s.searchFor <= 0 : reached(hunt.p, 25) || chase.unseen > PURSUIT.guessFor + 6)) {
             s.search = game.searchSpot(hunt.p, SEARCH.near, searchRing(COOLDOWN.ring, chase.unseen), hunt.heading);
@@ -537,7 +561,7 @@ export class CopBody {
         }
         // A cop for a spot ahead, still far off: for where the player will be (its route may well take a parallel street).
         // A spot ahead along the road (it bends with the road), worked out every so often.
-        s.spotIn -= dt;
+        s.spotIn -= tick;
         if (s.spotIn <= 0) {
           s.spotIn = SPOT_EVERY;
           const at = { ...player, z: roadLevel(car.height, 0.6) };
@@ -548,20 +572,20 @@ export class CopBody {
         const C = PURSUIT_MOVES.cutoff;
         const cutting = target === player && alert >= C.from && gap > C.far && part.slot !== 'behind' && !leads && !part.ring;
         if (!cutting) s.cutoff = null;
-        else if (s.driver.replanIn <= dt) this.planCutoff(cop, player, gap, alert, dt);
+        else if (s.driver.replanIn <= tick) this.planCutoff(cop, player, gap, alert, tick);
         if (target === player && s.cutoff) target = s.cutoff;
         else if (target === player && s.roadSpot) target = { p: s.roadSpot.p, heading: s.roadSpot.heading, speed: player.speed };
         if (!(s.cutoff && target === s.cutoff)) toward(target, chase?.lastSeen?.z ?? 0);
-        else s.driver.replanIn -= dt;
+        else s.driver.replanIn -= tick;
         // Same level: a player on a flyover above (or below) isn't one to drive straight at, or to bust.
         const level = Math.abs(car.height - t.y) < SAME_LEVEL;
         // Its pace: the player's car's, by the level, and more of it while it's catching up.
         const toGo = catchUpDistance(cop.p, player, part.slot);
         // Between plays too it has more to get to a spot beside or ahead. A crash takes it all for a moment.
-        s.crashed = Math.max(0, s.crashed - dt);
+        s.crashed = Math.max(0, s.crashed - tick);
         // The play's spots come tight only once it's formed (a sudden brake check at once).
         const settled = part.fit === 'tight' && game.director.phase !== 'form';
-        s.more = s.crashed > 0 ? 0 : part.sling && s.seen ? slung(s.more, dt) : catchUp(s.more, part.slot !== 'behind' && !settled && toGo > FORMED ? toGo + PACE.forming : toGo, s.seen, alert, dt);
+        s.more = s.crashed > 0 ? 0 : part.sling && s.seen ? slung(s.more, tick) : catchUp(s.more, part.slot !== 'behind' && !settled && toGo > FORMED ? toGo + PACE.forming : toGo, s.seen, alert, tick);
         // The player pulling away inside the ring: it goes with them, as hard as when it's catching up.
         if (part.ring && s.crashed <= 0 && Math.abs(game.director.drift) > RING.rolling) s.more = Math.max(s.more, ringAt(RING.surge, alert));
         const paced = this.paced(alert, s.more, part.sling ? 0 : rushing(alert, s.more, cop.speed));
@@ -570,7 +594,7 @@ export class CopBody {
         // Between strikes the spots round the player go by the road's way, so a player weaving doesn't swing them about.
         const steady = !s.driver.move && !charging && part.fit !== 'tight' ? { ...player, heading: game.director.way } : player;
         const frame = target === player || target.p === s.roadSpot?.p ? steady : target;
-        pursue(s.driver, cop, frame, s.seen && level, paced.tuning.topSpeed, dt, s.input, s.feel, part.slot, part.fit, tactic, frame === steady ? s.roadSpot : null, s.others, s.round);
+        pursue(s.driver, cop, frame, s.seen && level, paced.tuning.topSpeed, tick, s.input, s.feel, part.slot, part.fit, tactic, frame === steady ? s.roadSpot : null, s.others, s.round);
         driven = paced;
         if (!was && s.driver.move) [s.moving, s.leant] = [true, false];
         // One that leaned on them until its time was up has hit.
@@ -580,7 +604,7 @@ export class CopBody {
         const move = s.driver.move;
         if (s.car && move === 'pit' && pb && session.bigHits && !session.hold) {
           // A PIT: leaning on the rear corner until the tail goes.
-          s.lean = leanPit(w, b, pb, s.driver.moveSide, alert, s.lean, steeringOf(pb), dt);
+          s.lean = leanPit(w, b, pb, s.driver.moveSide, alert, s.lean, steeringOf(pb), tick);
           if (s.lean >= 1) {
             endMove(s.driver);
             endMoveOf(s, game, unit.id, true);
@@ -610,7 +634,7 @@ export class CopBody {
       // A roadblock between it and where it's going: through a gap its car fits, or it stops short (kamote/roadblocks.ts PASSING).
       const block = roadblockAhead(game.units.roadblocks, cop, s.driver.aim);
       if (block) {
-        s.gapsIn -= dt;
+        s.gapsIn -= tick;
         if (s.gapsIn <= 0 || s.gapsOf !== block.id) {
           s.gaps = gapsAt(w, rapier, block, t.y + 1.05, b, playerBody?.current ?? null, blockers[0].current, spec.halfExtents[0] * 2);
           [s.gapsIn, s.gapsOf] = [GAPS_EVERY, block.id];
@@ -618,11 +642,12 @@ export class CopBody {
         drivePassing(passRoadblock(block, cop, s.gaps, spec.halfExtents[0] * 2), cop, s.input);
       } else s.gapsOf = -1;
       input = session.hold ? PARKED : s.input;
+      s.driven = driven;
     }
     // Sunk into another car: pushed back out (the player's car does its own; each pair of cops once). Only cars: props are knocked aside by the solver.
     const mine = playerBody?.current;
     const isCop = copBody(session.copColliders);
-    separate(w, b, (o) => o.handle === mine?.handle || (o.handle < b.handle && isCop(o)) || notACar(isCop)(o));
+    if (!s.resting) separate(w, b, (o) => o.handle === mine?.handle || (o.handle < b.handle && isCop(o)) || notACar(isCop)(o));
     // Waiting parked (not one about to charge): asleep until it's hit or off it goes.
     if (input !== PARKED || (unit.role !== 'idle' && unit.role !== 'lurk' && unit.role !== 'block') || !this.asleep(dt)) this.drive(driven, alert, input, dt);
     // Crashes: HP lost by what it hit; a hard one can roll it (a heavy car less).
@@ -688,7 +713,7 @@ export class CopBody {
 /** Still well ahead of the player, going their way, with a part in a play there (a rolling block): it keeps to the road in front of it, this far on (m), while they come up. */
 const LEADING = { from: 45, look: 16 };
 const leading = (cop: Moving, player: Moving, gap: number, part: Part) =>
-  part.in && aheadSlot(part.slot) && gap > LEADING.from && Math.cos(cop.heading - player.heading) > 0.5 && (cop.p[0] - player.p[0]) * Math.cos(player.heading) + (cop.p[1] - player.p[1]) * Math.sin(player.heading) > gap * 0.7;
+  (part.in || part.fit === 'lead') && aheadSlot(part.slot) && gap > LEADING.from && Math.cos(cop.heading - player.heading) > 0.5 && (cop.p[0] - player.p[0]) * Math.cos(player.heading) + (cop.p[1] - player.p[1]) * Math.sin(player.heading) > gap * 0.7;
 
 /** The feelers' rays: from this far in from the car's sides (m). */
 const FEELER_IN = 0.15;

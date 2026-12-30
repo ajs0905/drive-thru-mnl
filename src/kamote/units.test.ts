@@ -9,7 +9,7 @@ import { anchorPose, buildRoadGraph } from '../routing/graph';
 import { CHASE, type PlayerSpot } from './chase';
 import { QUEUE, queueBack } from './ai/moves';
 import { spawnAhead } from './pursuit';
-import { AMBUSH, LINEUP, isChaser, LURK, mostCops, PATROL, REPLACE_DISABLED, searchSpot, street, STREET_WIDTH, UNITS, Units, WAVE, type Unit, type UnitReport } from './units';
+import { AMBUSH, BACKUP, LINEUP, isChaser, LURK, mostCops, PATROL, RELAY, REPLACE_DISABLED, searchSpot, street, STREET_WIDTH, UNITS, Units, WAVE, type Unit, type UnitReport } from './units';
 import { ROADBLOCKS } from './roadblocks';
 import { SightLines } from './sightLines';
 import { snap } from '../routing/graph';
@@ -496,10 +496,33 @@ describe('where cops come in', () => {
     }
   });
 
+  it('with everyone behind a player on the move, the next ones come in from in front, out of their sight, from alert 2 on', () => {
+    // Down a straight street with side streets off it.
+    const me = { ...straight, speed: 20 };
+    const share = (level: number) => {
+      let [front, all] = [0, 0];
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const units = new Units(graph, seeded(seed), [], sight);
+        units.startChase(me);
+        const came = run(units, { level, where: closeTo(me), me }, 60).filter((e) => e.type === 'joined');
+        for (const e of came) {
+          const u = units.get(e.id);
+          if (!u) continue;
+          all++;
+          if (alongOf(u.spot.p, me) > 0) front++;
+          expect(sight.clear(me.p, u.spot.p) && dist(u.spot.p, me.p) < UNITS.popIn && alongOf(u.spot.p, me) > 0).toBe(false);
+        }
+      }
+      return front / Math.max(1, all);
+    };
+    expect(BACKUP.front.want[0]).toBe(0);
+    expect(share(3)).toBeGreaterThan(0.6);
+  });
+
   it('hangs the cops following behind back, each further than the one in front', () => {
     const units = new Units(graph, seeded(3), [], sight);
     units.startChase(player);
-    run(units, { level: 3, where: close }, 120);
+    run(units, { level: 2, where: close }, 120);
     const behind = units.chasers.filter((u) => u.part.slot === 'behind' && !u.part.in).map((u) => u.part.queue).sort((a, b) => a - b);
     expect(behind.length).toBeGreaterThan(1);
     expect(behind).toEqual(behind.map((_, i) => i));
@@ -732,5 +755,61 @@ describe('roadblocks and disabled units', () => {
       }
     }
     expect(gone).toBeGreaterThan(0);
+  });
+});
+
+describe('a player at full speed on a straight', () => {
+  // Somewhere the road goes on past what's drawn.
+  const long = straightFor(UNITS.popIn + 10);
+  const me: PlayerSpot = { ...long, speed: 45 };
+  /** A chase at `level`, everyone reporting `back` m behind. */
+  const lined = (level: number, back: number, seconds: number, speed = 45) => {
+    const units = new Units(graph, seeded(5), [], sight);
+    units.startChase({ ...me, speed });
+    const came: Unit[] = [];
+    const where = (u: Unit): Point => {
+      if (!came.includes(u)) came.push(u);
+      const ahead = alongOf(u.spot.p, me) > 60 && u.roleTime < 8;
+      return ahead ? u.spot.p : [me.p[0] - (back + (u.id % 9) * 4) * Math.cos(me.heading), me.p[1] - (back + (u.id % 9) * 4) * Math.sin(me.heading)];
+    };
+    run(units, { level, me: { ...me, speed }, where }, seconds);
+    return { units, came };
+  };
+
+  it('gets cops further down the road, already driving the same way and slower, never in plain view', () => {
+    const { came } = lined(5, 30, 40);
+    const front = came.filter((u) => u.role !== 'ambush' && u.role !== 'block' && u.startSpeed > 0 && alongOf(u.spot.p, me) > 150 && Math.cos(u.spot.heading - me.heading) > 0.8);
+    expect(front.length).toBeGreaterThan(1);
+    for (const u of front) {
+      expect(u.startSpeed).toBeLessThan(me.speed * 0.95);
+      expect(dist(u.spot.p, me.p)).toBeGreaterThan(me.speed * RELAY.eta * 0.75);
+      expect(dist(u.spot.p, me.p) > UNITS.popIn || !sight.clear(me.p, u.spot.p)).toBe(true);
+    }
+  });
+
+  it('cuts the line behind, and only at speed from the level that does', () => {
+    const swapped = (level: number, speed: number) => {
+      const { came } = lined(level, 30, 40, speed);
+      return came.filter((u) => u.startSpeed > 0 && alongOf(u.spot.p, me) > 150).length;
+    };
+    expect(swapped(2, 45)).toBe(0);
+    expect(swapped(5, 45)).toBeGreaterThan(swapped(5, 12));
+  });
+});
+
+describe('too many cars about', () => {
+  it('lets the ones driving off behind the buildings go sooner', () => {
+    const left = (more: number) => {
+      const units = new Units(graph, seeded(3), [], sight);
+      units.startChase(player);
+      // Off to the side, nearer than they'd usually go from, off the screen all along.
+      const at = (u: Unit): Point => [player.p[0] - (UNITS.goneNear + 20) * Math.cos(player.heading), player.p[1] - (UNITS.goneNear + 20) * Math.sin(player.heading) + (u.id % 5)];
+      const add = (units as unknown as { add: (kind: string, role: string, spot: Unit['spot']) => Unit }).add.bind(units);
+      for (let i = 0; i < more; i++) add('patrol-sedan', 'leave', { p: player.p, heading: 0, z: 0 });
+      run(units, { level: 1, where: at, onScreen: () => false }, UNITS.goneAfter + 1);
+      return units.list.filter((u) => u.role === 'leave').length;
+    };
+    expect(left(4)).toBe(4);
+    expect(left(UNITS.crowd + 4)).toBeLessThanOrEqual(UNITS.crowd);
   });
 });

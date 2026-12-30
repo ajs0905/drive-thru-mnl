@@ -100,8 +100,6 @@ export interface DrawnWheel {
   steer: number;
 }
 
-const NONE = v3(0, 0, 0);
-
 export class GameCar {
   readonly model: CarModel;
   readonly handling: Handling;
@@ -137,7 +135,7 @@ export class GameCar {
     const rot = this.body.rotation();
     // Crashes, as car/vehicle.ts counts them: a speed change faster than any braking. A cop in a chase pulls and turns harder than that, so its own tires' part of it doesn't count.
     if (s.lastVel) {
-      const own = this.model.pace.top === null ? NONE : this.model.own;
+      const own = this.model.own;
       const dv = Math.hypot(v.x - s.lastVel.x - own.x, v.z - s.lastVel.z - own.z);
       const hit = dv / dt > IMPACT_ACCEL;
       const left = unrotate(rot, v3((v.x - s.lastVel.x) / dt, (v.y - s.lastVel.y) / dt, (v.z - s.lastVel.z) / dt)).x;

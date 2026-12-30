@@ -51,19 +51,19 @@ export const CHASE = {
   bustKmh: 10,
   bustNear: 9,
   bustTime: 6,
-  perCop: 0.25,
+  perCop: 0.15,
   mostCops: 3,
-  bustDrain: 0.35,
+  bustDrain: 0.5,
   freeKmh: 20,
-  freeDrain: 1,
+  freeDrain: 5,
   bustEase: 0.35,
   /** With `grip.cops` or more that close and the player under `grip.kmh`, from level `grip.from` on it hardly drains at all (this share of the fill rate, by alert level): rocking back and forth in a box doesn't wipe it. */
-  grip: { cops: 2, kmh: 40, from: 4, drain: [0.35, 0.35, 0.35, 0.1, 0.05] },
-  /** Boxed in, with this many sides shut (of four; a cop within `shutNear` m, or a wall), it fills this many times as fast, by alert level: about 1.3 s with three cops there in the manhunt. */
+  grip: { cops: 2, kmh: 15, from: 4, drain: [0.5, 0.5, 0.5, 0.3, 0.2] },
+  /** Boxed in, with this many sides shut (of four; a cop within `shutNear` m, or a wall), it fills this many times as fast, by alert level: with three cops there about 4.5 s at alert 4 and 3.5 s in the manhunt, time to react and drive out (it was 2.1 and 1.3 s). */
   boxedSides: 3,
-  boxed: [1, 1, 1.2, 1.9, 3.2],
+  boxed: [1, 1, 1, 1.03, 1.32],
   /** And up to this speed (km/h), by alert level: crawling about inside a shut box is no way out at the top ones. */
-  boxedKmh: [10, 10, 10, 20, 30],
+  boxedKmh: [10, 10, 10, 14, 18],
   shutNear: 7.5,
   /** How far a cop sees (m). */
   sight: 140,

@@ -12,6 +12,7 @@ The car's feel, the collision meshes built from the map and the map itself all c
 - **Replays are keys per step** (`src/sim/replay.ts`): a 5-bit mask per 60 Hz step, run-length encoded, plus the start pose, a map id and where the car ended. About 4 KB for a minute of driving.
 - **An autopilot drives the routes** (`src/sim/autopilot.ts`): pure pursuit on the route polyline with the player's on/off keys, slowing before bends and braking to a stop. It doesn't steer around things.
 - **Golden replays** (`tests/replays/`, recorded by `npm run replay`): two cargo runs driven by the autopilot from the pickup's curb spot to the drop-off. The tests play each twice (the results must be identical to the bit) and check it ends within 5 cm of where it was recorded; one is also scored by the cargo run's state machine and must deliver on time with the cargo above 90%.
+- **One for every car** (2026-12-30): the runs above are on the starter, so a change to another car's feel went unseen. The shortest one is now recorded on each of the others too (`Replay.car`).
 - **Benchmarked** (`npm run bench`): headless physics with the map's collision ran at about 20,000 to 50,000 steps per second where it was measured (Node on one CPU core of a cloud development container), a few hundred times real time.
 
 ## Consequences

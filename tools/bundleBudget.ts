@@ -26,14 +26,15 @@ export interface Budget {
  * deck layouts run in the game session, which is in the main chunk. Moving them into the drive's chunk is v0.3 work.
  *
  * Drive raised 2026-12-29 from 70 to 74 kB at 70.6 kB: the cops' new driving (boxing a stopped player in, cutting off
- * one who breaks out) runs with the cops' cars, on top of the car effects before it.
+ * one who breaks out) runs with the cops' cars, on top of the car effects before it. To 80 kB on 2026-12-30 at 76.4 kB:
+ * cop cars drawn in three goes (scene/copModel.ts), about 3 kB for a fifth fewer draws in a manhunt.
  *
  * CSS back down 2026-12-19 from 11 to 9.5 kB at 8.4 kB: the old sign-style HUD, sheets and tickets are gone, and the
  * results' styles are in their own chunk.
  */
 export const BUDGETS: Budget[] = [
   { name: 'index', ext: 'js', kb: 470, why: 'three.js, React, React Three Fiber, drei, the menus, map building and the game session, Kamote Mode included' },
-  { name: 'Drive', ext: 'js', kb: 74, why: 'the drive: the car, traffic, props and Kamote Mode\'s scene (Rapier is its own chunk since the test track shares it)' },
+  { name: 'Drive', ext: 'js', kb: 80, why: 'the drive: the car, traffic, props and Kamote Mode\'s scene (Rapier is its own chunk since the test track shares it)' },
   { name: 'rapier', ext: 'js', kb: 860, why: 'Rapier, loaded with the drive (its compat build packs the WebAssembly into the JavaScript); its own chunk because the test track (?lab) loads it too' },
   { name: 'index', ext: 'css', kb: 9.5, why: 'all the UI styles' },
 ];

@@ -58,4 +58,46 @@ describe('getting round what is in the way', () => {
   it('moves off from right beside something', () => {
     expect(dodge(cop(1), HALF, ON, [car([0.5, 2])])).toBeNull();
   });
+
+  it('turns as hard as the way round needs, harder the nearer it is, the way it goes', () => {
+    const far = dodge(cop(25), HALF, ON, [car([60, -0.5])])!;
+    expect(far.turn!).toBeGreaterThan(0);
+    expect(dodge(cop(25), HALF, ON, [car([60, 0.5])])!.turn!).toBeLessThan(0);
+    // Moving over already, it needs less, and in the end it straightens up.
+    const turned = { ...cop(25), heading: 0.14 };
+    expect(dodge(turned, HALF, [18, 2], [car([40, -0.9])], 1, undefined, 0)?.turn ?? 0).toBeLessThan(far.turn!);
+  });
+
+  it('measures from the road, not from its own nose, halfway through a change of lane', () => {
+    // Pointing off to the left, on its way past one standing in its lane; the next lane has another further on, along the road.
+    const mid: Moving = { p: [0, 1.6], heading: 0.12, speed: 25 };
+    const things = [car([22, -1])];
+    const by = dodge(mid, HALF, [25, 3], things, 1, undefined, 0);
+    // It's past it as it is.
+    expect(by === null || by.most === Infinity).toBe(true);
+    // The road's way counts either way round.
+    expect(dodge(mid, HALF, [25, 3], things, 1, undefined, Math.PI)).toEqual(by);
+  });
+
+  it('goes by on the left of traffic that pulls over to the right for its siren', () => {
+    const ahead = car([40, 0], [8, 0]);
+    expect(dodge(cop(25), HALF, ON, [ahead], 0, undefined, 0)!.side).toBe(1);
+    // With no way there, on the other side after all.
+    expect(dodge(cop(25), HALF, ON, [ahead], 0, (to) => to[1] > 0.5, 0)!.side).toBe(-1);
+  });
+
+  it('finds a second change of lane past the first car, for one behind it', () => {
+    // Left of the first there's another one 25 m on, and nothing to the right of that one.
+    const things = [car([30, -0.3]), car([30, -3.4]), car([66, 2.4]), car([66, 5.4])];
+    const way = dodge(cop(22), HALF, ON, things, 0, (to) => Math.abs(to[1]) > 7, 0)!;
+    expect(way.side).toBe(1);
+    expect(way.most).toBe(Infinity);
+  });
+
+  it('does not change its mind over nothing', () => {
+    const things = [car([45, 0.05])];
+    const a = dodge(cop(25), HALF, ON, things, 0, undefined, 0)!;
+    const b = dodge(cop(25), HALF, ON, [car([44, -0.05])], 0, undefined, 0, [a.aim[0], a.aim[1]])!;
+    expect(b.side).toBe(a.side);
+  });
 });

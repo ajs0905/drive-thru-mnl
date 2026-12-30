@@ -133,7 +133,7 @@ export function stepSimRead(car: SimCar, dt: number) {
 
 /** Plays a replay from its start; `each` sees the car after every step. Returns the car at the end. */
 export function playReplay(rapier: Rapier, map: Parameters<typeof buildCollision>[0], replay: Replay, each?: (car: SimCar, step: number) => void): SimCar {
-  const car = createSim(rapier, map, replay.start);
+  const car = createSim(rapier, map, replay.start, PLAYER_CARS[(replay.car ?? 'hot-hatch') as keyof typeof PLAYER_CARS]);
   const masks = decodeKeys(replay.keys);
   const keys = { ...NO_KEYS };
   for (let i = 0; i < masks.length; i++) {

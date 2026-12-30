@@ -2,7 +2,7 @@
  * Smoke from a damaged cop car (Kamote Mode, K5, kamote/takedowns.ts `smokeStage`): soft
  * sprites rising off the hood and spreading as they fade. Light and grey once a cop has
  * lost half its HP, thick and dark under a quarter, thickest once it's disabled, with a
- * burst of them at that moment. One per cop car, a small fixed pool of puffs, drawn in one
+ * burst of them at that moment, thinning out after a while (`WRECK_SMOKE`). One per cop car, a small fixed pool of puffs, drawn in one
  * go with one material for all the cops: as a sprite each, a few wrecks in view were a
  * quarter of everything the frame drew.
  */
@@ -12,6 +12,10 @@ const PUFFS = 14;
 /** Seconds a puff lives; seconds between new ones and their color by stage (1 light, 2 heavy, 3 disabled); how many at once in a burst. */
 const LIFE = 1.8;
 const EVERY = [Infinity, 0.32, 0.14, 0.1];
+/** A wreck smokes thickly for this long (s), then thins out to wisps: a pile of them round the player hid the view and was the heaviest thing on the screen. */
+export const WRECK_SMOKE = { thick: 10, wisps: 0.6 };
+/** Nearer the camera than this (m) a puff fades, gone at the first: it went black in the thick of it. */
+const NEAR = [1.8, 6.5];
 const COLORS = [0x000000, 0x9a9a9a, 0x4a4a4a, 0x2e2e2e].map((c) => new Color(c));
 const BURST = 8;
 
@@ -45,7 +49,7 @@ function puffMaterial(): SpriteMaterial {
       if (!code.includes(from)) throw new Error(`the sprite shader has no "${from}"`);
       return code.replace(from, to);
     };
-    shader.vertexShader = put(put(put(shader.vertexShader, 'void main() {', 'attribute vec4 puffAt;\nattribute vec4 puffColor;\nvarying vec4 vPuff;\nvoid main() {\nvPuff = puffColor;'), 'vec4 mvPosition = modelMatrix[ 3 ];', 'vec4 mvPosition = modelMatrix * vec4( puffAt.xyz, 1.0 );'), 'vec2( length( modelMatrix[ 0 ].xyz ), length( modelMatrix[ 1 ].xyz ) )', 'vec2( puffAt.w )');
+    shader.vertexShader = put(put(put(put(shader.vertexShader, 'void main() {', 'attribute vec4 puffAt;\nattribute vec4 puffColor;\nvarying vec4 vPuff;\nvoid main() {\nvPuff = puffColor;'), 'vec4 mvPosition = modelMatrix[ 3 ];', 'vec4 mvPosition = modelMatrix * vec4( puffAt.xyz, 1.0 );'), 'vec2( length( modelMatrix[ 0 ].xyz ), length( modelMatrix[ 1 ].xyz ) )', 'vec2( puffAt.w )'), '#include <fog_vertex>', `#include <fog_vertex>\nvPuff.a *= smoothstep( ${NEAR[0].toFixed(1)}, ${NEAR[1].toFixed(1)}, - mvPosition.z );\nif ( vPuff.a < 0.004 ) gl_Position = vec4( 0.0, 0.0, 2.0, 1.0 );`);
     shader.fragmentShader = put(put(shader.fragmentShader, 'void main() {', 'varying vec4 vPuff;\nvoid main() {'), 'vec4( diffuse, opacity )', 'vPuff');
   };
   puffs.customProgramCacheKey = () => 'cop-smoke';
@@ -75,6 +79,8 @@ export class CopSmoke {
   private readonly bounds = new Sphere();
   private next = 0;
   private wait = 0;
+  /** How long it has been a wreck (s). */
+  private wrecked = 0;
 
   constructor() {
     const g = new InstancedBufferGeometry();
@@ -106,9 +112,11 @@ export class CopSmoke {
   /** One frame: new puffs at the hood (`x`, `y`, `z`) by `stage` (0 none, 1 light, 2 heavy, 3 disabled), the old ones rising and fading. */
   update(dt: number, x: number, y: number, z: number, stage: number) {
     this.wait -= dt;
+    this.wrecked = stage === 3 ? this.wrecked + dt : 0;
     if (stage > 0 && this.wait <= 0) {
-      this.wait = EVERY[stage];
-      this.emit(x, y, z, stage);
+      const thin = this.wrecked > WRECK_SMOKE.thick;
+      this.wait = thin ? WRECK_SMOKE.wisps : EVERY[stage];
+      this.emit(x, y, z, thin ? 1 : stage);
     }
     let n = 0;
     let far = 0;

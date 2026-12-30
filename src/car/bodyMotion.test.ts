@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { BODY, kick, leanFor, STILL, stepBody, type BodyMotion } from './bodyMotion';
+import { BODY, kick, leanFor, playerRoll, STILL, stepBody, stepPlayerBody, type BodyMotion } from './bodyMotion';
 
 const settle = (forward: number, left: number, seconds = 2) => {
   let b: BodyMotion = STILL;
   for (let i = 0; i < seconds * 60; i++) b = stepBody(b, forward, left, 1 / 60);
   return b;
 };
+
+describe("the player's car in a turn", () => {
+  it('leans out of it, more the harder it turns, up to about 4 degrees, and takes a moment', () => {
+    expect(playerRoll(10)).toBeGreaterThan(0.03);
+    expect(playerRoll(20)).toBeGreaterThan(playerRoll(10) * 1.3);
+    expect(playerRoll(60)).toBeLessThanOrEqual(BODY.player.most);
+    expect(playerRoll(-20)).toBeCloseTo(-playerRoll(20));
+    let b = STILL;
+    for (let i = 0; i < 6; i++) b = stepPlayerBody(b, 0, 30, 1 / 60);
+    expect(b.roll).toBeLessThan(playerRoll(30) * 0.5);
+    for (let i = 0; i < 90; i++) b = stepPlayerBody(b, 0, 30, 1 / 60);
+    expect(b.roll).toBeCloseTo(playerRoll(30), 2);
+  });
+});
 
 describe('leanFor', () => {
   it('squats on throttle (nose up), dips under braking (nose down)', () => {

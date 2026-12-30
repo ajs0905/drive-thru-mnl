@@ -6,6 +6,8 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { BoxGeometry, Color, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import { hillAt } from '../geometry/hills';
+import { boxInFace } from './inFace';
 import { showInstances } from './instances';
 import { BREAK, type DebrisStore } from './breakaway';
 
@@ -29,10 +31,10 @@ export function Debris({ store }: { store: DebrisStore }) {
     [built],
   );
   const seen = useRef(-1);
-  useFrame(({ invalidate }) => {
+  useFrame(({ camera, invalidate }) => {
     if (store.version === seen.current) return;
     seen.current = store.version;
-    drawParts(built.mesh, store);
+    drawParts(built.mesh, store, camera.position);
     invalidate();
   });
   return <primitive object={built.mesh} />;
@@ -44,12 +46,15 @@ const v = new Vector3();
 const s = new Vector3();
 const c = new Color();
 
-function drawParts(mesh: InstancedMesh, store: DebrisStore) {
+function drawParts(mesh: InstancedMesh, store: DebrisStore, camera: Vector3) {
   const n = Math.min(store.parts.length, BREAK.debris);
-  for (let i = 0; i < n; i++) {
-    const { pose, size, color } = store.parts[i];
+  let shown = 0;
+  for (let k = 0; k < n; k++) {
+    const { pose, size, color } = store.parts[k];
+    if (boxInFace(pose, size, camera, hillAt(pose.x, -pose.z))) continue;
+    const i = shown++;
     mesh.setMatrixAt(i, m.compose(v.set(pose.x, pose.y, pose.z), q.set(pose.qx, pose.qy, pose.qz, pose.qw), s.set(size[0], size[1], size[2])));
     mesh.setColorAt(i, c.set(color));
   }
-  showInstances(mesh, n);
+  showInstances(mesh, shown);
 }

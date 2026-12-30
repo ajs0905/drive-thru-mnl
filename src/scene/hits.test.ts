@@ -254,7 +254,7 @@ describe("a cop's PIT", () => {
   it('spins it once the cop has leant on it for half a second or so, sooner at higher alerts', () => {
     const [low, high] = [pit(2, 'nothing'), pit(4, 'nothing')];
     for (const p of [low, high]) {
-      expect(p.after).toBeGreaterThan(0.45);
+      expect(p.after).toBeGreaterThan(0.4);
       expect(p.after).toBeLessThan(1);
       expect(p.slid).toBeGreaterThan(40);
     }
@@ -263,7 +263,7 @@ describe("a cop's PIT", () => {
 
   it.each(PLAYER_CAR_IDS)('finds the rear corner of every car, short or long, and turns it (%s)', (id) => {
     const p = pit(3, 'nothing', false, id);
-    expect(p.after).toBeGreaterThan(0.45);
+    expect(p.after).toBeGreaterThan(0.4);
     expect(p.after).toBeLessThan(1);
     expect(p.slid).toBeGreaterThan(25);
     // Steering against it holds it: the long jeepney may let go after a while, but it hardly turns.

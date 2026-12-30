@@ -124,6 +124,8 @@ export interface Handling {
 
 /** A car's character: what the helping hands and a slide do, which was once the same for every car. */
 export interface Feel {
+  /** Its share of the extra turning every car gets (car/turning.ts; 0: only what its tires give). */
+  turn: number;
   /** The stability help lets it turn as hard as this many g; what's over it is taken for a spin. */
   corner: number;
   /** In a corner the gas counts this many times in a tire's grip budget: at 1 it pulls out of corners without running wide, the more the wider it goes. */
@@ -140,7 +142,7 @@ export interface Feel {
 }
 
 /** As every car came at first; the cops and the traffic still do. */
-const FEEL: Feel = { corner: 1.2, gas: 1.5, tail: 0, loose: [0.6, 0.25], handbrakeFast: 0.65, fade: 2, straighten: 2.5, settle: 1 };
+const FEEL: Feel = { turn: 1, corner: 1.2, gas: 1.5, tail: 0, loose: [0.6, 0.25], handbrakeFast: 0.65, fade: 2, straighten: 2.5, settle: 1 };
 
 const tire = (grip: number, peakDeg: number, slide: number, falloff = 1.6, load = 0.12): TireCurve => ({ grip, peak: (peakDeg * Math.PI) / 180, slide, falloff, load });
 
@@ -335,6 +337,8 @@ export const PLAYER_HANDLING: Record<PlayerCarId, Handling> = {
  */
 const COP_ASSISTS: Handling['assists'] = { stability: 0.85, traction: 0.9, countersteer: 0.6, abs: true, steady: 0.25, steer: 1, yawControl: 0.7, turnIn: 0 };
 const COP_DRIFT: Handling['drift'] = { rearGrip: 0.3, recover: 1.6, keep: 1.2 };
+/** They get most of the player's extra turning (their level adds its own, kamote/ai/pace.ts `turn`). */
+const COP_FEEL: Partial<Feel> = { turn: 0.85 };
 const SUV_SUSPENSION: Handling['suspension'] = { ...SUSPENSION, hz: [1.4, 1.5], antiRoll: [22000, 16000], raise: 0.65, rays: 3 };
 export const COP_HANDLING: Record<CopId, Handling> = {
   'patrol-sedan': car(COPS['patrol-sedan'], {
@@ -351,6 +355,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
     aero: { drag: 0.42, downforce: 0.2 },
     assists: COP_ASSISTS,
     drift: COP_DRIFT,
+    feel: COP_FEEL,
   }),
   // Light and quick on its feet, its motor and battery low down.
   'patrol-hatch': car(COPS['patrol-hatch'], {
@@ -367,6 +372,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
     aero: { drag: 0.4, downforce: 0.2 },
     assists: COP_ASSISTS,
     drift: COP_DRIFT,
+    feel: COP_FEEL,
   }),
   // The fastest of them, and the one that corners best.
   'highway-sedan': car(COPS['highway-sedan'], {
@@ -383,6 +389,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
     aero: { drag: 0.38, downforce: 0.35 },
     assists: COP_ASSISTS,
     drift: COP_DRIFT,
+    feel: COP_FEEL,
   }),
   // Rams: heavier, rides higher, leans more.
   'light-suv': car(COPS['light-suv'], {
@@ -399,6 +406,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
     aero: { drag: 0.55, downforce: 0.1 },
     assists: { ...COP_ASSISTS, stability: 0.9 },
     drift: COP_DRIFT,
+    feel: COP_FEEL,
   }),
   'heavy-suv': car(COPS['heavy-suv'], {
     calm: true,
@@ -414,6 +422,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
     aero: { drag: 0.6, downforce: 0.1 },
     assists: { ...COP_ASSISTS, stability: 0.9 },
     drift: COP_DRIFT,
+    feel: COP_FEEL,
   }),
   // Big and hard to move; at alert 5 on the sedans' tires (`COP_CHASERS`).
   'ram-pickup': car(COPS['ram-pickup'], {
@@ -430,6 +439,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
     aero: { drag: 0.65, downforce: 0.1 },
     assists: { ...COP_ASSISTS, stability: 0.92 },
     drift: COP_DRIFT,
+    feel: COP_FEEL,
   }),
   // The truck: only goes one way, fast.
   'armored-truck': car(COPS['armored-truck'], {
@@ -446,6 +456,7 @@ export const COP_HANDLING: Record<CopId, Handling> = {
     aero: { drag: 0.85, downforce: 0.1 },
     assists: { ...COP_ASSISTS, stability: 0.95 },
     drift: COP_DRIFT,
+    feel: COP_FEEL,
   }),
 };
 
@@ -455,6 +466,7 @@ export const COP_CHASERS: Partial<Record<CopId, Handling>> = { 'heavy-suv': asCh
 
 /** Traffic on the test track: the plain sedan, calm. */
 export const TRAFFIC_HANDLING: Handling = car(SEDAN, {
+  feel: { turn: 0 },
   cgHeight: 0.55,
   cgZ: 0.1,
   inertia: 1.15,

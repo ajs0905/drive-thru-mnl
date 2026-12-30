@@ -73,18 +73,37 @@ export function toMap(q: Point, view: MapViewport, w: number, h: number): Point 
   return [view.center[0] + rx * c - ry * s, view.center[1] + rx * s + ry * c];
 }
 
+/**
+ * Where a box of the map lies: 'inside' the drivable area and out of reach of its edge's
+ * shadow, 'outside' it, or 'near' the edge (told from the edge's own lines, so a box by a
+ * long one may count as near when it isn't).
+ */
+export function edgeBy(edge: readonly Point[], x0: number, y0: number, x1: number, y1: number, reach = MAP_COLORS.edgeShadow[0][0] / 2): 'inside' | 'outside' | 'near' {
+  const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+  let inside = false;
+  for (let i = 0, j = edge.length - 1; i < edge.length; j = i++) {
+    const [a, b] = [edge[i], edge[j]];
+    if (Math.max(a[0], b[0]) > x0 - reach && Math.min(a[0], b[0]) < x1 + reach && Math.max(a[1], b[1]) > y0 - reach && Math.min(a[1], b[1]) < y1 + reach) return 'near';
+    if (a[1] > cy !== b[1] > cy && cx < ((b[0] - a[0]) * (cy - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside ? 'inside' : 'outside';
+}
+
 export function drawMap(ctx: CanvasRenderingContext2D, data: MapViewData, view: MapViewport, opts: DrawOptions = {}) {
   const { width: w, height: h } = ctx.canvas;
   const { palette } = opts;
-  const hasEdge = !palette && data.edge.length >= 3;
-  ctx.fillStyle = palette?.ground ?? (hasEdge ? MAP_COLORS.outside : MAP_COLORS.ground);
-  ctx.fillRect(0, 0, w, h);
   // The box of map space the canvas shows (its corners, whatever the rotation).
   const corners = [toMap([0, 0], view, w, h), toMap([w, 0], view, w, h), toMap([0, h], view, w, h), toMap([w, h], view, w, h)];
   const xs = corners.map((p) => p[0]);
   const ys = corners.map((p) => p[1]);
   const pad = 20;
   const [x0, y0, x1, y1] = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad];
+  // Cutting everything off at the edge and shading along it is most of the work, and only a few pieces of the map have any of it in them.
+  const by = !palette && data.edge.length >= 3 ? edgeBy(data.edge, x0, y0, x1, y1) : 'inside';
+  const hasEdge = by === 'near';
+  ctx.fillStyle = palette?.ground ?? (by === 'inside' ? MAP_COLORS.ground : MAP_COLORS.outside);
+  ctx.fillRect(0, 0, w, h);
+  if (by === 'outside') return;
   const near = inView(data, x0, y0, x1, y1);
   const edge = () => {
     ctx.beginPath();

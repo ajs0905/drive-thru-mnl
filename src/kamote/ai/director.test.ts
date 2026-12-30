@@ -294,12 +294,53 @@ describe('the pack', () => {
       for (let t = 0; t < 30; t += DT) {
         c.step();
         const support = c.cops.map((k) => c.d.part(k.id)).filter((p) => !p.in);
-        const flankers = support.filter((p) => p.slot !== 'behind' && p.fit !== 'scout');
+        const flankers = support.filter((p) => p.slot !== 'behind' && p.fit !== 'scout' && p.fit !== 'far');
         expect(flankers.length).toBeLessThanOrEqual(2);
         expect(new Set(flankers.map((p) => p.slot)).size).toBe(flankers.length);
         const queue = support.filter((p) => p.slot === 'behind').map((p) => p.queue);
         expect(new Set(queue).size).toBe(queue.length);
       }
+    }
+  });
+
+  it('has one a long way down the road drive on ahead until the player comes up, and leaves the places in front to cops that can hold them', () => {
+    const c = chase(5, 8);
+    for (let t = 0; t < 2; t += DT) c.step();
+    const [first, second] = c.cops;
+    const place = (k: (typeof c.cops)[number], along: number) => (k.p = [c.player.p[0] + along * Math.cos(c.player.heading), c.player.p[1] + along * Math.sin(c.player.heading)]);
+    c.player.speed = 45;
+    for (let t = 0; t < 2; t += DT) {
+      place(first, 250);
+      c.cops.slice(1).forEach((k, i) => place(k, -20 - i * 6));
+      c.step();
+    }
+    const part = c.d.part(first.id);
+    expect(part.in || part.fit === 'lead').toBe(true);
+    expect(part.slot.startsWith('ahead')).toBe(true);
+    // Nobody back there gets past at that speed: at most the one in a slingshot is sent to.
+    expect(c.cops.slice(1).filter((k) => !c.d.part(k.id).in && c.d.part(k.id).slot.startsWith('ahead')).length).toBeLessThanOrEqual(1);
+    expect(second.id).not.toBe(first.id);
+  });
+
+  it('keeps someone well ahead of the player from alert 3 on, whatever play is on, and never at the cost of the one right behind', () => {
+    for (const level of [1, 2, 3, 4, 5]) {
+      const c = chase(level, 9);
+      let [van, inPlay] = [0, 0];
+      for (let t = 0; t < 30; t += DT) {
+        c.step();
+        const far = c.cops.filter((k) => c.d.part(k.id).fit === 'far');
+        expect(far.length).toBeLessThanOrEqual(LEVELS[level - 1].van ?? 0);
+        if (far.length) van++;
+        if (far.length && c.d.play && !far.some((k) => c.d.part(k.id).in)) inPlay++;
+      }
+      if (level < 3) expect(van).toBe(0);
+      else expect(inPlay).toBeGreaterThan(0);
+    }
+    // Hardly anyone there: behind them first.
+    const few = chase(4, 3);
+    for (let t = 0; t < 10; t += DT) {
+      few.step();
+      expect(few.cops.some((k) => few.d.part(k.id).fit === 'far')).toBe(false);
     }
   });
 

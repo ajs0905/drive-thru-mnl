@@ -15,6 +15,8 @@ export interface Replay {
   v: 1;
   /** What it was recorded on: the map's id (see `mapId`). */
   map: string;
+  /** The player car driven (car/playerCars.ts); none: the starter. */
+  car?: string;
   /** Start pose (three.js space): position and yaw. */
   start: { x: number; y: number; z: number; yaw: number };
   /** Physics steps per second. */
