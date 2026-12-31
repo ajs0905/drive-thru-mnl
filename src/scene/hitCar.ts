@@ -9,6 +9,7 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { DriveInput } from '../car/controls';
+import { hypot2, hypot3 } from '../map/hypot';
 import { TRAFFIC_ROLL } from '../car/parked';
 import type { Handling } from '../physics/handling';
 import { GameCar } from '../physics/playerCar';
@@ -140,7 +141,7 @@ export class HitCar {
     if (tipped) return;
     car.step(this.input(world, player, 2 * (r.x * r.z + r.w * r.y) * v.x + (1 - 2 * (r.x * r.x + r.y * r.y)) * v.z), dt);
     this.ground = car.groundY() ?? this.ground;
-    const still = Math.hypot(v.x, v.y, v.z) < DRIVER.still && Math.hypot(w.x, w.y, w.z) < DRIVER.still;
+    const still = hypot3(v.x, v.y, v.z) < DRIVER.still && hypot3(w.x, w.y, w.z) < DRIVER.still;
     this.stood = still ? this.stood + dt : 0;
     if (this.stood > DRIVER.sleep) body.sleep();
   }
@@ -148,7 +149,7 @@ export class HitCar {
   /** Hit hard into its side by another car: it rolls the way it was pushed. */
   private rollFromJolt(world: RAPIER.World, v: { x: number; z: number }) {
     const { last, before } = this;
-    if (this.jolt === 0 && Math.hypot(v.x - last[0], v.z - last[1]) > JOLT.from) {
+    if (this.jolt === 0 && hypot2(v.x - last[0], v.z - last[1]) > JOLT.from) {
       this.jolt = JOLT.steps;
       [before[0], before[1]] = last;
       this.hitter = heaviestOn(world, this.body) || JOLT.mass;
@@ -165,7 +166,7 @@ export class HitCar {
   private input(world: RAPIER.World, player: RAPIER.RigidBody | null, along: number): DriveInput {
     if (player) {
       const [t, p] = [this.body.translation(), player.translation()];
-      if (Math.hypot(t.x - p.x, t.z - p.z) < DRIVER.near && touchedBy(world, this.body, (h) => h === player.handle)) return PUSHED;
+      if (hypot2(t.x - p.x, t.z - p.z) < DRIVER.near && touchedBy(world, this.body, (h) => h === player.handle)) return PUSHED;
     }
     if (!this.driver) return STANDING;
     return this.since < DRIVER.react ? REACTING : along > DRIVER.hold ? BRAKING : STANDING;

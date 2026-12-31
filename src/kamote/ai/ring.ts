@@ -6,6 +6,7 @@
  * waits in line while a side is open. The director hands the sides out (director.ts
  * `surround`), the brain drives them (brain.ts `ring`). Pure functions, no three.js.
  */
+import { hypot2 } from '../../map/hypot';
 import type { Point } from '../../map/types';
 import type { Moving, SlotName } from '../pursuit';
 
@@ -146,7 +147,7 @@ export function ringGap(cop: Moving, player: { p: Point; heading: number }): num
   const [a, l] = local(player, cop.p);
   const near: [number, number] = [clamp(a, -RING.car[0], RING.car[0]), clamp(l, -RING.car[1], RING.car[1])];
   const [dx, dy] = [near[0] - a, near[1] - l];
-  const d = Math.hypot(dx, dy);
+  const d = hypot2(dx, dy);
   const rel = Math.atan2(dy, dx) - (cop.heading - player.heading);
   return d - Math.min(RING.cop[0] / Math.max(1e-3, Math.abs(Math.cos(rel))), RING.cop[1] / Math.max(1e-3, Math.abs(Math.sin(rel))));
 }
@@ -161,7 +162,7 @@ export function sideOf([a, l]: readonly [number, number]): SlotName | null {
 /** Who takes which side: the four sides first, the shortest way round first; the corners with the cops left. Cops too far off get none. */
 export function assignRing(cops: readonly { id: number; p: Point; slot?: SlotName }[], player: { p: Point; heading: number; speed?: number }, level: number, walls: readonly boolean[] = [false, false]): Map<number, SlotName> {
   const out = new Map<number, SlotName>();
-  const free = cops.filter((c) => Math.hypot(c.p[0] - player.p[0], c.p[1] - player.p[1]) < ringAt(RING.near, level));
+  const free = cops.filter((c) => hypot2(c.p[0] - player.p[0], c.p[1] - player.p[1]) < ringAt(RING.near, level));
   let left = ringAt(RING.sides, level);
   const v = player.speed ?? 0;
   const leaving = level >= RING.leadFrom && Math.abs(v) > RING.rolling;
@@ -197,7 +198,7 @@ export function assignRing(cops: readonly { id: number; p: Point; slot?: SlotNam
     const costs: { id: number; slot: SlotName; cost: number }[] = [];
     for (const c of free) {
       const [a, l] = local(player, c.p);
-      const d = Math.hypot(a, l);
+      const d = hypot2(a, l);
       for (const slot of open) {
         const turn = Math.abs(turnTo(Math.atan2(l, a), WAY[slot]!, walls));
         const here = c.slot === slot ? (turn < 0.6 && d < 5.5 ? RING.held : RING.keep) : 0;
@@ -251,7 +252,7 @@ export function cutOff(cop: Moving, player: Moving, level: number, drift = playe
   const heading = player.heading + (player.speed < 0 ? Math.PI : 0);
   const from = { p: player.p, heading };
   const [a, l] = local(from, cop.p);
-  const d = Math.hypot(a, l);
+  const d = hypot2(a, l);
   if (d > C.reach) return null;
   const [c, s] = [Math.cos(heading), Math.sin(heading)];
   const world = (x: number, y: number): Point => [player.p[0] + x * c - y * s, player.p[1] + x * s + y * c];
@@ -269,7 +270,7 @@ export function cutOff(cop: Moving, player: Moving, level: number, drift = playe
   let x = 0;
   for (let i = 0; i < 4; i++) {
     x = v * t + (C.gain * t * t) / 2 + C.nose;
-    t = Math.min(C.most, Math.max(0, Math.hypot(x - a, l) - RING.cop[0]) / Math.max(6, Math.abs(cop.speed) + 3));
+    t = Math.min(C.most, Math.max(0, hypot2(x - a, l) - RING.cop[0]) / Math.max(6, Math.abs(cop.speed) + 3));
   }
   return { aim: world(x, 0), want: v + hit, in: d < 9, ahead: a > RING.car[0] };
 }
@@ -280,7 +281,7 @@ export function ringWay(cop: Moving, now: Moving, slot: SlotName, level: number,
   // Pulling away: where they'll be in a moment (up against them, where they are).
   const player = away && ringGap(cop, now) > RING.there ? { ...now, p: [now.p[0] + Math.cos(now.heading) * away, now.p[1] + Math.sin(now.heading) * away] as Point } : now;
   const [a, l] = local(player, cop.p);
-  const d = Math.hypot(a, l);
+  const d = hypot2(a, l);
   const bearing = Math.atan2(l, a);
   const side = WAY[slot] ?? Math.PI;
   const turn = turnTo(bearing, side, walls);

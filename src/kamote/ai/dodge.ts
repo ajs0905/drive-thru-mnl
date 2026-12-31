@@ -13,6 +13,7 @@
  * of its way): in the middle of a lane change its nose points off the road.
  * Pure.
  */
+import { hypot2 } from '../../map/hypot';
 import type { Point } from '../../map/types';
 import type { Moving } from '../pursuit';
 
@@ -136,8 +137,8 @@ function roadBy(things: readonly Obstacle[], p: Point, heading: number): number 
   let best: number | null = null;
   let near = Infinity;
   for (const o of things) {
-    if (o.cop || Math.hypot(o.v[0], o.v[1]) < 3 || roadWay(o.heading, heading) === null) continue;
-    const d = Math.hypot(o.p[0] - p[0], o.p[1] - p[1]);
+    if (o.cop || hypot2(o.v[0], o.v[1]) < 3 || roadWay(o.heading, heading) === null) continue;
+    const d = hypot2(o.p[0] - p[0], o.p[1] - p[1]);
     if (d < near) [best, near] = [o.heading, d];
   }
   return best;
@@ -161,14 +162,14 @@ export function dodge(cop: Moving, half: readonly [number, number], aim: Point, 
   const [ux, uy] = [Math.cos(way), Math.sin(way)];
   const drift = road !== null ? speed * Math.sin(cop.heading - way) : 0;
   const line = Math.max(-6, Math.min(6, -(aim[0] - cop.p[0]) * uy + (aim[1] - cop.p[1]) * ux));
-  const there = Math.max(laneTime(line, drift), (Math.hypot(aim[0] - cop.p[0], aim[1] - cop.p[1]) / speed) * 1.3);
+  const there = Math.max(laneTime(line, drift), (hypot2(aim[0] - cop.p[0], aim[1] - cop.p[1]) / speed) * 1.3);
   const reach = Math.min(D.most, Math.max(D.least, speed * D.look));
   const time = reach / speed;
   // Everything as it sees it: ahead along its way, to its left, and moving.
   const seen = things.flatMap((o): Seen[] => {
     const [dx, dy] = [o.p[0] - cop.p[0], o.p[1] - cop.p[1]];
     const [a, l] = [dx * ux + dy * uy, -dx * uy + dy * ux];
-    if (a < -(half[0] + o.half[0] + D.ends) || a > reach + 8 || Math.abs(l) > 16 + Math.hypot(o.v[0], o.v[1]) * time) return [];
+    if (a < -(half[0] + o.half[0] + D.ends) || a > reach + 8 || Math.abs(l) > 16 + hypot2(o.v[0], o.v[1]) * time) return [];
     const t = o.heading - way;
     const [c, s] = [Math.abs(Math.cos(t)), Math.abs(Math.sin(t))];
     let long = o.half[0] * c + o.half[1] * s + half[0] + D.ends;
@@ -178,7 +179,7 @@ export function dodge(cop: Moving, half: readonly [number, number], aim: Point, 
       if (Math.abs(l) > wide - 2 * D.side) wide = Math.abs(l) - 0.02;
       else long = Math.abs(a) - 0.02;
     }
-    return [{ a, l, va: o.v[0] * ux + o.v[1] * uy, vl: -o.v[0] * uy + o.v[1] * ux, long, wide, over: !o.cop && Math.hypot(o.v[0], o.v[1]) > 2 && c > 0.7 ? -Math.sign(Math.cos(t)) : 0, cop: o.cop }];
+    return [{ a, l, va: o.v[0] * ux + o.v[1] * uy, vl: -o.v[0] * uy + o.v[1] * ux, long, wide, over: !o.cop && hypot2(o.v[0], o.v[1]) > 2 && c > 0.7 ? -Math.sign(Math.cos(t)) : 0, cop: o.cop }];
   });
   if (!seen.length) return null;
   /** When that way hits something (s; Infinity: never), and what: over by `to`, `brake` m/s^2 of braking, then over again from `again.from` s on. */

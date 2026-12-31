@@ -35,6 +35,7 @@
  *   again at either step, both empty and the chase is back on. COOLDOWN full: away, with
  *   the payout (`payoutFor`).
  */
+import { hypot2 } from '../map/hypot';
 import { HIDE } from './hideouts';
 import { VIOLATIONS, type ViolationKind } from './violations';
 import type { Point } from '../map/types';
@@ -244,7 +245,7 @@ export function stepChase(s: ChaseState, input: ChaseInput, dt: number): { state
     let rate = 1 / COOLDOWN.time[next.level - 1];
     const at = input.player?.p;
     const ring = next.lastSeen?.p;
-    if (at && ring && Math.hypot(at[0] - ring[0], at[1] - ring[1]) > COOLDOWN.ring) rate *= COOLDOWN.outside;
+    if (at && ring && hypot2(at[0] - ring[0], at[1] - ring[1]) > COOLDOWN.ring) rate *= COOLDOWN.outside;
     if (input.hiding) rate *= HIDE.cooldown;
     next.cooldown = Math.min(1, s.cooldown + rate * dt);
   }
@@ -281,7 +282,7 @@ export function sidesShut(player: { p: Point; heading: number }, cops: readonly 
   const shut = [false, false, walls[0], walls[1]];
   for (const p of cops) {
     const [dx, dy] = [p[0] - player.p[0], p[1] - player.p[1]];
-    if (Math.hypot(dx, dy) > CHASE.shutNear) continue;
+    if (hypot2(dx, dy) > CHASE.shutNear) continue;
     const [along, left] = [dx * c + dy * s, -dx * s + dy * c];
     // Off a corner, it's at the end it's further out by.
     if (Math.abs(along) > 3) shut[along > 0 ? 0 : 1] = true;

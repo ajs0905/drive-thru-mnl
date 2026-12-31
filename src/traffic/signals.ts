@@ -17,6 +17,7 @@
  *
  * The player can run a red light; nothing stops the player's car (Kamote Mode will count it).
  */
+import { hypot2 } from '../map/hypot';
 import { seeded } from '../map/hash';
 import type { DressingKind, Point } from '../map/types';
 import type { RoadGraph } from '../routing/graph';
@@ -85,7 +86,7 @@ export class Signals {
       if (d.k !== 'signal' && d.k !== 'signalpole') return;
       let [best, node] = [SIGNAL.reach, -1];
       graph.nodes.forEach((n, ni) => {
-        const dist = Math.hypot(n[0] - d.p[0], n[1] - d.p[1]);
+        const dist = hypot2(n[0] - d.p[0], n[1] - d.p[1]);
         if (dist < best) [best, node] = [dist, ni];
       });
       if (node >= 0) poleGroups.push({ piece: i, group: groups[node] });

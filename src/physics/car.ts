@@ -32,9 +32,10 @@ import type { Boost } from '../car/nitro';
 import type { DriveInput } from '../car/controls';
 import { turning } from '../car/turning';
 import { hillPull } from '../geometry/hills';
+import { hypot2 } from '../map/hypot';
 import { axles, inertiaOf, type Handling } from './handling';
 import { combine, gripFor, lateralShare } from './tire';
-import { add, clamp, cross, dot, flatten, length, lerp, normalize, rotate, scale, sub, unrotate, v3, type Quat, type Vec3 } from './vec';
+import { clamp, dot, length, lerp, put, putAdd, putCross, putFlat, putRotated, putScaled, putSub, putUnit, putUnrotated, spare, v3, type Quat, type Vec3 } from './vec';
 
 /** A wheel's hit: how far down from its mount (m), and the ground's normal. */
 export interface WheelHit {
@@ -52,8 +53,8 @@ export interface Chassis {
   com(): Vec3;
   applyImpulse(impulse: Vec3, at: Vec3): void;
   applyTorqueImpulse(torque: Vec3): void;
-  /** The nearest thing the wheels stand on (fixed things only, never another car or a loose prop) along a ray, or null: `distance` to the ground. */
-  castDown(from: Vec3, dir: Vec3, length: number): WheelHit | null;
+  /** The nearest thing the wheels stand on (fixed things only, never another car or a loose prop) along a ray, written into `hit`, or null: `distance` to the ground. */
+  castDown(from: Vec3, dir: Vec3, length: number, hit: WheelHit): WheelHit | null;
   /** Is there nothing of the same kind on the straight line between two points? */
   clear(from: Vec3, to: Vec3): boolean;
 }
@@ -371,6 +372,33 @@ export function pullPerKg(h: Handling): number {
 }
 const PULLS = new WeakMap<Handling, number>();
 
+/** Vectors every car's step works with, one car at a time (vec.ts `spare`): the car's own directions, the ground's under a wheel, and a few for a moment. */
+const [UP, FWD, LEFT, DOWN, ROLL, SIDE, ARM, CONTACT, AT, FROM, SPEED, FLAT, FORCE, PUSH, SPIN, SUM, S1, S2] = Array.from({ length: 18 }, spare);
+const [FRONT_ON, FRONT_AT, BACK_ON, BACK_AT, LINE] = Array.from({ length: 5 }, spare);
+/** The most wheels a car has. */
+const WHEELS = 4;
+const newHit = (): WheelHit => ({ distance: 0, normal: v3() });
+/** Per wheel, this step: its mount, what's under its middle, what it stands on (null: nothing in reach), how far its center is from the mount, how much its spring is pressed, and its load. */
+const MOUNTS = Array.from({ length: WHEELS }, spare);
+const UNDER = Array.from({ length: WHEELS }, newHit);
+const BEST = Array.from({ length: WHEELS }, newHit);
+const FELT = newHit();
+const STANDS: (WheelHit | null)[] = [null, null, null, null];
+const CENTERS = new Float64Array(WHEELS);
+const COMP = new Float64Array(WHEELS);
+const LOADS = new Float64Array(WHEELS);
+/** The body's inertia this step (kg m^2, its own x, y, z), and how it's turned. */
+const INERTIA = new Float64Array(3);
+let TURN: Quat = { x: 0, y: 0, z: 0, w: 1 };
+
+/** What a push of 1 at `arm` (from the center of mass) toward `dir` moves there, for a body of mass `m`: 1 over the mass it feels. */
+function give(m: number, arm: Vec3, dir: Vec3): number {
+  putCross(S1, arm, dir);
+  putUnrotated(S1, TURN, S1);
+  putRotated(S1, TURN, S1.x / INERTIA[0], S1.y / INERTIA[1], S1.z / INERTIA[2]);
+  return 1 / m + dot(dir, putCross(S1, S1, arm));
+}
+
 export class CarModel {
   /** Its handling. Only the tires and steering may change once it's made (a chase's chasers, scene/copBody.ts): its mass and size are taken from it at the start. */
   h: Handling;
@@ -405,9 +433,12 @@ export class CarModel {
   private held = 0;
   /** Wheels on the ground last step. */
   private onGround = 0;
-  private lastVel: Vec3 | null = null;
-  /** The body's turning (car frame) after the last step's own pushes: a sudden change since then came from a hit. */
-  private lastSpin: Vec3 | null = null;
+  /** Its speed at the last step, and is there one (not right after a reset)? */
+  private readonly lastVel: Vec3 = v3(0, 0, 0);
+  private moved = false;
+  /** The body's turning (car frame) after the last step's own pushes: a sudden change since then came from a hit. `spun`: is there one (`letRoll`)? */
+  private readonly lastSpin: Vec3 = v3(0, 0, 0);
+  private spun = false;
 
   /** In a crash (set by the game each step, playerCar.ts): the tires' sideways force acts at the ground, so a hard hit from the side can trip the car over. */
   crashing = false;
@@ -442,7 +473,7 @@ export class CarModel {
 
   /** A roll given on purpose since the last step (a takedown, a hard crash): the steady assist leaves it be. */
   letRoll() {
-    this.lastSpin = null;
+    this.spun = false;
   }
   private readonly springK: number[];
   private readonly damperC: number[];
@@ -466,6 +497,20 @@ export class CarModel {
     this.damperC = this.springK.map((k, i) => 2 * h.suspension.damping * Math.sqrt(k * perWheel[i] * h.mass));
     // The mount, so that at rest (sagged under its share of the weight) the wheel center sits at `wheelY`.
     this.mountY = this.springK.map((k, i) => h.wheelY + h.suspension.free - this.nominal[i] / k);
+    this.sides = [true, false].map((left) => {
+      let [front, back] = [-1, -1];
+      h.wheels.forEach((w, i) => {
+        if (w.x > 0 !== left) return;
+        if (w.front) front = i;
+        else back = i;
+      });
+      return [front, back];
+    });
+    this.pairs = [true, false].flatMap((front) => {
+      const [a, b, ...more] = h.wheels.flatMap((w, i) => (w.front === front ? [i] : []));
+      if (b === undefined || more.length) return [];
+      return [h.wheels[a].x > 0 ? { a, b, front } : { a: b, b: a, front }];
+    });
     this.wheels = h.wheels.map(() => ({ contact: false, length: h.suspension.free, spin: 0, steer: 0, load: 0, slip: 0, use: 0, slipping: false }));
   }
 
@@ -474,6 +519,9 @@ export class CarModel {
     const w = this.h.wheels[i];
     return v3(w.x, this.mountY[i], w.z);
   }
+  /** Each side's front and back wheel (`isEven`), and each axle's two, the left one first (the anti-roll bars). None of a side or an axle without two. */
+  private readonly sides: [number, number][];
+  private readonly pairs: { a: number; b: number; front: boolean }[];
 
   /** The wheel center's height in the car frame (for drawing it). */
   wheelCenterY(i: number): number {
@@ -491,7 +539,7 @@ export class CarModel {
   /** A chase's pace (a cop's, kamote/ai/pace.ts): its top speed (m/s; null: its own), its pull (a share of its own) and its tires' grip for pulling (a share: more pull than they were made for would only spin them). `smooth` (0 to 1): how much of a surge is smoothed out (`SMOOTH`). */
   pace: { top: number | null; power: number; grip: number; turn: number; smooth: number; brake?: number; lock?: number } = { top: null, power: 1, grip: 1, turn: 1, smooth: 0 };
   /** The speed its own tires gave it last step (m/s, world space): not a crash, however hard it pulls (playerCar.ts). */
-  own: Vec3 = v3(0, 0, 0);
+  readonly own: Vec3 = v3(0, 0, 0);
   /** The pull it's at (m/s^2), eased in while smooth. */
   private pulled = 0;
 
@@ -506,25 +554,24 @@ export class CarModel {
   coarse = false;
   /** Feeling the tires' shape for this much longer (s, `EVEN`), and how far down the ground was under each wheel's middle at the last step (m; null: none in reach). */
   private rough = 0;
-  private under: (number | null)[] = [];
+  private readonly under: (number | null)[] = [];
 
   /** Is the ground the car stands on even, from behind its back tires to where the front ones will be after this step (`EVEN`)? `under`: what's under each wheel's middle. */
-  private isEven(ch: Chassis, mounts: Vec3[], under: (WheelHit | null)[], up: Vec3, fwd: Vec3, ahead: number): boolean {
+  private isEven(ch: Chassis, fwd: Vec3, ahead: number): boolean {
     const r = this.h.wheelRadius;
-    if (under.some((u, i) => !u || u.normal.y < 0.9 || this.under[i] == null || Math.abs(u.distance - this.under[i]!) > EVEN.step)) return false;
-    for (const left of [true, false]) {
-      let [front, back] = [-1, -1];
-      this.h.wheels.forEach((w, i) => {
-        if (w.x > 0 !== left) return;
-        if (w.front) front = i;
-        else back = i;
-      });
+    for (let i = 0; i < this.h.wheels.length; i++) {
+      const [u, was] = [STANDS[i], this.under[i]];
+      if (!u || u.normal.y < 0.9 || was == null || Math.abs(u.distance - was) > EVEN.step) return false;
+    }
+    const on = 0.9 * r + Math.max(0, ahead);
+    const behind = 0.9 * r + Math.max(0, -ahead);
+    for (const [front, back] of this.sides) {
       if (front < 0 || back < 0) return false;
       // Just over the ground, where the two rays met it.
-      const [f, b] = [front, back].map((i) => add(mounts[i], scale(up, r - under[i]!.distance + EVEN.over)));
-      const line = normalize(sub(f, b));
-      const [on, behind] = [0.9 * r + Math.max(0, ahead), 0.9 * r + Math.max(0, -ahead)];
-      if (dot(line, fwd) < 0.9 || !ch.clear(add(b, scale(line, -behind)), add(f, scale(line, on)))) return false;
+      putAdd(FRONT_AT, MOUNTS[front], UP, r - STANDS[front]!.distance + EVEN.over);
+      putAdd(BACK_AT, MOUNTS[back], UP, r - STANDS[back]!.distance + EVEN.over);
+      putUnit(LINE, putSub(LINE, FRONT_AT, BACK_AT));
+      if (dot(LINE, fwd) < 0.9 || !ch.clear(putAdd(BACK_ON, BACK_AT, LINE, -behind), putAdd(FRONT_ON, FRONT_AT, LINE, on))) return false;
     }
     return true;
   }
@@ -534,7 +581,7 @@ export class CarModel {
   lastRise = 0;
 
   /** Each wheel's center's distance from its mount to the ground under it at the last step (m; Infinity: no ground in reach). */
-  private reach: number[] = [];
+  private readonly reach: number[] = [];
 
   /** The wheel center's height for drawing on the body as it is now: on the ground, even landing fast. */
   drawnCenterY(i: number): number {
@@ -550,7 +597,7 @@ export class CarModel {
     this.gear = 1;
     this.shiftLeft = 0;
     this.pulled = 0;
-    this.own = v3(0, 0, 0);
+    put(this.own, 0, 0, 0);
     this.reversing = false;
     this.brakeHeld = 0;
     this.drifting = false;
@@ -562,10 +609,19 @@ export class CarModel {
     this.biting = 0;
     this.hitFor = 0;
     this.onGround = 0;
-    this.lastVel = null;
-    this.lastSpin = null;
+    this.moved = false;
+    this.spun = false;
     this.rough = 0;
-    this.under = [];
+    this.under.length = 0;
+  }
+
+  /** A gear's ratio, final drive and all (backing up: reverse's), and the engine's speed in it at a road speed. */
+  private ratio(g: number): number {
+    const e = this.h.engine;
+    return (this.reversing ? e.reverse : e.gears[g - 1]) * e.final;
+  }
+  private rpmAt(speed: number, g: number): number {
+    return (Math.abs(speed) / this.h.wheelRadius) * this.ratio(g) * (60 / (2 * Math.PI));
   }
 
   /** One step: reads the body, works out every force and pushes the body. Call before the engine steps its world. */
@@ -575,65 +631,67 @@ export class CarModel {
     // Its weight now (a cop's, by what it's doing): every force that goes with mass goes with it, so a heavier car handles the same.
     const W = this.weight;
     const M = h.mass * W;
-    const inertia = [this.inertia[0] * W, this.inertia[1] * W, this.inertia[2] * W];
+    INERTIA[0] = this.inertia[0] * W;
+    INERTIA[1] = this.inertia[1] * W;
+    INERTIA[2] = this.inertia[2] * W;
+    const n = h.wheels.length;
     const setup = SETUP[opts.setup];
     const rot = ch.rotation();
     const pos = ch.position();
     const v = ch.linvel();
     const w = ch.angvel();
     const com = ch.com();
-    const up = rotate(rot, v3(0, 1, 0));
-    const fwd = rotate(rot, v3(0, 0, 1));
-    const left = rotate(rot, v3(1, 0, 0));
+    TURN = rot;
+    const up = putRotated(UP, rot, 0, 1, 0);
+    const fwd = putRotated(FWD, rot, 0, 0, 1);
+    const left = putRotated(LEFT, rot, 1, 0, 0);
     const along = dot(v, fwd);
     const sideways = dot(v, left);
-    const flat = Math.hypot(along, sideways);
+    const flat = hypot2(along, sideways);
     const yawRate = dot(w, up);
-    const invI = (a: Vec3) => {
-      const l = unrotate(rot, a);
-      return rotate(rot, v3(l.x / inertia[0], l.y / inertia[1], l.z / inertia[2]));
-    };
 
     // The player's hands, as the car takes them: over a moment, but at once in a slide or on the handbrake.
-    let input = hands;
+    let steer = hands.steer;
     let slides = false;
     const weight = h.handbrake ? steerWeight(flat) : 0;
     if (h.handbrake) {
       slides = hands.handbrake || this.amount > 0.05 || this.catching > 0 || this.loose > 0 || (flat > 4 && Math.abs(Math.atan2(sideways, Math.max(Math.abs(along), 1))) > TAP.slide);
       this.eased = easeSteer(this.eased, clamp(hands.steer, -1, 1), slides ? 0 : weight, dt);
-      input = { ...hands, steer: this.eased };
+      steer = this.eased;
     }
 
     // --- A hit's sudden pitch and roll, mostly taken out: a hit spins or shoves the car, it doesn't flip it.
-    const spin = unrotate(rot, w);
-    if (this.lastSpin && h.assists.steady > 0) {
-      const jump = v3(spin.x - this.lastSpin.x, 0, spin.z - this.lastSpin.z);
-      if (Math.hypot(jump.x, jump.z) > STEADY.jump) {
+    const spin = putUnrotated(SPIN, rot, w);
+    if (this.spun && h.assists.steady > 0) {
+      const jx = spin.x - this.lastSpin.x;
+      const jz = spin.z - this.lastSpin.z;
+      if (hypot2(jx, jz) > STEADY.jump) {
         const k = h.assists.steady;
-        ch.applyTorqueImpulse(rotate(rot, v3(-jump.x * k * inertia[0], 0, -jump.z * k * inertia[2])));
+        ch.applyTorqueImpulse(putRotated(PUSH, rot, -jx * k * INERTIA[0], 0, -jz * k * INERTIA[2]));
       }
     }
-    this.lastSpin = spin;
+    put(this.lastSpin, spin.x, spin.y, spin.z);
+    this.spun = true;
 
     // --- Pedals: the brake reverses once stopped (held a moment), the gas then brakes.
-    if (input.brake > 0.1 && along < 0.5 && (!h.handbrake || flat < REVERSES || this.reversing) && input.throttle < 0.1) this.brakeHeld += dt;
-    else if (input.brake <= 0.1) this.brakeHeld = 0;
+    if (hands.brake > 0.1 && along < 0.5 && (!h.handbrake || flat < REVERSES || this.reversing) && hands.throttle < 0.1) this.brakeHeld += dt;
+    else if (hands.brake <= 0.1) this.brakeHeld = 0;
     if (!this.reversing && this.brakeHeld > STOPPING.hold) this.reversing = true;
-    if (this.reversing && input.throttle > 0.1 && along > -0.8) this.reversing = false;
-    if (this.reversing && input.brake <= 0.1 && input.throttle <= 0.1 && along > -0.3) this.reversing = false;
-    const gas = this.reversing ? input.brake : input.throttle;
-    const brakePedal = this.reversing ? input.throttle : input.brake;
+    if (this.reversing && hands.throttle > 0.1 && along > -0.8) this.reversing = false;
+    if (this.reversing && hands.brake <= 0.1 && hands.throttle <= 0.1 && along > -0.3) this.reversing = false;
+    const gas = this.reversing ? hands.brake : hands.throttle;
+    const brakePedal = this.reversing ? hands.throttle : hands.brake;
 
     // --- Steering: the lock tightens with speed, opens up off the gas, on the brakes and in a held turn; the wheels turn at a rate; into a slide by the assist.
     const st = h.steering;
-    this.held += (Math.abs(input.steer) - this.held) * (1 - Math.exp(-dt / (STEER_OPEN.window / 2)));
-    const open = 1 + STEER_OPEN.offGas * (1 - gas) + STEER_OPEN.brake * Math.max(brakePedal, input.handbrake ? 1 : 0) + STEER_OPEN.held * this.held;
+    this.held += (Math.abs(steer) - this.held) * (1 - Math.exp(-dt / (STEER_OPEN.window / 2)));
+    const open = 1 + STEER_OPEN.offGas * (1 - gas) + STEER_OPEN.brake * Math.max(brakePedal, hands.handbrake ? 1 : 0) + STEER_OPEN.held * this.held;
     let lock = Math.min(st.lock, lerp(st.lock, st.lockFast, Math.sqrt(clamp(Math.abs(along) / st.fast, 0, 1))) * open) * tw.steer;
     const bodySlip = Math.atan2(sideways, Math.max(Math.abs(along), 1));
     // Steering into a slide (countersteering) gets as much lock as the slide needs, so it can always be caught.
-    if (input.steer * bodySlip > 0) lock = Math.max(lock, Math.min(st.lock, Math.abs(bodySlip) + 0.1));
+    if (steer * bodySlip > 0) lock = Math.max(lock, Math.min(st.lock, Math.abs(bodySlip) + 0.1));
     // (A cop closing in on a stopped car turns its wheels further: kamote/ai/ring.ts `RING.lock`.)
-    const goal = clamp(input.steer, -1, 1) * lock * (this.pace.lock ?? 1);
+    const goal = clamp(steer, -1, 1) * lock * (this.pace.lock ?? 1);
     const rate = (Math.abs(goal) > Math.abs(this.steer) && Math.sign(goal) === Math.sign(this.steer || goal) ? st.rate : st.back) * dt;
     this.steer += clamp(goal - this.steer, -rate, rate);
     const assist = clamp(tw.assists * setup.help, 0, 2);
@@ -642,8 +700,8 @@ export class CarModel {
     let steerAngle = clamp(this.steer + counter, -st.lock, st.lock);
     // At speed, never past the angle where the front tires grip best: full lock turns as hard as they can hold, instead of sliding them wide.
     if (along > 6 && h.assists.steer > 0) {
-      const arm = rotate(rot, v3(0, 0, this.ax.front - h.cgZ));
-      const vFront = add(v, cross(w, arm));
+      const arm = putRotated(ARM, rot, 0, 0, this.ax.front - h.cgZ);
+      const vFront = putAdd(SPEED, v, putCross(SPEED, w, arm));
       const heading = Math.atan2(dot(vFront, left), Math.max(dot(vFront, fwd), 1));
       const most = h.tires.front.peak * STEER_SLIP;
       // The player's comes on by how far it's steered (`EASE`): into the turn only, so catching the car is always all there.
@@ -668,27 +726,25 @@ export class CarModel {
     const sharp = 1 + (turning(flat) - 1) * h.feel.turn * hold * meant;
 
     // --- Drift: the handbrake starts it.
-    this.updateDrift(input, flat, bodySlip, dt);
+    this.updateDrift(hands, steer, flat, bodySlip, dt);
 
-    const dragging = input.handbrake && h.handbrake && flat > DRIFT.end ? h.handbrake : null;
+    const dragging = hands.handbrake && h.handbrake && flat > DRIFT.end ? h.handbrake : null;
     // --- Drivetrain: engine speed from the road speed, shifting, torque at the wheels.
     const e = h.engine;
     const r = h.wheelRadius;
-    const ratio = (g: number) => (this.reversing ? e.reverse : e.gears[g - 1]) * e.final;
-    const toRpm = (speed: number, g: number) => (Math.abs(speed) / r) * ratio(g) * (60 / (2 * Math.PI));
     if (this.reversing) this.gear = 1;
-    let rpm = Math.max(e.idle, toRpm(along, this.gear));
+    let rpm = Math.max(e.idle, this.rpmAt(along, this.gear));
     if (this.shiftLeft > 0) this.shiftLeft -= dt;
     else if (!this.reversing) {
       if (rpm > e.up && this.gear < e.gears.length) {
         this.gear++;
         this.upshifts++;
         this.shiftLeft = e.shift;
-      } else if (this.gear > 1 && toRpm(along, this.gear - 1) < e.up * 0.92 && rpm < e.down) {
+      } else if (this.gear > 1 && this.rpmAt(along, this.gear - 1) < e.up * 0.92 && rpm < e.down) {
         this.gear--;
         this.shiftLeft = e.shift * 0.5;
       }
-      rpm = Math.max(e.idle, toRpm(along, this.gear));
+      rpm = Math.max(e.idle, this.rpmAt(along, this.gear));
     }
     const top = this.reversing ? e.reverseTop : (this.pace.top ?? e.top) * (1 + this.boost.top);
     const speedHere = Math.abs(along);
@@ -697,7 +753,7 @@ export class CarModel {
     // Pulling away the clutch slips: the engine pulls from at least `LAUNCH` of the way to its peak torque, not from idle.
     const pulling = Math.max(rpm, e.idle + (e.peak - e.idle) * LAUNCH * gas);
     const torque = e.torque * W * this.pace.power * (1 + this.boost.pull) * tw.power * torqueShare(e, Math.min(pulling, e.red)) * gas * (this.shiftLeft > 0 ? lerp(0.15, 1, smooth) : 1) * (rpm >= e.red * 1.02 ? 0 : 1);
-    let driveTotal = ((torque * ratio(this.gear) * 0.9) / r) * governor * (this.reversing ? -1 : 1) * (opts.driftMode || this.amount === 0 ? 1 : flat >= this.entry ? 0 : lerp(1, DRIFT.drive, this.amount));
+    let driveTotal = ((torque * this.ratio(this.gear) * 0.9) / r) * governor * (this.reversing ? -1 : 1) * (opts.driftMode || this.amount === 0 ? 1 : flat >= this.entry ? 0 : lerp(1, DRIFT.drive, this.amount));
     // A cop in its way: its wheels spin against it.
     const inTheWay = this.reversing ? this.pressed.behind : this.pressed.ahead;
     const taken = Math.min(1 - PINNED.least, 1 - 1 / (1 + PINNED.each * inTheWay));
@@ -720,121 +776,47 @@ export class CarModel {
     const engineBrake = gas < 0.05 && speedHere > 0.5 && !this.reversing ? (0.04 + 0.08 * clamp(rpm / e.red, 0, 1)) * M * 9.81 : 0;
     // Off both pedals and slow: the brakes come on by themselves, more the slower (a coasting car eases to a stop), less while steering (it rolls on round a slow corner).
     const coastUnder = this.reversing ? STOPPING.reverse : STOPPING.coast;
-    const autoBrake = gas < 0.05 && brakePedal < 0.05 && !input.handbrake && speedHere < coastUnder ? lerp(STOPPING.most, STOPPING.least, speedHere / coastUnder) * (1 - STOPPING.turning * Math.min(1, Math.abs(input.steer))) : 0;
+    const autoBrake = gas < 0.05 && brakePedal < 0.05 && !hands.handbrake && speedHere < coastUnder ? lerp(STOPPING.most, STOPPING.least, speedHere / coastUnder) * (1 - STOPPING.turning * Math.min(1, Math.abs(steer))) : 0;
 
-    // --- Suspension: each wheel's ray, spring and damper.
-    const sus = h.suspension;
-    const n = h.wheels.length;
-    const hits: (WheelHit | null)[] = [];
-    const comp: number[] = [];
-    const mounts: Vec3[] = [];
-    // How far each wheel's center is from its mount (m): the round tire over the ground under it (`TIRE_RAYS`).
-    const centers: number[] = [];
-    const down = scale(up, -1);
     const ahead = along * dt;
-    const reach = sus.free + 2 * r + 0.05;
-    for (let i = 0; i < n; i++) mounts.push(add(pos, rotate(rot, this.mount(i))));
-    const under = mounts.map((m) => ch.castDown(add(m, scale(up, r)), down, reach));
-    if (this.coarse) this.rough = 0;
-    else if (this.isEven(ch, mounts, under, up, fwd, ahead)) this.rough = Math.max(0, this.rough - dt);
-    else this.rough = EVEN.keep;
-    this.under = under.map((u) => u?.distance ?? null);
+    this.stand(ch, pos, v, w, com, ahead, M, dt);
+    let touching = 0;
+    let total = 0;
     for (let i = 0; i < n; i++) {
-      const m = mounts[i];
-      let hit: WheelHit | null = under[i];
-      let center = hit ? hit.distance - 2 * r : Infinity;
-      if (hit && hit.normal.y <= 0.5) hit = { distance: hit.distance, normal: up };
-      if (this.rough > 0) {
-        // Moving, also the tire's shape where it will be after this step, so a curb lifts the wheel before it's drawn inside it.
-        const points = (TIRE_RAYS_BY_COUNT[sus.rays] ?? TIRE_RAYS).map((k) => k * r);
-        // Fast, along the way there too (a curb narrower than one step still lifts it).
-        const rays = points.filter((x) => x !== 0).map((x) => [x, x]);
-        if (Math.abs(ahead) > 0.1 * r) {
-          const steps = Math.ceil(Math.abs(ahead) / 0.25);
-          for (let j = 1; j <= steps; j++) for (const x of points) if (x * ahead >= 0) rays.push([x + (ahead * j) / steps, x]);
-        }
-        for (const [dx, onTire] of rays) {
-          // From a little above the mount, so ground already up in the wheel (a bottomed-out landing) is still found.
-          const from = add(add(m, scale(fwd, dx)), scale(up, r));
-          const ray = ch.castDown(from, down, reach);
-          if (!ray) continue;
-          // Under the tire's round shape (`onTire`: where the ray meets it, from the wheel's middle).
-          const c = ray.distance - r - Math.sqrt(r * r - onTire * onTire);
-          if (c < center) {
-            center = c;
-            hit = ray.normal.y > 0.5 ? ray : { distance: ray.distance, normal: up };
-          }
-        }
-      }
-      const on = hit !== null && center <= sus.free;
-      hits.push(on ? hit : null);
-      centers.push(center);
-      const len = on ? clamp(center, sus.free - sus.travel, sus.free) : sus.free;
-      comp.push(on ? sus.free - len : 0);
-      // Drawn where it really is: on the ground, even past the end of its travel.
-      this.wheels[i].length = on ? Math.max(0, center) : sus.free;
-      this.wheels[i].contact = on;
+      if (STANDS[i]) touching++;
+      total += LOADS[i];
     }
-    this.reach = centers;
-    const loads: number[] = [];
-    for (let i = 0; i < n; i++) {
-      if (!hits[i]) {
-        loads.push(0);
-        continue;
-      }
-      const pv = add(v, cross(w, sub(mounts[i], com)));
-      const rising = dot(pv, up);
-      // Firmer compressing (the mount coming down) than extending.
-      const c = this.damperC[i] * W * (rising < 0 ? sus.bump : sus.rebound);
-      let damping = c * rising;
-      if (h.calm) {
-        // Rocking, never more than it takes to stop its corner: a light, stiff car's dampers pushed it past level every step and it buzzed from side to side.
-        const arm = sub(mounts[i], com);
-        const rocking = dot(cross(scale(fwd, dot(w, fwd)), arm), up);
-        damping -= c * rocking * (1 - 1 / (1 + CALM.damper * c * dt * (1 / M + dot(up, cross(invI(cross(arm, up)), arm)))));
-      }
-      let f = this.springK[i] * W * comp[i] - damping;
-      // The bump stop (landing a jump): it soaks the corner's fall up, mostly, instead of springing the car back into the air.
-      const past = sus.free - sus.travel - centers[i];
-      if (past > 0) f += this.springK[i] * W * 6 * past + ((this.nominal[i] * W / 9.81) * Math.max(0, -rising) * 0.8) / dt;
-      loads.push(Math.max(0, f));
-    }
-    // Anti-roll bars: the side compressed more takes more, the other less.
-    for (const front of [true, false]) {
-      const pair = h.wheels.map((wh, i) => (wh.front === front ? i : -1)).filter((i) => i >= 0);
-      if (pair.length !== 2) continue;
-      const [a, b] = pair[0] !== undefined && h.wheels[pair[0]].x > 0 ? pair : [pair[1], pair[0]];
-      const k = front ? sus.antiRoll[0] : sus.antiRoll[1];
-      const d = k * (comp[a] - comp[b]);
-      if (hits[a]) loads[a] = Math.max(0, loads[a] + d);
-      if (hits[b]) loads[b] = Math.max(0, loads[b] - d);
-    }
+    const anyOn = touching > 0;
 
     // --- Landing: half the pitch and roll goes. In the air: a little extra fall.
-    const touching = hits.filter((x) => x).length;
-    if (this.onGround === 0 && touching > 0) ch.applyTorqueImpulse(rotate(rot, v3(-spin.x * AIR.landing * inertia[0], 0, -spin.z * AIR.landing * inertia[2])));
-    if (touching === 0) ch.applyImpulse(v3(0, -AIR.fall * M * dt, 0), com);
+    if (this.onGround === 0 && touching > 0) ch.applyTorqueImpulse(putRotated(PUSH, rot, -spin.x * AIR.landing * INERTIA[0], 0, -spin.z * AIR.landing * INERTIA[2]));
+    if (touching === 0) ch.applyImpulse(put(PUSH, 0, -AIR.fall * M * dt, 0), com);
     this.onGround = touching;
 
     // --- The hill it's on (geometry/hills.ts): the slope pulls it down along its nose as hard as it stands on it, and over a crest or in a dip it
     // gets lighter or heavier. Its tires hold it sideways, and on the brakes it stops as on level ground: those are what a slope would spoil.
     const hill = hillPull(pos.x, -pos.z, v.x, -v.z);
-    const stands = Math.min(1.5, loads.reduce((sum, l) => sum + l, 0) / (M * 9.81)) * (gas < 0.05 ? clamp((flat - HILL.still) / (HILL.rolls - HILL.still), 0, 1) : 1) * (1 - Math.max(brakePedal, input.handbrake ? 1 : 0));
+    const stands = Math.min(1.5, total / (M * 9.81)) * (gas < 0.05 ? clamp((flat - HILL.still) / (HILL.rolls - HILL.still), 0, 1) : 1) * (1 - Math.max(brakePedal, hands.handbrake ? 1 : 0));
     const downhill = hill.east * fwd.x - hill.north * fwd.z;
     this.away += (clamp(hill.away, -HILL.most, HILL.most) - this.away) * Math.min(1, HILL.felt * dt);
-    ch.applyImpulse(add(scale(fwd, downhill * stands * M * dt), v3(0, this.away * M * dt, 0)), com);
+    putScaled(PUSH, fwd, downhill * stands * M * dt);
+    PUSH.y += this.away * M * dt;
+    ch.applyImpulse(PUSH, com);
 
     // --- Two wheels or more off the ground (a hit, a curb, a ramp): pitch and roll are damped, so the car lands on its wheels instead of tipping over.
-    if (h.assists.steady > 0 && hits.filter((x) => !x).length >= 2) {
+    if (h.assists.steady > 0 && n - touching >= 2) {
       const k = h.assists.steady * STEADY.air;
-      ch.applyTorqueImpulse(rotate(rot, v3(-spin.x * k * inertia[0], 0, -spin.z * k * inertia[2])));
+      ch.applyTorqueImpulse(putRotated(PUSH, rot, -spin.x * k * INERTIA[0], 0, -spin.z * k * INERTIA[2]));
     }
 
     // --- Tires.
-    let own = v3(0, 0, 0);
-    const driven = h.wheels.map((wh) => (wh.front ? frontDrive : 1 - frontDrive));
-    const drivenLoad = [0, 0];
-    h.wheels.forEach((wh, i) => (drivenLoad[wh.front ? 0 : 1] += loads[i]));
+    const own = put(SUM, 0, 0, 0);
+    let frontLoad = 0;
+    let rearLoad = 0;
+    for (let i = 0; i < n; i++) {
+      if (h.wheels[i].front) frontLoad += LOADS[i];
+      else rearLoad += LOADS[i];
+    }
     // A chaser brakes harder than its tires could (kamote/ai/pace.ts `braking`).
     const bites = this.pace.brake ?? 1;
     const brakeTotal = Math.max(brakePedal, autoBrake) * h.brakes.force * W * bites + rub * M;
@@ -842,24 +824,24 @@ export class CarModel {
     // Sideways only: a chaser's cornering, and holding a dodge.
     const turnGrip = Math.max(sharp, 1 + SHOVED.grip * bite) * this.pace.turn * (1 + PLANTED.grip * this.planted);
     // Turning harder, it leans no more than it did: the tires' forces act higher up.
-    const level = 1 - (1 - sus.raise) / Math.max(1, turnGrip);
+    const level = 1 - (1 - h.suspension.raise) / Math.max(1, turnGrip);
     const raise = lerp(level, Math.max(level, SMOOTH.level), smooth);
     // The gas's extra weight in the grip budget, none in a drift (there the gas keeps the speed).
     const power = 1 + (h.feel.gas - 1) * (1 - this.amount);
     // The tail stepping out on the gas.
-    const out = h.feel.tail * (this.reversing ? 0 : gas) * Math.min(1, Math.abs(input.steer)) * clamp((TAIL.none - flat) / (TAIL.none - TAIL.full), 0, 1) * clamp((flat - 4) / 4, 0, 1) * clamp(1 - Math.abs(bodySlip) / TAIL.most, 0, 1) * (1 - this.amount);
+    const out = h.feel.tail * (this.reversing ? 0 : gas) * Math.min(1, Math.abs(steer)) * clamp((TAIL.none - flat) / (TAIL.none - TAIL.full), 0, 1) * clamp((flat - 4) / 4, 0, 1) * clamp(1 - Math.abs(bodySlip) / TAIL.most, 0, 1) * (1 - this.amount);
     // The rear's grip in a drift: less the harder it's steered into the slide, the faster it turns and the deeper it is.
-    const into = input.steer * bodySlip > 0 ? Math.abs(input.steer) : 0;
+    const into = steer * bodySlip > 0 ? Math.abs(steer) : 0;
     const fast = clamp((flat - DRIFT.calm) / (DRIFT.fast - DRIFT.calm), 0, 1);
     const driftGrip = 1 - (1 - table(REAR, (into * 4 + (Math.abs(yawRate) + Math.abs(bodySlip)) * 0.5) * this.amount)) * lerp(h.feel.loose[0], h.feel.loose[1], fast) * clamp(tw.driftHelp * setup.drift, 0, 1.5);
     // Yaw control: out of a drift, the rear grips more the more the car slides (not on the handbrake).
-    const yawGrip = input.handbrake ? 1 : 1 + Math.min(0.35, (flat / 30) * Math.abs(bodySlip) * h.assists.yawControl * assist * hold) * (1 - this.amount);
+    const yawGrip = hands.handbrake ? 1 : 1 + Math.min(0.35, (flat / 30) * Math.abs(bodySlip) * h.assists.yawControl * assist * hold) * (1 - this.amount);
     for (let i = 0; i < n; i++) {
       const wh = h.wheels[i];
       const ws = this.wheels[i];
       ws.steer = wh.front ? steerAngle : 0;
-      const hit = hits[i];
-      this.contactY[i] = hit ? mounts[i].y - up.y * (Math.max(0, centers[i]) + r) : null;
+      const hit = STANDS[i];
+      this.contactY[i] = hit ? MOUNTS[i].y - up.y * (Math.max(0, CENTERS[i]) + r) : null;
       if (!hit) {
         ws.load = ws.use = 0;
         ws.slipping = false;
@@ -867,16 +849,17 @@ export class CarModel {
         continue;
       }
       const nrm = hit.normal;
-      const contact = sub(mounts[i], scale(up, Math.max(0, centers[i]) + r));
+      const contact = putAdd(CONTACT, MOUNTS[i], up, -(Math.max(0, CENTERS[i]) + r));
       // The wheel's rolling direction and its left, on the ground.
       const sa = ws.steer;
-      const roll = normalize(flatten(add(scale(fwd, Math.cos(sa)), scale(left, Math.sin(sa))), nrm));
-      const side = cross(nrm, roll);
-      const arm = sub(contact, com);
-      const pv = add(v, cross(w, arm));
+      const roll = putUnit(ROLL, putFlat(ROLL, putAdd(ROLL, putScaled(ROLL, fwd, Math.cos(sa)), left, Math.sin(sa)), nrm));
+      const side = putCross(SIDE, nrm, roll);
+      const arm = putSub(ARM, contact, com);
+      const pv = putAdd(SPEED, v, putCross(SPEED, w, arm));
       const vLong = dot(pv, roll);
       const vLat = dot(pv, side);
-      const load = loads[i];
+      const load = LOADS[i];
+      const driven = wh.front ? frontDrive : 1 - frontDrive;
       const curve = wh.front ? h.tires.front : h.tires.rear;
       let mu = gripFor(curve, load, this.nominal[i] * W) * tw.grip * bySpeed;
       if (!wh.front) mu *= setup.rear;
@@ -892,30 +875,30 @@ export class CarModel {
       else if (!wh.front) latMu *= Math.min(1 - (1 - this.grip) * clamp(tw.driftHelp * setup.drift, 0, 1.5), driftGrip) * yawGrip * (1 - out);
       let lateral = -Math.sign(slip) * lateralShare(curve, slip) * limit * latMu * turnGrip;
       // Never more than it takes to stop the wheel's sideways motion this step (steady at low speed).
-      const mSide = 1 / (1 / M + dot(side, cross(invI(cross(arm, side)), arm)));
-      const mRoll = 1 / (1 / M + dot(roll, cross(invI(cross(arm, roll)), arm)));
+      const mSide = 1 / give(M, arm, side);
+      const mRoll = 1 / give(M, arm, roll);
       // (All four stopping all of it at once overdo it: a grippy car rocked from side to side by itself after a knock, so a `calm` one's wheels each do a share.)
       let stop = (mSide * Math.abs(vLat)) / dt;
       if (h.calm) {
         // The slide where the force acts (`at` below), so the body's own rocking isn't taken for one.
-        const from = add(arm, scale(up, -raise * dot(arm, up)));
-        const slide = dot(add(v, cross(w, from)), side);
-        stop = ((CALM.stop / (1 / M + dot(side, cross(invI(cross(from, side)), from)))) * Math.max(0, slide * Math.sign(vLat))) / dt;
+        const from = putAdd(FROM, arm, up, -raise * dot(arm, up));
+        const slide = dot(putAdd(SPEED, v, putCross(SPEED, w, from)), side);
+        stop = ((CALM.stop / give(M, from, side)) * Math.max(0, slide * Math.sign(vLat))) / dt;
       }
       lateral = clamp(lateral, -stop, stop);
       // Along: the drive's share (by load between the two driven wheels, like a limited-slip differential), the brakes.
-      const axleLoad = drivenLoad[wh.front ? 0 : 1];
-      let drive = driven[i] > 0 && axleLoad > 0 ? driveTotal * driven[i] * (load / axleLoad) : 0;
+      const axleLoad = wh.front ? frontLoad : rearLoad;
+      let drive = driven > 0 && axleLoad > 0 ? driveTotal * driven * (load / axleLoad) : 0;
       // Traction control: no more drive than the grip the corner leaves over.
-      const spare = Math.sqrt(Math.max(0, alongLimit * alongLimit - (lateral * lateral) / (turnGrip * turnGrip))) / (1 + (power - 1) * Math.min(1, Math.abs(lateral) / (0.3 * limit)));
-      if (h.assists.traction > 0 && Math.abs(drive) > spare) drive = lerp(drive, Math.sign(drive) * spare * 0.97, clamp(h.assists.traction * assist, 0, 1));
+      const room = Math.sqrt(Math.max(0, alongLimit * alongLimit - (lateral * lateral) / (turnGrip * turnGrip))) / (1 + (power - 1) * Math.min(1, Math.abs(lateral) / (0.3 * limit)));
+      if (h.assists.traction > 0 && Math.abs(drive) > room) drive = lerp(drive, Math.sign(drive) * room * 0.97, clamp(h.assists.traction * assist, 0, 1));
       let brake = brakeTotal * (wh.front ? h.brakes.front : 1 - h.brakes.front) / 2;
       // ABS: never locks, and keeps the grip the corner needs (as the old car did: braking never stopped it turning), at least `ABS_FLOOR` of it for braking.
       if (h.assists.abs) brake = Math.min(brake, 0.99 * bites * Math.max(limit * ABS_FLOOR, Math.sqrt(Math.max(0, limit * limit - lateral * lateral))));
       // The handbrake locks the rear at drift speed; slower, it only brakes (no slide).
       if (dragged) brake = Math.min(h.brakes.handbrake * W, limit * DRAG_BRAKE.along);
-      else if (!wh.front && input.handbrake) brake += flat > DRIFT.from ? h.brakes.handbrake * W / 2 : Math.min(h.brakes.handbrake * W / 2, limit * 0.9);
-      if (engineBrake && driven[i] > 0) brake += (engineBrake * driven[i]) / 2;
+      else if (!wh.front && hands.handbrake) brake += flat > DRIFT.from ? h.brakes.handbrake * W / 2 : Math.min(h.brakes.handbrake * W / 2, limit * 0.9);
+      if (engineBrake && driven > 0) brake += (engineBrake * driven) / 2;
       // A brake can't push back more than it takes to stop the wheel this step.
       const brakeForce = -Math.sign(vLong) * Math.min(brake, (mRoll * Math.abs(vLong)) / dt);
       let fAlong: number;
@@ -923,8 +906,7 @@ export class CarModel {
       let slipping = false;
       if (brake > limit * bites && Math.abs(vLong) > 1) {
         // Locked: it slides the way the contact is going.
-        const pvFlat = add(scale(roll, vLong), scale(side, vLat));
-        const dir = normalize(pvFlat);
+        const dir = putUnit(FORCE, putAdd(FORCE, putScaled(FORCE, roll, vLong), side, vLat));
         const k = -limit * curve.slide;
         fAlong = dot(dir, roll) * k;
         fAcross = clamp(dot(dir, side) * k, (-mSide * Math.abs(vLat)) / dt, (mSide * Math.abs(vLat)) / dt);
@@ -935,36 +917,36 @@ export class CarModel {
         fAcross = c.across;
         slipping = c.slipping;
       }
-      const force = add(scale(roll, fAlong), scale(side, fAcross));
+      const force = putAdd(FORCE, putScaled(FORCE, roll, fAlong), side, fAcross);
       // Tire forces act part of the way up toward the center of mass, so the body rolls less.
-      const at = add(contact, scale(up, (this.crashing ? 0 : raise) * dot(sub(com, contact), up)));
-      own = add(own, force);
-      ch.applyImpulse(scale(force, dt), at);
+      const at = putAdd(AT, contact, up, (this.crashing ? 0 : raise) * dot(putSub(AT, com, contact), up));
+      putAdd(own, own, force);
+      ch.applyImpulse(putScaled(PUSH, force, dt), at);
       // The spring holds the body up at the wheel's mount.
-      ch.applyImpulse(scale(nrm, loads[i] * dt), add(contact, scale(up, 0.01)));
+      ch.applyImpulse(putScaled(PUSH, nrm, LOADS[i] * dt), putAdd(AT, contact, up, 0.01));
       ws.load = load;
       ws.slip = slip;
-      ws.use = limit > 0 ? Math.hypot(fAlong, fAcross) / limit + (slipping ? 0.5 : 0) : 0;
+      ws.use = limit > 0 ? hypot2(fAlong, fAcross) / limit + (slipping ? 0.5 : 0) : 0;
       ws.slipping = slipping;
       const spinning = slipping && Math.abs(drive) > limit;
       const locked = slipping && brake > limit;
       ws.spin += (locked ? 0 : (vLong + (spinning ? Math.sign(drive) * 6 : 0)) / r) * dt;
     }
 
-    if (dragging && flat > 1 && hits.some((x) => x)) {
-      ch.applyImpulse(scale(normalize(flatten(v, up)), -dragging.drag * M * dt), com);
-      const spin = this.pulledFor < DRAG_BRAKE.kicks ? 0 : clamp(input.steer, -1, 1) * CARVE.spin * clamp((flat - DRIFT.from) / 9, 0, 1);
-      const kick = spin + (this.pulledFor < DRAG_BRAKE.kicks ? clamp(input.steer, -1, 1) * dragging.kick * clamp((flat - DRIFT.from) / 9, 0, 1) : 0);
-      ch.applyTorqueImpulse(scale(up, (kick - yawRate * (Math.abs(input.steer) < 0.1 ? DRAG_BRAKE.loose : DRAG_BRAKE.turning)) * inertia[1] * dt));
+    if (dragging && flat > 1 && anyOn) {
+      ch.applyImpulse(putScaled(PUSH, putUnit(PUSH, putFlat(PUSH, v, up)), -dragging.drag * M * dt), com);
+      const round = this.pulledFor < DRAG_BRAKE.kicks ? 0 : clamp(steer, -1, 1) * CARVE.spin * clamp((flat - DRIFT.from) / 9, 0, 1);
+      const kick = round + (this.pulledFor < DRAG_BRAKE.kicks ? clamp(steer, -1, 1) * dragging.kick * clamp((flat - DRIFT.from) / 9, 0, 1) : 0);
+      ch.applyTorqueImpulse(putScaled(PUSH, up, (kick - yawRate * (Math.abs(steer) < 0.1 ? DRAG_BRAKE.loose : DRAG_BRAKE.turning)) * INERTIA[1] * dt));
     }
 
     // Braking in a slide.
-    if (h.handbrake && !input.handbrake && brakePedal > 0.1 && !this.reversing && hits.some((x) => x)) {
+    if (h.handbrake && !hands.handbrake && brakePedal > 0.1 && !this.reversing && anyOn) {
       const slide = Math.atan2(sideways, along);
       const past = Math.abs(slide) - STRAIGHT_BRAKES.from;
       if (past > 0) {
         const k = brakePedal * clamp((flat - 2) / 4, 0, 1) * Math.min(1, past / STRAIGHT_BRAKES.from);
-        ch.applyTorqueImpulse(scale(up, (DRIFT_SIGN * Math.sign(slide) * Math.min(past, 0.6) * STRAIGHT_BRAKES.back - yawRate * STRAIGHT_BRAKES.swing) * k * inertia[1] * dt));
+        ch.applyTorqueImpulse(putScaled(PUSH, up, (DRIFT_SIGN * Math.sign(slide) * Math.min(past, 0.6) * STRAIGHT_BRAKES.back - yawRate * STRAIGHT_BRAKES.swing) * k * INERTIA[1] * dt));
       }
     }
 
@@ -972,115 +954,213 @@ export class CarModel {
     if (dragging) this.catching = DRAG_BRAKE.catches;
     else if (this.catching > 0) {
       this.catching -= dt;
-      if (h.handbrake && flat > 4 && hits.some((x) => x)) ch.applyTorqueImpulse(scale(up, (DRIFT_SIGN * bodySlip * h.handbrake.back * 1.5 - (Math.abs(input.steer) < 0.1 ? yawRate * DRAG_BRAKE.swing : 0)) * (1 - 0.6 * Math.abs(input.steer)) * inertia[1] * dt));
+      if (h.handbrake && flat > 4 && anyOn) ch.applyTorqueImpulse(putScaled(PUSH, up, (DRIFT_SIGN * bodySlip * h.handbrake.back * 1.5 - (Math.abs(steer) < 0.1 ? yawRate * DRAG_BRAKE.swing : 0)) * (1 - 0.6 * Math.abs(steer)) * INERTIA[1] * dt));
     }
 
     // And it goes where it points: the way it's going comes round to its nose.
-    if (h.handbrake && (dragging || this.catching > 0) && flat > DRIFT.end && hits.some((x) => x) && input.steer * bodySlip <= 0) {
+    if (h.handbrake && (dragging || this.catching > 0) && flat > DRIFT.end && anyOn && steer * bodySlip <= 0) {
       const round = Math.min(Math.abs(bodySlip) * CARVE.pull, lerp(CARVE.most[0], CARVE.most[1], fast)) * -Math.sign(bodySlip);
-      const push = scale(cross(up, normalize(flatten(v, up))), round * flat * M);
-      own = add(own, push);
-      ch.applyImpulse(scale(push, dt), com);
+      const push = putScaled(FORCE, putCross(FORCE, up, putUnit(FORCE, putFlat(FORCE, v, up))), round * flat * M);
+      putAdd(own, own, push);
+      ch.applyImpulse(putScaled(PUSH, push, dt), com);
     }
 
-    if (this.pace.top !== null && !input.handbrake && this.hitFor <= 0 && along > 4 && hits.filter((x) => x).length > 2) {
+    if (this.pace.top !== null && !hands.handbrake && this.hitFor <= 0 && along > 4 && touching > 2) {
       const off = Math.max(0, Math.abs(bodySlip) - HOLD_ON.from);
-      const push = scale(cross(up, normalize(flatten(v, up))), -Math.sign(bodySlip) * Math.min(off * HOLD_ON.pull, HOLD_ON.most) * flat * M);
-      own = add(own, push);
-      ch.applyImpulse(scale(push, dt), com);
+      const push = putScaled(FORCE, putCross(FORCE, up, putUnit(FORCE, putFlat(FORCE, v, up))), -Math.sign(bodySlip) * Math.min(off * HOLD_ON.pull, HOLD_ON.most) * flat * M);
+      putAdd(own, own, push);
+      ch.applyImpulse(putScaled(PUSH, push, dt), com);
     }
 
-    this.own = scale(own, dt / M);
+    putScaled(this.own, own, dt / M);
 
     // --- Aero: drag and downforce; and the tires' rolling resistance.
-    const vFlat = flatten(v, up);
+    const vFlat = putFlat(FLAT, v, up);
     const sp = length(vFlat);
-    if (sp > 0.1) ch.applyImpulse(scale(vFlat, -h.aero.drag * sp * (2 - clamp(gas, 0, 1)) * dt), com);
-    if (sp > 0.1 && hits.some((x) => x)) ch.applyImpulse(scale(normalize(vFlat), -Math.min(sp * M, STOPPING.roll * M * 9.81 * dt)), com);
+    if (sp > 0.1) ch.applyImpulse(putScaled(PUSH, vFlat, -h.aero.drag * sp * (2 - clamp(gas, 0, 1)) * dt), com);
+    if (sp > 0.1 && anyOn) ch.applyImpulse(putScaled(PUSH, putUnit(PUSH, vFlat), -Math.min(sp * M, STOPPING.roll * M * 9.81 * dt)), com);
     // Turning hard costs a bit of speed.
-    if (h.handbrake && this.amount === 0 && !this.crashing && hits.some((x) => x)) {
+    if (h.handbrake && this.amount === 0 && !this.crashing && anyOn) {
       const scrub = SCRUB.most * clamp((Math.abs(this.telemetry.accel.left) - SCRUB.from) / (SCRUB.full - SCRUB.from), 0, 1) * clamp((sp - SCRUB.above) / 6, 0, 1);
-      if (scrub > 0) ch.applyImpulse(scale(normalize(vFlat), -scrub * M * dt), com);
+      if (scrub > 0) ch.applyImpulse(putScaled(PUSH, putUnit(PUSH, vFlat), -scrub * M * dt), com);
     }
-    if (h.aero.downforce > 0) ch.applyImpulse(scale(up, -h.aero.downforce * sp * sp * dt), com);
+    if (h.aero.downforce > 0) ch.applyImpulse(putScaled(PUSH, up, -h.aero.downforce * sp * sp * dt), com);
 
     // --- Drift help, or the stability assist.
-    const anyOn = hits.some((x) => x);
-    const izz = inertia[1];
+    const izz = INERTIA[1];
     // The turn-in help: off the gas or on the brakes, the car swings into the corner as hard as the old car did (up to `TURN_IN.most`, or `accel` over the speed), never against a turn.
     const swing = Math.max(brakePedal, (1 - gas) * TURN_IN.coast) * h.assists.turnIn;
     let turnIn = 0;
-    if (anyOn && this.amount === 0 && along > TURN_IN.from && swing > 0 && Math.abs(input.steer) > 0.1) {
-      turnIn = clamp(input.steer, -1, 1) * Math.min(TURN_IN.most, (TURN_IN.accel * sharp) / along);
+    if (anyOn && this.amount === 0 && along > TURN_IN.from && swing > 0 && Math.abs(steer) > 0.1) {
+      turnIn = clamp(steer, -1, 1) * Math.min(TURN_IN.most, (TURN_IN.accel * sharp) / along);
       const short = turnIn - yawRate;
-      if (Math.sign(short) === Math.sign(turnIn)) ch.applyTorqueImpulse(scale(up, short * TURN_IN.rate * swing * assist * izz * dt));
+      if (Math.sign(short) === Math.sign(turnIn)) ch.applyTorqueImpulse(putScaled(PUSH, up, short * TURN_IN.rate * swing * assist * izz * dt));
     }
     if (anyOn && this.amount > 0) {
       const k = clamp(tw.driftHelp * setup.drift, 0, 2) * this.amount;
       // Turning deeper into the slide is damped, more the deeper it is and the faster: the drift settles at an angle instead of spinning (no limit, nothing pushing back).
       const fastness = clamp((flat - DRIFT.calm) / (DRIFT.fast - DRIFT.calm), 0, 1);
-      if (flat > 4 && touching > 1 && Math.sign(yawRate) === -DRIFT_SIGN * Math.sign(bodySlip)) ch.applyTorqueImpulse(scale(up, -yawRate * DRIFT.damp * h.feel.settle * this.amount * graph(DEEPER, Math.abs(bodySlip)) * lerp(1, DRIFT.fastDamp, fastness) * izz * dt));
+      if (flat > 4 && touching > 1 && Math.sign(yawRate) === -DRIFT_SIGN * Math.sign(bodySlip)) ch.applyTorqueImpulse(putScaled(PUSH, up, -yawRate * DRIFT.damp * h.feel.settle * this.amount * graph(DEEPER, Math.abs(bodySlip)) * lerp(1, DRIFT.fastDamp, fastness) * izz * dt));
       // The steering let go: it straightens up, as in the live game.
-      if (flat > 4 && Math.abs(input.steer) < 0.1) ch.applyTorqueImpulse(scale(up, DRIFT_SIGN * bodySlip * h.feel.straighten * this.amount * izz * dt));
+      if (flat > 4 && Math.abs(steer) < 0.1) ch.applyTorqueImpulse(putScaled(PUSH, up, DRIFT_SIGN * bodySlip * h.feel.straighten * this.amount * izz * dt));
       // Drift mode: the throttle keeps its speed. Otherwise the drift bleeds speed off.
-      if (opts.driftMode && gas > 0.1 && sp > 2) ch.applyImpulse(scale(normalize(vFlat), h.drift.keep * k * gas * M * dt), com);
+      if (opts.driftMode && gas > 0.1 && sp > 2) ch.applyImpulse(putScaled(PUSH, putUnit(PUSH, vFlat), h.drift.keep * k * gas * M * dt), com);
     } else if (anyOn && along > 4 && h.assists.stability > 0) {
       // The turn the front wheels ask for, at most what the tires can hold; or the turn-in help's.
       let wanted = clamp((along * Math.tan(steerAngle)) / this.ax.base, -(h.feel.corner * sharp * 9.81) / Math.max(along, 5), (h.feel.corner * sharp * 9.81) / Math.max(along, 5));
       if (Math.abs(turnIn) > Math.abs(wanted)) wanted = turnIn;
       const extra = yawRate - wanted;
       // Only take out spin the car didn't ask for.
-      if (Math.abs(extra) > 0.12 && Math.sign(extra) === Math.sign(yawRate)) ch.applyTorqueImpulse(scale(up, -(extra - Math.sign(extra) * 0.12) * h.assists.stability * assist * hold * 6 * izz * dt));
+      if (Math.abs(extra) > 0.12 && Math.sign(extra) === Math.sign(yawRate)) ch.applyTorqueImpulse(putScaled(PUSH, up, -(extra - Math.sign(extra) * 0.12) * h.assists.stability * assist * hold * 6 * izz * dt));
     }
 
-    if (bite > 0 && anyOn) ch.applyTorqueImpulse(scale(up, -yawRate * SHOVED.spin * bite * izz * dt));
+    if (bite > 0 && anyOn) ch.applyTorqueImpulse(putScaled(PUSH, up, -yawRate * SHOVED.spin * bite * izz * dt));
     // Planted: a slide is straightened out and the swing after it damped.
-    if (this.planted > 0 && anyOn && along > 4 && this.amount === 0) ch.applyTorqueImpulse(scale(up, (bodySlip * PLANTED.straighten - (Math.abs(bodySlip) > 0.05 ? yawRate * PLANTED.damp : 0)) * this.planted * izz * dt));
+    if (this.planted > 0 && anyOn && along > 4 && this.amount === 0) ch.applyTorqueImpulse(putScaled(PUSH, up, (bodySlip * PLANTED.straighten - (Math.abs(bodySlip) > 0.05 ? yawRate * PLANTED.damp : 0)) * this.planted * izz * dt));
 
     // --- The low-speed help: a stop finishes at a steady rate, a coasting car rolls to a stop, the handbrake going straight slows it.
     if (anyOn) {
       let less = 0;
-      if (input.handbrake && this.amount === 0 && Math.abs(along) >= STOPPING.below) less += DRIFT.handbrakeDrag * (1 - Math.min(1, Math.abs(input.steer))) * dt;
-      if (less > 0) ch.applyImpulse(scale(fwd, -Math.sign(along) * Math.min(Math.abs(along), less) * M), com);
+      if (hands.handbrake && this.amount === 0 && Math.abs(along) >= STOPPING.below) less += DRIFT.handbrakeDrag * (1 - Math.min(1, Math.abs(steer))) * dt;
+      if (less > 0) ch.applyImpulse(putScaled(PUSH, fwd, -Math.sign(along) * Math.min(Math.abs(along), less) * M), com);
       // Standing: no creeping sideways either.
-      if (gas < 0.05 && Math.abs(along) < 0.4 && Math.abs(sideways) < 0.4) ch.applyImpulse(scale(flatten(sub(v, scale(fwd, along)), up), -M * 0.5), com);
+      if (gas < 0.05 && Math.abs(along) < 0.4 && Math.abs(sideways) < 0.4) ch.applyImpulse(putScaled(PUSH, putFlat(PUSH, putAdd(PUSH, v, fwd, -along), up), -M * 0.5), com);
     }
 
     // --- Readouts.
-    if (this.lastVel) {
-      const a = scale(sub(v, this.lastVel), 1 / dt);
+    if (this.moved) {
+      const a = putScaled(S2, putSub(S2, v, this.lastVel), 1 / dt);
       const k = 1 - Math.exp(-dt / 0.1);
       const t = this.telemetry.accel;
       t.forward += (dot(a, fwd) - t.forward) * k;
       t.left += (dot(a, left) - t.left) * k;
     }
-    this.lastVel = v;
+    put(this.lastVel, v.x, v.y, v.z);
+    this.moved = true;
     this.lastDt = dt;
     this.lastRise = dot(v, up);
-    Object.assign(this.telemetry, {
-      speed: along,
-      slip: bodySlip,
-      yaw: yawRate,
-      // R backing up, N standing still off the gas.
-      gear: this.reversing ? -1 : Math.abs(along) < 0.5 && gas < 0.05 ? 0 : this.gear,
-      rpm: Math.min(rpm, e.red),
-      drifting: this.amount > 0.5,
-      braking: brakePedal > 0.05 || input.handbrake,
-      reversing: this.reversing,
-    });
+    const t = this.telemetry;
+    t.speed = along;
+    t.slip = bodySlip;
+    t.yaw = yawRate;
+    // R backing up, N standing still off the gas.
+    t.gear = this.reversing ? -1 : Math.abs(along) < 0.5 && gas < 0.05 ? 0 : this.gear;
+    t.rpm = Math.min(rpm, e.red);
+    t.drifting = this.amount > 0.5;
+    t.braking = brakePedal > 0.05 || hands.handbrake;
+    t.reversing = this.reversing;
+  }
+
+  /**
+   * The suspension: each wheel's ray, spring and damper, and the anti-roll bars. Leaves what each wheel stands on, how far
+   * its center is from its mount, how much its spring is pressed and its load in `STANDS`, `CENTERS`, `COMP` and `LOADS`.
+   */
+  private stand(ch: Chassis, pos: Vec3, v: Vec3, w: Vec3, com: Vec3, ahead: number, M: number, dt: number) {
+    const h = this.h;
+    const sus = h.suspension;
+    const r = h.wheelRadius;
+    const n = h.wheels.length;
+    const down = putScaled(DOWN, UP, -1);
+    const reach = sus.free + 2 * r + 0.05;
+    for (let i = 0; i < n; i++) {
+      const wheel = h.wheels[i];
+      const m = MOUNTS[i];
+      putRotated(m, TURN, wheel.x, this.mountY[i], wheel.z);
+      putAdd(m, pos, m);
+      STANDS[i] = ch.castDown(putAdd(FROM, m, UP, r), down, reach, UNDER[i]);
+    }
+    if (this.coarse) this.rough = 0;
+    else if (this.isEven(ch, FWD, ahead)) this.rough = Math.max(0, this.rough - dt);
+    else this.rough = EVEN.keep;
+    for (let i = 0; i < n; i++) {
+      const hit = STANDS[i];
+      this.under[i] = hit ? hit.distance : null;
+      // How far the wheel's center is from its mount (m): the round tire over the ground under it (`TIRE_RAYS`).
+      CENTERS[i] = hit ? hit.distance - 2 * r : Infinity;
+      if (hit && hit.normal.y <= 0.5) put(hit.normal, UP.x, UP.y, UP.z);
+      if (this.rough > 0) this.feel(ch, i, ahead, down, reach);
+      const center = CENTERS[i];
+      const on = STANDS[i] !== null && center <= sus.free;
+      if (!on) STANDS[i] = null;
+      COMP[i] = on ? sus.free - clamp(center, sus.free - sus.travel, sus.free) : 0;
+      // Drawn where it really is: on the ground, even past the end of its travel.
+      this.wheels[i].length = on ? Math.max(0, center) : sus.free;
+      this.wheels[i].contact = on;
+      this.reach[i] = center;
+    }
+    for (let i = 0; i < n; i++) LOADS[i] = STANDS[i] ? this.springLoad(i, v, w, com, M, dt) : 0;
+    // Anti-roll bars: the side compressed more takes more, the other less.
+    for (const { a, b, front } of this.pairs) {
+      const d = (front ? sus.antiRoll[0] : sus.antiRoll[1]) * (COMP[a] - COMP[b]);
+      if (STANDS[a]) LOADS[a] = Math.max(0, LOADS[a] + d);
+      if (STANDS[b]) LOADS[b] = Math.max(0, LOADS[b] - d);
+    }
+  }
+
+  /**
+   * The tire's shape felt over the ground (`TIRE_RAYS`), moving also where it will be after this step, so a curb lifts the
+   * wheel before it's drawn inside it; fast, along the way there too (a curb narrower than one step still lifts it).
+   */
+  private feel(ch: Chassis, i: number, ahead: number, down: Vec3, reach: number) {
+    const r = this.h.wheelRadius;
+    const points = TIRE_RAYS_BY_COUNT[this.h.suspension.rays] ?? TIRE_RAYS;
+    for (const k of points) if (k !== 0) this.feelAt(ch, i, k * r, k * r, down, reach);
+    if (Math.abs(ahead) > 0.1 * r) {
+      const steps = Math.ceil(Math.abs(ahead) / 0.25);
+      for (let j = 1; j <= steps; j++) for (const k of points) if (k * r * ahead >= 0) this.feelAt(ch, i, k * r + (ahead * j) / steps, k * r, down, reach);
+    }
+  }
+
+  /** One ray of that, `dx` m ahead of the wheel's middle: `onTire`, where it meets the round tire, from the wheel's middle. */
+  private feelAt(ch: Chassis, i: number, dx: number, onTire: number, down: Vec3, reach: number) {
+    const r = this.h.wheelRadius;
+    // From a little above the mount, so ground already up in the wheel (a bottomed-out landing) is still found.
+    putAdd(FROM, MOUNTS[i], FWD, dx);
+    const ray = ch.castDown(putAdd(FROM, FROM, UP, r), down, reach, FELT);
+    if (!ray) return;
+    const c = ray.distance - r - Math.sqrt(r * r - onTire * onTire);
+    if (c >= CENTERS[i]) return;
+    CENTERS[i] = c;
+    const best = BEST[i];
+    best.distance = ray.distance;
+    const nrm = ray.normal.y > 0.5 ? ray.normal : UP;
+    put(best.normal, nrm.x, nrm.y, nrm.z);
+    STANDS[i] = best;
+  }
+
+  /** What a wheel on the ground carries (N): its spring and damper, and the bump stop. */
+  private springLoad(i: number, v: Vec3, w: Vec3, com: Vec3, M: number, dt: number): number {
+    const h = this.h;
+    const sus = h.suspension;
+    const W = this.weight;
+    const arm = putSub(ARM, MOUNTS[i], com);
+    const rising = dot(putAdd(SPEED, v, putCross(SPEED, w, arm)), UP);
+    // Firmer compressing (the mount coming down) than extending.
+    const c = this.damperC[i] * W * (rising < 0 ? sus.bump : sus.rebound);
+    let damping = c * rising;
+    if (h.calm) {
+      // Rocking, never more than it takes to stop its corner: a light, stiff car's dampers pushed it past level every step and it buzzed from side to side.
+      const rocking = dot(putCross(S2, putScaled(S2, FWD, dot(w, FWD)), arm), UP);
+      damping -= c * rocking * (1 - 1 / (1 + CALM.damper * c * dt * give(M, arm, UP)));
+    }
+    let f = this.springK[i] * W * COMP[i] - damping;
+    // The bump stop (landing a jump): it soaks the corner's fall up, mostly, instead of springing the car back into the air.
+    const past = sus.free - sus.travel - CENTERS[i];
+    if (past > 0) f += this.springK[i] * W * 6 * past + (((this.nominal[i] * W) / 9.81) * Math.max(0, -rising) * 0.8) / dt;
+    return Math.max(0, f);
   }
 
   /** The drift's start and end (as the reference rebuild has it), its amount, and the rear's grip on the handbrake. */
-  private updateDrift(input: DriveInput, flat: number, slip: number, dt: number) {
+  private updateDrift(input: DriveInput, steer: number, flat: number, slip: number, dt: number) {
     const d = this.h.drift;
     const gas = this.reversing ? input.brake : input.throttle;
     // In: the handbrake at speed, or the car sliding past `slide`. On: the handbrake, or the slide times the gas over `slide`.
     // Ours, as the live game: with the steering let go it ends (the car straightens up).
     if (!this.drifting) {
       // (A cop in a chase only on the handbrake: sliding, it gets its grip back instead.)
-      this.drifting = flat > DRIFT.from && (input.handbrake || (this.pace.top === null && this.hitFor <= 0 && Math.abs(slip) > (this.h.handbrake ? DRAG_BRAKE.on : DRIFT.slide) && Math.abs(input.steer) >= 0.1));
+      this.drifting = flat > DRIFT.from && (input.handbrake || (this.pace.top === null && this.hitFor <= 0 && Math.abs(slip) > (this.h.handbrake ? DRAG_BRAKE.on : DRIFT.slide) && Math.abs(steer) >= 0.1));
       if (this.drifting && this.amount === 0) this.entry = flat;
-    } else this.drifting = flat > DRIFT.end && (input.handbrake || (this.h.handbrake ? Math.abs(slip) * gas > DRAG_BRAKE.on && Math.abs(input.steer) >= DRAG_BRAKE.turn : Math.abs(slip) * gas > DRIFT.slide && Math.abs(input.steer) >= 0.1));
+    } else this.drifting = flat > DRIFT.end && (input.handbrake || (this.h.handbrake ? Math.abs(slip) * gas > DRAG_BRAKE.on && Math.abs(steer) >= DRAG_BRAKE.turn : Math.abs(slip) * gas > DRIFT.slide && Math.abs(steer) >= 0.1));
     this.amount = clamp(this.amount + (this.drifting ? DRIFT.rise : -this.h.feel.fade) * dt, 0, 1);
     // Out of drift mode it never speeds back up: the drive stops at the slowest it's been in this drift.
     if (this.amount > 0) this.entry = Math.min(this.entry, flat + 0.5);

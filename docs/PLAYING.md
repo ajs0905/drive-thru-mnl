@@ -122,7 +122,7 @@ Added to the address, for development and bug reports:
 | --- | --- |
 | `?q=low`, `?q=medium`, `?q=high` | Force a quality tier |
 | `?debug` | Frame rate, draw calls, triangles and build time, on the menu too. While driving, every Kamote Mode traffic violation pops up as it happens, seen by a cop or not. The minimap shows every cop car near you, with its route (light blue), where it's steering for (a yellow line and dot) and what it's doing (its spot round you and its move) |
-| `?perf` | What a frame spends its time on, once a second: the frame rate, the physics (with the cops and the traffic), drawing and the rest, the graphics card's time where the browser tells it, the resolution, draw calls and cops. For a screenshot from a phone |
+| `?perf` | What a frame spends its time on, once a second: the frame rate, the physics (and of it the cops, the traffic and the engine, and how many steps a frame took), drawing and the rest, the graphics card's time where the browser tells it, the resolution, draw calls and cops. For a screenshot from a phone |
 | `?nitro`, `?nitro=2`, `?nitro=3` | Nitro at its first, second or third level (3, 4 or 5 seconds, each stronger), on every car but MNL 13 and MNL 14. Hold Shift, or on a phone slide your thumb from the gas up to the nitro button, from 40 km/h. The tank is the speedometer's edge: one of its three parts has to be full to start, and it fills back up as you drive. It does nothing while braking or in a drift, and not with `?oldphysics` |
 | `?view=map` | Free camera map view, the one map QA's links open |
 | `?cam=x,y,z,tx,ty,tz` | Put the camera at a spot looking at another (three.js coordinates); include it with bug screenshots |

@@ -25,6 +25,7 @@
  * Each one re-arms: a long stretch of speeding or counterflow is one violation, and the
  * next needs the car back within the rules for `KAMOTE.rearmFor` s first.
  */
+import { hypot2 } from '../map/hypot';
 import { anchorPose, snap, type RoadGraph } from '../routing/graph';
 import type { Dressing, Point, Road } from '../map/types';
 import { internalEdge } from '../traffic/junctions';
@@ -115,7 +116,7 @@ export function stopSignEdges(graph: RoadGraph, dressing: Pick<Dressing, 'k' | '
         const at = anchorPose(graph, { edge: ei, s: stopLine(e) });
         const dir: Point = [Math.cos(at.heading), Math.sin(at.heading)];
         const off: Point = [d.p[0] - at.p[0], d.p[1] - at.p[1]];
-        const dist = Math.hypot(off[0], off[1]);
+        const dist = hypot2(off[0], off[1]);
         const right = off[0] * dir[1] - off[1] * dir[0] > 0;
         if (dist < bestD && right && face[0] * dir[0] + face[1] * dir[1] < -0.7) [best, bestD] = [ei, dist];
       }
@@ -197,7 +198,7 @@ export class ViolationWatch {
     const { graph } = this.world;
 
     // A reset or a teleport: start over from here.
-    if (this.lastP && Math.hypot(car.p[0] - this.lastP[0], car.p[1] - this.lastP[1]) > KAMOTE.jump) {
+    if (this.lastP && hypot2(car.p[0] - this.lastP[0], car.p[1] - this.lastP[1]) > KAMOTE.jump) {
       this.last = null;
       this.zoneMin = Infinity;
       this.wrong = 0;

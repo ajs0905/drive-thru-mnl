@@ -12,6 +12,7 @@
  *   step, and the push then stopped it dead, as if the prop were a wall.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
+import { hypot2 } from '../map/hypot';
 import { isCarBody } from '../car/parked';
 import type { ResetPose } from '../car/vehicle';
 
@@ -81,7 +82,7 @@ export function separate(world: RAPIER.World, body: RAPIER.RigidBody, skip?: (ot
   }
   let moved = false;
   for (const { other, depth, nx, nz } of deepest.values()) {
-    const flat = Math.hypot(nx, nz);
+    const flat = hypot2(nx, nz);
     if (flat < 0.3) continue;
     const [ux, uz] = [nx / flat, nz / flat];
     const share = other.isDynamic() ? 0.5 : 1;

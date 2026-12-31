@@ -21,6 +21,7 @@
  *
  * Pure: the road graph, no three.js or React.
  */
+import { hypot2 } from '../map/hypot';
 import { COPS, type CopId } from '../car/cops';
 import type { Point } from '../map/types';
 import type { LooseKind, RoadblockProp } from '../geometry/roadblocks';
@@ -108,7 +109,7 @@ function nearestOn(points: Point[], p: Point): { d: number; q: Point; heading: n
     const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
     const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
     const q: Point = [a[0] + dx * t, a[1] + dy * t];
-    const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const d = hypot2(q[0] - p[0], q[1] - p[1]);
     if (d < best.d) best = { d, q, heading: Math.atan2(dy, dx) };
   }
   return best;
@@ -444,7 +445,7 @@ export function roadblockLayout(site: RoadblockSite, random: () => number, level
   // The cones slant from the strong side out front to the near end of the weak side.
   const C = R.cones;
   const [near, far] = weak[0] + half > half - weak[1] ? [weak[0], -half] : [weak[1], half];
-  const n = Math.max(3, Math.floor(Math.hypot(C.from - C.to, near - far) / C.every));
+  const n = Math.max(3, Math.floor(hypot2(C.from - C.to, near - far) / C.every));
   for (let i = 0; i <= n; i++) {
     if (random() < C.missing) continue;
     const t = i / n;

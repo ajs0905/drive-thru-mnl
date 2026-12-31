@@ -54,6 +54,7 @@
  */
 import type { CopId } from '../../car/cops';
 import type { Point } from '../../map/types';
+import { hypot2 } from '../../map/hypot';
 import { aheadSlot, SLOT, slotPoint, type Fit, type SlotName } from '../pursuit';
 import { leanFor } from '../tactics';
 import { tacticsAt, type LevelTactics } from './levels';
@@ -253,7 +254,7 @@ interface Play {
 function frame(player: DirectorWorld['player'], p: Point): { along: number; left: number; d: number } {
   const [c, s] = [Math.cos(player.heading), Math.sin(player.heading)];
   const [dx, dy] = [p[0] - player.p[0], p[1] - player.p[1]];
-  return { along: dx * c + dy * s, left: -dx * s + dy * c, d: Math.hypot(dx, dy) };
+  return { along: dx * c + dy * s, left: -dx * s + dy * c, d: hypot2(dx, dy) };
 }
 
 /** Is a cop in its spot for a play (near enough to strike from it)? */
@@ -492,7 +493,7 @@ export class Director {
   /** The player has the car back: moving, the way it points. */
   private driving(speed: number, heading: number): boolean {
     const [vx, vy] = this.velocity;
-    const v = Math.hypot(vx, vy);
+    const v = hypot2(vx, vy);
     if (speed < DRIVING.speed || v < DRIVING.speed) return false;
     return Math.abs(vx * Math.cos(heading) + vy * Math.sin(heading)) / v > Math.cos(DRIVING.slip);
   }
@@ -689,7 +690,7 @@ export class Director {
         if (out.some((o) => o.id === c.id)) continue;
         const f = frame(player, c.p);
         // From behind, a place ahead is a long way round; the SUVs are for leaning in and holding, not for the quick jobs.
-        const d = Math.hypot(c.p[0] - at[0], c.p[1] - at[1]) + (aheadSlot(slot) && f.along < 0 ? 15 : 0) + (c.suv ? (aheadSlot(slot) || slot.startsWith('rear') ? 12 : -8) : 0) + (aheadSlot(slot) && ((slot.endsWith('left') && f.left < -1) || (slot.endsWith('right') && f.left > 1)) ? DIRECTOR.wrongSide : 0);
+        const d = hypot2(c.p[0] - at[0], c.p[1] - at[1]) + (aheadSlot(slot) && f.along < 0 ? 15 : 0) + (c.suv ? (aheadSlot(slot) || slot.startsWith('rear') ? 12 : -8) : 0) + (aheadSlot(slot) && ((slot.endsWith('left') && f.left < -1) || (slot.endsWith('right') && f.left > 1)) ? DIRECTOR.wrongSide : 0);
         if (d < bestD) [best, bestD] = [c, d];
       }
       if (!best || bestD > DIRECTOR.near) return null;
@@ -777,7 +778,7 @@ export class Director {
     for (const c of play.cops) {
       const cop = w.cops.find((x) => x.id === c.id);
       const at = slotPoint(c.slot, w.player);
-      const far = (p: Point) => Math.hypot(p[0] - at[0], p[1] - at[1]);
+      const far = (p: Point) => hypot2(p[0] - at[0], p[1] - at[1]);
       if (cop && far(cop.p) < DIRECTOR.swap) continue;
       if (play.ahead && cop) continue;
       spare.sort((a, b) => far(a.p) - far(b.p));
@@ -873,7 +874,7 @@ export class Director {
         const dx = [c.p[0] - at[0], c.p[1] - at[1]];
         const along = dx[0] * Math.cos(this.way) + dx[1] * Math.sin(this.way);
         const across = -dx[0] * Math.sin(this.way) + dx[1] * Math.cos(this.way);
-        return Math.hypot(along * 0.5, across) + (job.ahead && f.along < 0 ? D.past : 0);
+        return hypot2(along * 0.5, across) + (job.ahead && f.along < 0 ? D.past : 0);
       };
       let has = this.jobs.get(job.name);
       const holder = has && rest.get(has.id);
@@ -1005,7 +1006,7 @@ export class Director {
     for (const c of near) {
       const slot = slots.get(c.id) ?? 'behind';
       // The nearest push in to keep them there; closing in in a hurry, only once they're where they belong.
-      const there = slot === 'behind' || L.boxIn === undefined || Math.hypot(c.p[0] - slotPoint(slot, w.player, 'tight')[0], c.p[1] - slotPoint(slot, w.player, 'tight')[1]) < DIRECTOR.there;
+      const there = slot === 'behind' || L.boxIn === undefined || hypot2(c.p[0] - slotPoint(slot, w.player, 'tight')[0], c.p[1] - slotPoint(slot, w.player, 'tight')[1]) < DIRECTOR.there;
       const pin = pins > 0 && there && frame(w.player, c.p).d < 12;
       if (pin) pins--;
       set(c.id, { slot, queue: slot === 'behind' ? queue++ : 0, in: true, move: pin ? 'pin' : null, ahead: 'stop' });
@@ -1039,7 +1040,7 @@ export function assignSlots(cops: { id: number; p: Point; slot?: SlotName }[], p
     for (const c of cops) {
       if (out.has(c.id)) continue;
       // A cop already on this slot keeps it unless another is `SLOT_KEEP` m nearer.
-      const d = Math.hypot(c.p[0] - at[0], c.p[1] - at[1]) - (c.slot === slot ? keep : 0);
+      const d = hypot2(c.p[0] - at[0], c.p[1] - at[1]) - (c.slot === slot ? keep : 0);
       if (d < bestD) [best, bestD] = [c.id, d];
     }
     if (best < 0) break;

@@ -1,13 +1,17 @@
 /**
  * `?perf`: what a frame spends its time on, in a corner, for a screenshot from a phone that
- * can't be plugged in. Over the last second: the game's own work (the physics with the cops
- * and the traffic, sending the frame to the graphics card, the rest) and, where the browser
+ * can't be plugged in. Over the last second: the game's own work (the physics, and of it the cops,
+ * the traffic and the engine itself, sending the frame to the graphics card, the rest) and, where the browser
  * lets it be measured, the graphics card's. If the work is well under a frame's length and
  * the graphics card's isn't, the picture is what's slow, and the other way round.
  */
 import { addAfterEffect, addEffect, useFrame, useThree } from '@react-three/fiber';
+import { World } from '@dimforge/rapier3d-compat';
 import { useEffect, useRef } from 'react';
+import { TrafficSim } from '../traffic/sim';
+import { CopBody } from './copBody';
 import type { DriveSession } from './driveSession';
+import { HitCar } from './hitCar';
 
 /** Seconds between new numbers. */
 const EVERY = 1;
@@ -17,7 +21,22 @@ interface TimerQuery {
   GPU_DISJOINT_EXT: number;
 }
 
-const zero = () => ({ frames: 0, all: 0, physics: 0, render: 0, gpu: 0, gpuFrames: 0, worst: 0, calls: 0, triangles: 0, since: performance.now() });
+const zero = () => ({ frames: 0, all: 0, physics: 0, cops: 0, traffic: 0, engine: 0, steps: 0, render: 0, gpu: 0, gpuFrames: 0, worst: 0, calls: 0, triangles: 0, since: performance.now() });
+
+type Part = 'cops' | 'traffic' | 'engine';
+
+/** Times every call of `name` on `proto` from now on, until the function it returns is called. */
+function time(proto: object, name: string, add: (ms: number) => void): () => void {
+  const at = proto as Record<string, (...args: unknown[]) => unknown>;
+  const own = at[name];
+  at[name] = function (this: unknown, ...args: unknown[]) {
+    const t = performance.now();
+    const out = own.apply(this, args);
+    add(performance.now() - t);
+    return out;
+  };
+  return () => void (at[name] = own);
+}
 
 export default function PerfReadout({ session }: { session: DriveSession }) {
   const { gl } = useThree();
@@ -25,6 +44,20 @@ export default function PerfReadout({ session }: { session: DriveSession }) {
   const mark = useRef(0);
   useFrame(() => void (mark.current = performance.now()), -2);
   useFrame(() => void (sum.current.physics += performance.now() - mark.current), -0.5);
+
+  useEffect(() => {
+    const to = (part: Part) => (ms: number) => void (sum.current[part] += ms);
+    const stop = [
+      time(CopBody.prototype, 'step', to('cops')),
+      time(TrafficSim.prototype, 'step', to('traffic')),
+      time(HitCar.prototype, 'step', to('traffic')),
+      time(World.prototype, 'step', (ms) => {
+        sum.current.engine += ms;
+        sum.current.steps++;
+      }),
+    ];
+    return () => stop.forEach((f) => f());
+  }, []);
 
   useEffect(() => {
     const box = document.createElement('div');
@@ -74,6 +107,7 @@ export default function PerfReadout({ session }: { session: DriveSession }) {
       box.textContent = [
         `${(n / secs).toFixed(0)} fps, a frame ${((secs * 1000) / n).toFixed(1)} ms, worst ${s.worst.toFixed(0)}`,
         `work ${ms(s.all)}: physics ${ms(s.physics)}, drawing ${ms(s.render)}, rest ${ms(s.all - s.physics - s.render)}`,
+        `physics: cops ${ms(s.cops)}, traffic ${ms(s.traffic)}, engine ${ms(s.engine)}, ${(s.steps / n).toFixed(1)} steps`,
         `graphics card ${s.gpuFrames ? (s.gpu / s.gpuFrames).toFixed(1) : 'not told'}`,
         `${size.width}x${size.height}, ${(s.calls / n).toFixed(0)} draws, ${(s.triangles / n / 1000).toFixed(0)}k triangles, ${session.cops.size} cops`,
       ].join('\n');

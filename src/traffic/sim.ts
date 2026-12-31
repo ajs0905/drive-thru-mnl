@@ -45,6 +45,7 @@
  *   leaves the flow: the physics moves it, the others treat it as an obstacle, and it
  *   goes once it's far behind.
  */
+import { hypot2 } from '../map/hypot';
 import { seeded } from '../map/hash';
 import type { Point } from '../map/types';
 import { stronglyConnected, type GraphEdge, type RoadGraph } from '../routing/graph';
@@ -389,51 +390,14 @@ export class TrafficSim {
         const end = left - a.len / 2 - 1;
         if (end < gap) [gap, lead] = [Math.max(0.1, end), 0];
       }
-      // Any car physically in front in this lane's corridor, whatever edge it's on (merges, roads drawn close together, a car stopped in a junction).
-      const [hc, hs] = [Math.cos(a.heading), Math.sin(a.heading)];
-      for (const o of this.agents) {
-        const dx = o.x - a.x;
-        const dy = o.y - a.y;
-        // Most are nowhere near: out before anything else (this looks at every pair of cars, every step).
-        if (dx > near || dx < -near || dy > near || dy < -near || o === a || o.knocked) continue;
-        // Same way, or across the path and slow (stopped in a junction); not moving across or head-on (the junction rules handle those).
-        const facing = Math.cos(o.heading - a.heading);
-        if ((facing < 0.5 && o.v > 2) || facing < -0.5) continue;
-        const along = dx * hc + dy * hs;
-        // Its center ahead of this car's front (one alongside or tangled up with it isn't "ahead": they can pull apart).
-        if (along <= a.len / 2 || along > TRAFFIC.lookAhead / 2 || Math.abs(a.z - o.z) > 2) continue;
-        const across = -dx * hs + dy * hc;
-        if (Math.abs(across) > (a.width + o.width) / 2 + 0.3) continue;
-        const g = along - a.len / 2 - o.len / 2;
-        if (g < gap) [gap, lead] = [Math.max(0.1, g), Math.max(0, o.v * facing)];
-      }
+      [this.gap, this.lead] = [gap, lead];
+      this.follow(a, near);
       // The player's car and knocked cars: follow them, or, stopped and with room on the left, ease over and go round.
-      let shiftTo = 0;
       // As far as the road's left edge allows on a one-way road, or just past the center line on a two-way one.
       const here = this.offset(a.edge, a.lane);
       const maxShift = e.oneway ? here + this.room[a.edge][0] - a.width / 2 - 0.2 : here + TRAFFIC.passOver;
-      for (const o of blocks) {
-        const [dx, dy] = [o.p[0] - a.x, o.p[1] - a.y];
-        // Measured along the lane (not the body, which turns a little while moving over).
-        const along = dx * Math.cos(a.path) + dy * Math.sin(a.path);
-        // Left of the lane's center (+), counting how far this car has already moved over.
-        const across = -dx * Math.sin(a.path) + dy * Math.cos(a.path) + a.shift;
-        const need = a.width / 2 + (o.side ?? 1.2) + TRAFFIC.passRoom;
-        if (along < -(a.len / 2 + o.half + 1) || along > TRAFFIC.lookAhead || Math.abs(across) >= need) continue;
-        const pass = across + need;
-        if (o.speed < 1 && across < 0 && pass <= maxShift) {
-          // Going round: keep the shift while alongside, and slow to a crawl until moved over far enough.
-          shiftTo = Math.max(shiftTo, pass);
-          if (along > 0 && a.shift < pass - 0.15) {
-            const g = along - a.len / 2 - o.half - 1.5;
-            if (g < gap) [gap, lead] = [Math.max(0.1, g), 0];
-          }
-          continue;
-        }
-        if (along <= 0) continue;
-        const g = along - a.len / 2 - o.half;
-        if (g < gap) [gap, lead] = [Math.max(0.1, g), Math.max(0, o.speed * Math.cos(o.heading - a.heading))];
-      }
+      let shiftTo = this.goRound(a, maxShift);
+      [gap, lead] = [this.gap, this.lead];
       // The player's car coming at it fast: brake, and steer out of its way for a moment.
       const threat = this.threat(a, obstacles);
       if (threat !== 0) {
@@ -471,6 +435,63 @@ export class TrafficSim {
       a.signal = this.signalOf(a);
     }
     this.release();
+  }
+
+  /** The nearest thing a car follows so far in its step: how far (m) and how fast (m/s). */
+  private gap = Number.POSITIVE_INFINITY;
+  private lead = 0;
+
+  // The two loops of a car's step that look at every other car are functions of their own: `step` is so long that
+  // the browser often ran it unoptimized, and them with it.
+
+  /** Follows the nearest car in front (`gap`, `lead`), if one is nearer than what it follows so far. */
+  private follow(a: Agent, near: number) {
+    // Any car physically in front in this lane's corridor, whatever edge it's on (merges, roads drawn close together, a car stopped in a junction).
+    const [hc, hs] = [Math.cos(a.heading), Math.sin(a.heading)];
+    for (const o of this.agents) {
+      const dx = o.x - a.x;
+      const dy = o.y - a.y;
+      // Most are nowhere near: out before anything else (this looks at every pair of cars, every step).
+      if (dx > near || dx < -near || dy > near || dy < -near || o === a || o.knocked) continue;
+      // Same way, or across the path and slow (stopped in a junction); not moving across or head-on (the junction rules handle those).
+      const facing = Math.cos(o.heading - a.heading);
+      if ((facing < 0.5 && o.v > 2) || facing < -0.5) continue;
+      const along = dx * hc + dy * hs;
+      // Its center ahead of this car's front (one alongside or tangled up with it isn't "ahead": they can pull apart).
+      if (along <= a.len / 2 || along > TRAFFIC.lookAhead / 2 || Math.abs(a.z - o.z) > 2) continue;
+      const across = -dx * hs + dy * hc;
+      if (Math.abs(across) > (a.width + o.width) / 2 + 0.3) continue;
+      const g = along - a.len / 2 - o.len / 2;
+      if (g < this.gap) [this.gap, this.lead] = [Math.max(0.1, g), Math.max(0, o.v * facing)];
+    }
+  }
+
+  /** Follows or goes round what's in the way (`blocks`): how far it moves over for it (m), `maxShift` at most. */
+  private goRound(a: Agent, maxShift: number): number {
+    let shiftTo = 0;
+    for (const o of this.blocks) {
+      const [dx, dy] = [o.p[0] - a.x, o.p[1] - a.y];
+      // Measured along the lane (not the body, which turns a little while moving over).
+      const along = dx * Math.cos(a.path) + dy * Math.sin(a.path);
+      // Left of the lane's center (+), counting how far this car has already moved over.
+      const across = -dx * Math.sin(a.path) + dy * Math.cos(a.path) + a.shift;
+      const need = a.width / 2 + (o.side ?? 1.2) + TRAFFIC.passRoom;
+      if (along < -(a.len / 2 + o.half + 1) || along > TRAFFIC.lookAhead || Math.abs(across) >= need) continue;
+      const pass = across + need;
+      if (o.speed < 1 && across < 0 && pass <= maxShift) {
+        // Going round: keep the shift while alongside, and slow to a crawl until moved over far enough.
+        shiftTo = Math.max(shiftTo, pass);
+        if (along > 0 && a.shift < pass - 0.15) {
+          const g = along - a.len / 2 - o.half - 1.5;
+          if (g < this.gap) [this.gap, this.lead] = [Math.max(0.1, g), 0];
+        }
+        continue;
+      }
+      if (along <= 0) continue;
+      const g = along - a.len / 2 - o.half;
+      if (g < this.gap) [this.gap, this.lead] = [Math.max(0.1, g), Math.max(0, o.speed * Math.cos(o.heading - a.heading))];
+    }
+    return shiftTo;
   }
 
   /** Starts a sideways move from where the car is now to `to` (shift, m), an S-curve over 12 to 20 m depending on speed. */
@@ -645,7 +666,7 @@ export class TrafficSim {
   rejoin(id: number, x: number, y: number, z: number, heading: number, v = 0): boolean {
     const a = this.agents.find((k) => k.id === id);
     if (!a || !a.knocked) return false;
-    if (this.agents.some((o) => o !== a && !o.knocked && Math.hypot(o.x - x, o.y - y) < 8)) return false;
+    if (this.agents.some((o) => o !== a && !o.knocked && hypot2(o.x - x, o.y - y) < 8)) return false;
     // The front axle on the lane: where along it, and how far right of the center line.
     const [fx, fy] = [x + (Math.cos(heading) * a.wb) / 2, y + (Math.sin(heading) * a.wb) / 2];
     let best: { edge: number; s: number; right: number; lane: number; off: number } | null = null;
@@ -657,7 +678,7 @@ export class TrafficSim {
         const i = ei === item.edge ? item.i : e.points.length - 2 - item.i;
         const [p, q] = [e.points[i], e.points[i + 1]];
         const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
-        const len = Math.hypot(dx, dy) || 1;
+        const len = hypot2(dx, dy) || 1;
         if ((dx * Math.cos(heading) + dy * Math.sin(heading)) / len < Math.cos((40 * Math.PI) / 180)) continue;
         const raw = ((fx - p[0]) * dx + (fy - p[1]) * dy) / len;
         // Beside this piece of the road (another piece of it is closer otherwise).
@@ -710,7 +731,7 @@ export class TrafficSim {
   private despawn(player: Point) {
     for (let i = this.agents.length - 1; i >= 0; i--) {
       const a = this.agents[i];
-      const d = Math.hypot(a.x - player[0], a.y - player[1]);
+      const d = hypot2(a.x - player[0], a.y - player[1]);
       // A car whose numbers went bad (a knocked body the physics lost) goes too: it can't be drawn or followed.
       if (!Number.isFinite(d + a.z + a.heading) || d > (a.knocked ? TRAFFIC.knockedGone : TRAFFIC.despawn) || (!a.knocked && a.next < 0 && this.graph.edges[a.edge].length - a.s < a.len / 2 + 2 && a.v < 0.5)) {
         this.drop(a);
@@ -740,9 +761,9 @@ export class TrafficSim {
       const s = from + this.rand() * (to - from);
       const lane = Math.floor(this.rand() * e.lanes);
       const at = this.lanePose(ei, s, lane);
-      const d = Math.hypot(at.x - player[0], at.y - player[1]);
+      const d = hypot2(at.x - player[0], at.y - player[1]);
       if (d < min || d > TRAFFIC.spawnMax) continue;
-      if (this.agents.some((o) => (o.edge === ei && o.lane === lane && Math.abs(o.s - s) < TRAFFIC.spawnRoom) || Math.hypot(o.x - at.x, o.y - at.y) < 8)) continue;
+      if (this.agents.some((o) => (o.edge === ei && o.lane === lane && Math.abs(o.s - s) < TRAFFIC.spawnRoom) || hypot2(o.x - at.x, o.y - at.y) < 8)) continue;
       const model = this.pick(this.opts.models.map((m) => m.weight));
       const [len, width] = this.opts.models[model].size;
       const v0 = (TRAFFIC.speed[e.cls] ?? 10) * (0.85 + 0.3 * this.rand());
@@ -1085,7 +1106,7 @@ export class TrafficSim {
     const b = this.centerAt(e, Math.max(0, s - TRAFFIC.smooth), BEHIND);
     const f = this.centerAt(e, Math.min(e.length, s + TRAFFIC.smooth), AHEAD);
     const [p, q] = [e.points[c.i], e.points[c.i + 1]];
-    const heading = Math.hypot(f.x - b.x, f.y - b.y) > 0.01 ? Math.atan2(f.y - b.y, f.x - b.x) : Math.atan2(q[1] - p[1], q[0] - p[0]);
+    const heading = hypot2(f.x - b.x, f.y - b.y) > 0.01 ? Math.atan2(f.y - b.y, f.x - b.x) : Math.atan2(q[1] - p[1], q[0] - p[0]);
     const off = this.offset(edge, lane) - shift;
     out.x = c.x + Math.sin(heading) * off;
     out.y = c.y - Math.cos(heading) * off;
@@ -1104,7 +1125,7 @@ export class TrafficSim {
     const p0 = this.lanePose(from, this.graph.edges[from].length - this.blendOut(from), fromLane, shift, START);
     const p3 = this.lanePose(to, this.blendIn(to), toLane, shift, END);
     // Control points along each lane: about a circle's for a right angle, and enough to swing round on a U-turn.
-    const span = Math.hypot(p3.x - p0.x, p3.y - p0.y);
+    const span = hypot2(p3.x - p0.x, p3.y - p0.y);
     // U-turns (the lanes face apart): a wide half loop, not a hairpin.
     const k = Math.cos(p3.heading - p0.heading) < -0.7 ? span * 0.67 + TRAFFIC.uturnSwing : Math.max(1.5, span * 0.38);
     const [c1x, c1y] = [p0.x + Math.cos(p0.heading) * k, p0.y + Math.sin(p0.heading) * k];
@@ -1124,7 +1145,7 @@ export class TrafficSim {
     lengths[0] = 0;
     for (let i = 1; i <= N; i++) {
       const [x, y] = [bx(i / N), by(i / N)];
-      lengths[i] = lengths[i - 1] + Math.hypot(x - px, y - py);
+      lengths[i] = lengths[i - 1] + hypot2(x - px, y - py);
       [px, py] = [x, y];
     }
     const share = Math.max(0, Math.min(1, d / total));
@@ -1138,7 +1159,7 @@ export class TrafficSim {
     out.x = bx(t);
     out.y = by(t);
     out.z = p0.z + (p3.z - p0.z) * share;
-    out.heading = Math.hypot(dx, dy) > 1e-6 ? Math.atan2(dy, dx) : p0.heading;
+    out.heading = hypot2(dx, dy) > 1e-6 ? Math.atan2(dy, dx) : p0.heading;
     out.pitch = Math.atan2(p3.z - p0.z, lengths[N] || 1);
     return out;
   }
@@ -1176,7 +1197,7 @@ export class TrafficSim {
   private place(a: Agent) {
     const f = this.pathAt(a, a.s + a.wb / 2, FRONT);
     let [dx, dy] = [f.x - a.rx, f.y - a.ry];
-    const l = Math.hypot(dx, dy);
+    const l = hypot2(dx, dy);
     if (l < 1e-6) [dx, dy] = [Math.cos(f.heading), Math.sin(f.heading)];
     else [dx, dy] = [dx / l, dy / l];
     a.rx = f.x - dx * a.wb;
@@ -1223,7 +1244,7 @@ export function oncomingRoom(graph: RoadGraph, room: [number, number][]) {
     let left = room[i][0];
     for (let k = 0; k + 1 < e.points.length; k++) {
       const [a, b] = [e.points[k], e.points[k + 1]];
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const len = hypot2(b[0] - a[0], b[1] - a[1]);
       if (len < 0.01) continue;
       const [ux, uy] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
       for (let t = 0; t <= len; t += 4) {
@@ -1233,7 +1254,7 @@ export function oncomingRoom(graph: RoadGraph, room: [number, number][]) {
           const o = graph.edges[item.edge];
           if (o.road === e.road || Math.abs(o.z[item.i] - e.z[k]) > 1) continue;
           const [c, d] = [o.points[item.i], o.points[item.i + 1]];
-          const ol = Math.hypot(d[0] - c[0], d[1] - c[1]);
+          const ol = hypot2(d[0] - c[0], d[1] - c[1]);
           if (ol < 0.01) continue;
           // Running the other way (this grid holds each road's forward edge; a two-way road runs both ways).
           const dot = ((d[0] - c[0]) * ux + (d[1] - c[1]) * uy) / ol;
@@ -1295,7 +1316,7 @@ function forParkedAlong(roads: { points: Point[]; w: number; cls: string }[], pa
       const [x0, x1] = [Math.floor(Math.min(a[0], b[0]) / cell) - 1, Math.floor(Math.max(a[0], b[0]) / cell) + 1];
       const [y0, y1] = [Math.floor(Math.min(a[1], b[1]) / cell) - 1, Math.floor(Math.max(a[1], b[1]) / cell) + 1];
       const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-      const len = Math.hypot(dx, dy) || 1;
+      const len = hypot2(dx, dy) || 1;
       for (let gx = x0; gx <= x1; gx++)
         for (let gy = y0; gy <= y1; gy++)
           for (const ci of grid.get(`${gx},${gy}`) ?? []) {

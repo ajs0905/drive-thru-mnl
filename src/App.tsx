@@ -65,7 +65,6 @@ const BigMap = lazy(loadBigMap);
 const ParkingDecks = lazy(() => import('./scene/ParkingDecks'));
 const Roadblocks = lazy(() => import('./scene/Roadblocks').then((m) => ({ default: m.Roadblocks })));
 const C5Works = lazy(() => import('./scene/C5Works'));
-const PerfReadout = lazy(() => import('./scene/PerfReadout'));
 const Drive = lazy(loadDrive);
 
 const PARAMS = new URLSearchParams(window.location.search);
@@ -822,17 +821,13 @@ export default function App() {
                 car={DRIVE_CAR}
                 playerCar={playerCar}
                 nitro={nitro}
+                perf={PERF}
                 lineup={COP_LINEUP}
                 reduceFlashing={reduceFlashing}
                 shades={settings.shadowMap > 0}
               />
             )}
           </Suspense>
-          {PERF && driving && (
-            <Suspense fallback={null}>
-              <PerfReadout session={session} />
-            </Suspense>
-          )}
           <FrameProbe onFrame={onFrame} />
         </Canvas>
       )}

@@ -21,9 +21,12 @@ export const bendWith = (speed: number): number => speed * Math.sqrt(1 + (turnin
 
 export function turning(speed: number): number {
   const v = Math.abs(speed);
-  const i = TURN.findIndex(([at]) => v <= at);
-  if (i < 0) return TURN[TURN.length - 1][1];
-  if (i === 0) return TURN[0][1];
-  const [[a, x], [b, y]] = [TURN[i - 1], TURN[i]];
-  return x + ((y - x) * (v - a)) / (b - a);
+  if (v <= TURN[0][0]) return TURN[0][1];
+  for (let i = 1; i < TURN.length; i++) {
+    if (v > TURN[i][0]) continue;
+    const from = TURN[i - 1];
+    const to = TURN[i];
+    return from[1] + ((to[1] - from[1]) * (v - from[0])) / (to[0] - from[0]);
+  }
+  return TURN[TURN.length - 1][1];
 }

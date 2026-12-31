@@ -5,6 +5,7 @@
  * (kamote/units.ts), looking for the player a few times a second. No three.js or React, so
  * a whole chase also runs headless (tools/chaseSim.ts).
  */
+import { hypot2, hypot3 } from '../map/hypot';
 import { roadLevel } from '../car/roadLevel';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { DriveInput } from '../car/controls';
@@ -20,7 +21,7 @@ import { FEELER_ANGLE, FEELER_NEAR, feelerReach, newDriver, planFrom, setRoute, 
 import { CROWD, type Neighbour } from '../kamote/ai/crowd';
 import { endMove, PURSUIT_MOVES, type Tactic } from '../kamote/ai/moves';
 import type { Part } from '../kamote/ai/director';
-import { braking, catchingUp, catchUp, catchUpDistance, crashedFor, PACE, pacedSpec, rushing, slung, surge, turnGrip } from '../kamote/ai/pace';
+import { braking, catchingUp, catchUp, closeUp, catchUpDistance, crashedFor, PACE, pacedSpec, rushing, slung, surge, turnGrip } from '../kamote/ai/pace';
 import { aheadSlot, huntTarget, PURSUIT, roadGuess, roadSlot, SEARCH, searchRing, spawnBehind, travelling, type Moving, type RoadSpot, type Spot } from '../kamote/pursuit';
 import { RING, ringAt, sideOf } from '../kamote/ai/ring';
 import { leanFor, pitSpin, ramRoll, ramShove, shuntSpin, swipeShove } from '../kamote/tactics';
@@ -246,7 +247,7 @@ export class CopBody {
     const { s, session } = this;
     const t = this.body.translation();
     const car = session.car;
-    const distance = Math.hypot(car.x - t.x, car.y + t.z, car.height - t.y);
+    const distance = hypot3(car.x - t.x, car.y + t.z, car.height - t.y);
     s.sightIn -= dt;
     if (s.sightIn <= 0) {
       s.sightIn = SIGHT_EVERY;
@@ -334,7 +335,7 @@ export class CopBody {
     const { s, body } = this;
     if (body.isSleeping()) return true;
     const [v, w] = [body.linvel(), body.angvel()];
-    s.restFor = Math.hypot(v.x, v.y, v.z) < REST.speed && Math.hypot(w.x, w.y, w.z) < REST.turn ? s.restFor + dt : 0;
+    s.restFor = hypot3(v.x, v.y, v.z) < REST.speed && hypot3(w.x, w.y, w.z) < REST.turn ? s.restFor + dt : 0;
     if (s.restFor < REST.after) return false;
     s.restFor = 0;
     body.sleep();
@@ -493,7 +494,7 @@ export class CopBody {
       input = left > 0.6 ? steerTo(s.driver, cop, { mode: 'hold', aim: to, want: Math.min(ROADBLOCKS.shut, 1 + left), set: true }, spec.tuning.topSpeed, dt, s.input) : PARKED;
     }
     // Well off, and at nothing that needs quick hands: it thinks every other step, on the same input in between.
-    const off = Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]);
+    const off = hypot2(player.p[0] - cop.p[0], player.p[1] - cop.p[1]);
     const calm = off > FAR.from && (unit.role === 'chase' || unit.role === 'leave' || unit.role === 'patrol') && unit.charge <= 0 && !s.driver.move && !s.drive.crashing && s.crashed <= 0;
     s.resting = calm && !s.resting && s.driven !== null;
     const tick = calm ? dt * 2 : dt;
@@ -542,7 +543,7 @@ export class CopBody {
         const charging = (unit.role === 'ambush' || unit.charge > 0) && !game.director.sparing;
         const tactic: Tactic = { level: alert, suv, move: catchingUp(s.more) ? null : part.move, ahead: part.ahead, charge: charging, more: s.more, place: part.slot === 'behind' ? part.queue : 0, calm: !part.in, trail: s.seen || chase?.seen ? game.director.trail : null, wall: part.wall, ring: Math.abs(car.height - t.y) < SAME_LEVEL ? part.ring : undefined, walls: game.director.walls, facing: game.director.facing, drift: game.director.drift, pile: part.pile, room: game.director.room };
         // (One leading a rolling block in goes by the radio, on its own road.)
-        const gap = Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]);
+        const gap = hypot2(player.p[0] - cop.p[0], player.p[1] - cop.p[1]);
         const leads = leading(cop, player, gap, part);
         if (s.seen || !chase?.lastSeen || (leads && chase.seen)) s.search = null;
         else if (chase.seen && chase.radio) {
@@ -552,7 +553,7 @@ export class CopBody {
           // Down the player's road the way they were going, then searching round the furthest guess (the ring growing).
           const hunt = roadGuess(game.graph, chase.lastSeen, chase.unseen);
           s.searchFor -= tick;
-          const reached = (p: [number, number], m: number) => Math.hypot(p[0] - cop.p[0], p[1] - cop.p[1]) < m;
+          const reached = (p: [number, number], m: number) => hypot2(p[0] - cop.p[0], p[1] - cop.p[1]) < m;
           if (chase.unseen > PURSUIT.guessFor && (s.search ? reached(s.search.p, SEARCH_REACHED) || s.searchFor <= 0 : reached(hunt.p, 25) || chase.unseen > PURSUIT.guessFor + 6)) {
             s.search = game.searchSpot(hunt.p, SEARCH.near, searchRing(COOLDOWN.ring, chase.unseen), hunt.heading);
             s.searchFor = SEARCH_FOR;
@@ -586,6 +587,7 @@ export class CopBody {
         // The play's spots come tight only once it's formed (a sudden brake check at once).
         const settled = part.fit === 'tight' && game.director.phase !== 'form';
         s.more = s.crashed > 0 ? 0 : part.sling && s.seen ? slung(s.more, tick) : catchUp(s.more, part.slot !== 'behind' && !settled && toGo > FORMED ? toGo + PACE.forming : toGo, s.seen, alert, tick);
+        if (!part.sling) s.more = closeUp(s.more, gap, alert);
         // The player pulling away inside the ring: it goes with them, as hard as when it's catching up.
         if (part.ring && s.crashed <= 0 && Math.abs(game.director.drift) > RING.rolling) s.more = Math.max(s.more, ringAt(RING.surge, alert));
         const paced = this.paced(alert, s.more, part.sling ? 0 : rushing(alert, s.more, cop.speed));
@@ -656,18 +658,18 @@ export class CopBody {
     if (s.drive.crashing && s.collider) {
       const hit = hitShare(w, s.collider, playerBody?.current ?? null, session, cop, !!s.driver.move);
       // The player into its rear corner: it's turned round.
-      if (hit.player && !s.byPlayer && s.car && pb0 && !s.driver.move && playerHit(player, cop, b.linvel(), Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]))) playerHitsCop(w, pb0, b);
+      if (hit.player && !s.byPlayer && s.car && pb0 && !s.driver.move && playerHit(player, cop, b.linvel(), hypot2(player.p[0] - cop.p[0], player.p[1] - cop.p[1]))) playerHitsCop(w, pb0, b);
       // And into its side, at any angle: it rolls by how fast they drove into it.
       if (hit.player && !s.byPlayer && s.car && pb0) {
         const roll = sideRoll(intoSide(w, b, pb0, s.was, s.playerWas), s.weight);
         // (With another cop right beside it, which would hold it up: harder and for longer, so it goes over that one.)
         const S = TAKEDOWN.bySide;
-        const held = roll !== 0 && [...session.cops].some(([id, o]) => id !== unit.id && Math.hypot(o.x - cop.p[0], o.y - cop.p[1]) < S.beside);
+        const held = roll !== 0 && [...session.cops].some(([id, o]) => id !== unit.id && hypot2(o.x - cop.p[0], o.y - cop.p[1]) < S.beside);
         if (roll) [s.sideRoll, s.rollFor] = held ? [roll * S.harder, S.holdBeside] : [roll, S.hold];
       }
       s.byPlayer ||= hit.player;
       // Into traffic, a wall or another cop: it has to win its speed back.
-      if (!hit.player && hit.share > 0 && s.drive.impact > CRASHED) s.crashed = crashedFor(Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]));
+      if (!hit.player && hit.share > 0 && s.drive.impact > CRASHED) s.crashed = crashedFor(hypot2(player.p[0] - cop.p[0], player.p[1] - cop.p[1]));
       s.hp -= crashDamageStep(s.tally, s.drive.impacts, s.drive.impact, hit.share, true);
     }
     if (s.rollFor > 0) {
@@ -692,7 +694,7 @@ export class CopBody {
       }
     }
     // The player crashed into the cop (their cars touching, not just close by): a hit on a cop. A parked one counts a bump too.
-    const gap = Math.hypot(player.p[0] - cop.p[0], player.p[1] - cop.p[1]);
+    const gap = hypot2(player.p[0] - cop.p[0], player.p[1] - cop.p[1]);
     s.touchRest = Math.max(0, s.touchRest - dt);
     const touching = gap < HIT_NEAR && !!mine && !!s.collider && touchingBody(w, s.collider, mine);
     if (touching && s.car && unit.role === 'chase' && ringAt(RING.pins, alert) > 0) {
@@ -777,7 +779,7 @@ function thingsAhead(world: RAPIER.World, rapier: typeof RAPIER, own: RAPIER.Rig
     const b = c.parent();
     if (!b || c.isSensor() || b.isFixed() || b.handle === own.handle || b.handle === player?.handle) return true;
     const v = b.linvel();
-    if (cops.has(c.handle) && Math.hypot(v.x, v.z) >= ON_THE_MOVE) return true;
+    if (cops.has(c.handle) && hypot2(v.x, v.z) >= ON_THE_MOVE) return true;
     if (b.mass() < LIGHT || Math.abs(b.translation().y - t.y) > LEVEL) return true;
     const kind = c.shape.type;
     const h = kind === rapier.ShapeType.Cuboid || kind === rapier.ShapeType.RoundCuboid ? c.halfExtents() : null;
@@ -810,7 +812,7 @@ function inTheWay(player: Moving, things: readonly Obstacle[]): boolean {
 function wallTo(world: RAPIER.World, rapier: typeof RAPIER, own: RAPIER.RigidBody, to: readonly [number, number], walls: Ref<RAPIER.Collider>, columns: Ref<RAPIER.Collider> | undefined): boolean {
   const t = own.translation();
   const [dx, dz] = [to[0] - t.x, -to[1] - t.z];
-  const d = Math.hypot(dx, dz);
+  const d = hypot2(dx, dz);
   if (d < 0.5) return false;
   const [wall, column] = [walls.current?.handle, columns?.current?.handle];
   return world.castRay(new rapier.Ray({ x: t.x, y: t.y + 0.7, z: t.z }, { x: dx / d, y: 0, z: dz / d }), d, true, undefined, undefined, undefined, own, (c) => c.handle === wall || c.handle === column) !== null;
@@ -857,7 +859,7 @@ function hitShare(world: RAPIER.World, own: RAPIER.Collider, player: RAPIER.Rigi
       // Into its side: the player's car off to the side of the cop's nose-to-tail line.
       const p = player.translation();
       const [dx, dy] = [p.x - cop.p[0], -p.z - cop.p[1]];
-      side = Math.abs(dx * Math.cos(cop.heading) + dy * Math.sin(cop.heading)) < 0.55 * Math.hypot(dx, dy);
+      side = Math.abs(dx * Math.cos(cop.heading) + dy * Math.sin(cop.heading)) < 0.55 * hypot2(dx, dy);
     } else if (session.copColliders.has(other.handle)) by = 'cop';
     else if (!parent || parent.isFixed()) by = 'wall';
     else by = 'traffic';
@@ -946,7 +948,7 @@ function sees(
   for (const along of [0, 1.8, -1.8]) {
     const to = { x: car.x + fx * along, y: car.height + BODY, z: -car.y + fz * along };
     const d = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
-    const len = Math.hypot(d.x, d.y, d.z);
+    const len = hypot3(d.x, d.y, d.z);
     if (len < 0.5) return true;
     const dir = { x: d.x / len, y: d.y / len, z: d.z / len };
     const hit = world.castRay(new rapier.Ray(from, dir), len, true, undefined, undefined, undefined, own, (c) => handles.has(c.handle));

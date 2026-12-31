@@ -7,6 +7,7 @@
  * each other, `pace.ts` says how fast they are).
  */
 import type { Point } from '../map/types';
+import { hypot2 } from '../map/hypot';
 import { anchorPose, snap, type RoadGraph } from '../routing/graph';
 
 export const PURSUIT = {
@@ -352,7 +353,7 @@ export function roadLook(graph: RoadGraph, player: Spot): { straight: number; ju
   return { straight, junction: roads.size > 2 ? Math.max(0, left) : Infinity };
 }
 
-const dist2 = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const dist2 = (a: Point, b: Point) => hypot2(a[0] - b[0], a[1] - b[1]);
 
 /** Where the road the player is on goes `d` m on (back if negative), the way they drive along it, through junctions the straightest way. */
 function alongRoad(graph: RoadGraph, player: Spot, d: number) {

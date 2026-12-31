@@ -8,16 +8,20 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { DriveInput } from '../car/controls';
 import type { CarSpec } from '../car/spec';
+import { hypot2 } from '../map/hypot';
 import { newDriveState, type DriveState } from '../car/vehicle';
 import { PACE } from '../kamote/ai/pace';
 import { CAR_OPTIONS, CarModel, pullPerKg, type CarOptions } from './car';
 import { carOnBody } from './engines/rapier';
 import type { CopId } from '../car/cops';
 import { COP_CHASERS, COP_HANDLING, PLAYER_HANDLING, type Handling } from './handling';
-import { unrotate, v3 } from './vec';
+import { put, putUnrotated, spare } from './vec';
 import type { CarBody } from './world';
 
 type Rapier = typeof RAPIER;
+
+/** A crash's change of speed, for a moment. */
+const HIT = spare();
 
 /** Above this deceleration (m/s^2, about 3 g) a change in speed is a crash, not braking (as car/vehicle.ts). */
 const IMPACT_ACCEL = 30;
@@ -49,6 +53,7 @@ export function shovedAbout(body: RAPIER.RigidBody) {
 /** Cops up against a body since its car's last step (scene/copBody.ts), by handle. */
 type Pressed = CarModel['pressed'];
 const PRESSED = new Map<number, Pressed>();
+const NOT_PRESSED: Pressed = { ahead: 0, behind: 0, beside: 0 };
 
 /** A cop is up against `body` on that side, counting `share` of one (car.ts `PINNED`). */
 export function pressedOn(body: RAPIER.RigidBody, side: keyof Pressed, share: number) {
@@ -105,6 +110,7 @@ export class GameCar {
   readonly handling: Handling;
   /** What the rest of the game reads (car/vehicle.ts `DriveState`). */
   readonly drive: DriveState = newDriveState();
+  private readonly gearbox = { gear: 1, shifting: 0, upshifts: 0 };
   private readonly chassis: CarBody;
   /** Its body's colliders; the first carries the mass. */
   readonly colliders: RAPIER.Collider[];
@@ -136,9 +142,9 @@ export class GameCar {
     // Crashes, as car/vehicle.ts counts them: a speed change faster than any braking. A cop in a chase pulls and turns harder than that, so its own tires' part of it doesn't count.
     if (s.lastVel) {
       const own = this.model.own;
-      const dv = Math.hypot(v.x - s.lastVel.x - own.x, v.z - s.lastVel.z - own.z);
+      const dv = hypot2(v.x - s.lastVel.x - own.x, v.z - s.lastVel.z - own.z);
       const hit = dv / dt > IMPACT_ACCEL;
-      const left = unrotate(rot, v3((v.x - s.lastVel.x) / dt, (v.y - s.lastVel.y) / dt, (v.z - s.lastVel.z) / dt)).x;
+      const left = hit ? putUnrotated(HIT, rot, put(HIT, (v.x - s.lastVel.x) / dt, (v.y - s.lastVel.y) / dt, (v.z - s.lastVel.z) / dt)).x : 0;
       if (hit && s.crashing) {
         s.impact += dv;
         s.impactSide += left * dt;
@@ -149,7 +155,8 @@ export class GameCar {
       }
       s.crashing = hit;
     }
-    s.lastVel = { x: v.x, y: v.y, z: v.z };
+    if (s.lastVel) put(s.lastVel, v.x, v.y, v.z);
+    else s.lastVel = { x: v.x, y: v.y, z: v.z };
     if (ROLLED.delete(this.body.handle)) this.model.letRoll();
     const knocked = KNOCKED.get(this.body.handle);
     if (knocked !== undefined) {
@@ -157,16 +164,19 @@ export class GameCar {
       KNOCKED.delete(this.body.handle);
     }
     if (SHOVED_BY.delete(this.body.handle)) this.model.shoved();
-    this.model.pressed = PRESSED.get(this.body.handle) ?? { ahead: 0, behind: 0, beside: 0 };
+    this.model.pressed = PRESSED.get(this.body.handle) ?? NOT_PRESSED;
     PRESSED.delete(this.body.handle);
     this.model.crashing = s.crashing;
     this.model.step(this.chassis, input, dt, opts);
     const t = this.model.telemetry;
-    s.accel = { forward: t.accel.forward, left: t.accel.left };
+    s.accel.forward = t.accel.forward;
+    s.accel.left = t.accel.left;
     s.drifting = t.drifting;
     s.slip = t.slip;
     s.braking = t.braking;
-    s.gearbox = { gear: t.gear, shifting: 0, upshifts: this.model.upshifts };
+    this.gearbox.gear = t.gear;
+    this.gearbox.upshifts = this.model.upshifts;
+    s.gearbox = this.gearbox;
   }
 
   /** Forward speed (m/s, negative backing up). */
@@ -177,7 +187,7 @@ export class GameCar {
   /** How fast it's really going over the ground (m/s), forward or sideways (negative backing up): what the speedometer shows, so a drift doesn't read slower than it is. */
   groundSpeed(): number {
     const v = this.body.linvel();
-    return Math.sign(this.model.telemetry.speed || 1) * Math.hypot(v.x, v.z);
+    return Math.sign(this.model.telemetry.speed || 1) * hypot2(v.x, v.z);
   }
 
   /** The engine's revs, as a share of its red line. */

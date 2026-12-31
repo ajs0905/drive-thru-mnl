@@ -65,6 +65,7 @@ import { SignalLights } from './SignalLights';
 import { Traffic } from './Traffic';
 import { RunMarkers } from './RunMarkers';
 import { DrivePhysics } from './DrivePhysics';
+import PerfReadout from './PerfReadout';
 import { Rain } from './Rain';
 import { SpeedBlur } from './SpeedBlur';
 import { WarmUp } from './WarmUp';
@@ -108,6 +109,7 @@ export default function Drive({
   reduceFlashing = false,
   shades = false,
   nitro = null,
+  perf = false,
 }: {
   map: MapData;
   parked?: ParkedPoses;
@@ -147,6 +149,8 @@ export default function Drive({
   shades?: boolean;
   /** The player's car's nitro, if it has any (car/nitro.ts). */
   nitro?: NitroKit | null;
+  /** For testing (`?perf`): what a frame spends its time on, in a corner. */
+  perf?: boolean;
 }) {
   const spec = useMemo(() => copById(car) ?? playerCarById(car) ?? playerSpec(playerCar), [car, playerCar]);
   // The car the drive started with: the start, the ground and the pools are placed for it.
@@ -217,6 +221,7 @@ export default function Drive({
 
   return (
     <DrivePhysics game={game} session={session} paused={paused}>
+      {perf && session && <PerfReadout session={session} />}
       <RigidBody type="fixed" colliders={false}>
         {solid.ground.map(([x, z, hx, hz], i) => <CuboidCollider key={i} args={[hx, 0.5, hz]} position={[x, GROUND_Y - 0.5, z]} friction={1} />)}
         {/* Low friction so the car scrapes along walls instead of sticking to them. (Rapier can't build an empty mesh: the sample map has none.) */}

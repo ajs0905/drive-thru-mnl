@@ -66,6 +66,7 @@
  * - New cop cars never come in on a parked car or another cop (`clearAt`).
  */
 import type { Point } from '../map/types';
+import { hypot2 } from '../map/hypot';
 import { anchorPose, snap, type RoadGraph } from '../routing/graph';
 import { CHASE, sidesShut, type PlayerSpot } from './chase';
 import { isSuv, type CopId } from '../car/cops';
@@ -410,7 +411,7 @@ class ParkedGrid {
   /** A parked car within `r` m (up to 20) of `p`. */
   near(p: Point, r: number): boolean {
     for (let dx = -1; dx <= 1; dx++)
-      for (let dy = -1; dy <= 1; dy++) for (const q of this.cells.get(ParkedGrid.key(p[0] + dx * 20, p[1] + dy * 20)) ?? []) if (Math.hypot(q[0] - p[0], q[1] - p[1]) < r) return true;
+      for (let dy = -1; dy <= 1; dy++) for (const q of this.cells.get(ParkedGrid.key(p[0] + dx * 20, p[1] + dy * 20)) ?? []) if (hypot2(q[0] - p[0], q[1] - p[1]) < r) return true;
     return false;
   }
 }
@@ -598,8 +599,8 @@ export class Units {
   private findSpot(center: Point, near: number, far: number, park: boolean, toward?: number, clearOf?: { p: Point; m: number }, ok?: (s: Spot) => boolean): Spot | null {
     const g = this.graph;
     const band = this.nodes.filter((n) => {
-      const d = Math.hypot(g.nodes[n][0] - center[0], g.nodes[n][1] - center[1]);
-      return d >= near && d <= far && (!clearOf || Math.hypot(g.nodes[n][0] - clearOf.p[0], g.nodes[n][1] - clearOf.p[1]) >= clearOf.m);
+      const d = hypot2(g.nodes[n][0] - center[0], g.nodes[n][1] - center[1]);
+      return d >= near && d <= far && (!clearOf || hypot2(g.nodes[n][0] - clearOf.p[0], g.nodes[n][1] - clearOf.p[1]) >= clearOf.m);
     });
     for (let tries = 0; tries < 24 && band.length; tries++) {
       const n = band[Math.floor(this.random() * band.length)];
@@ -653,7 +654,7 @@ export class Units {
       if (!spot) break;
       const idle = this.list.filter((u) => u.role === 'idle' && !u.live);
       if (idle.length >= UNITS.idleCount) {
-        idle.sort((a, b) => Math.hypot(b.spot.p[0] - center[0], b.spot.p[1] - center[1]) - Math.hypot(a.spot.p[0] - center[0], a.spot.p[1] - center[1]));
+        idle.sort((a, b) => hypot2(b.spot.p[0] - center[0], b.spot.p[1] - center[1]) - hypot2(a.spot.p[0] - center[0], a.spot.p[1] - center[1]));
         this.remove(idle[0]);
       }
       this.add('patrol-sedan', 'idle', spot);
@@ -1297,7 +1298,7 @@ export class Units {
 }
 
 function dist(a: Point, b: Point): number {
-  return Math.hypot(a[0] - b[0], a[1] - b[1]);
+  return hypot2(a[0] - b[0], a[1] - b[1]);
 }
 
 /**
@@ -1316,7 +1317,7 @@ export function searchSpot(graph: RoadGraph, center: Point, near: number, far: n
       const e = graph.edges[item.edge];
       if (!street(e) || Math.max(...e.z) > 0.5) continue;
       const q = e.points[item.i];
-      const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      const d = hypot2(q[0] - p[0], q[1] - p[1]);
       if (!best || d < best.d) best = { edge: item.edge, d };
     }
     if (!best) continue;

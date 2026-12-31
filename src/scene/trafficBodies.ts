@@ -23,6 +23,7 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
+import { hypot2 } from '../map/hypot';
 import { knockRoll, PARKED_MODELS, TRAFFIC_BODY } from '../car/parked';
 import { HitCar, touchedBy } from './hitCar';
 import { knockOver } from './takedownBodies';
@@ -160,7 +161,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
     PLAYER.p[0] = p.x;
     PLAYER.p[1] = -p.z;
     PLAYER.heading = headingOf(pr);
-    PLAYER.speed = Math.hypot(pv.x, pv.z);
+    PLAYER.speed = hypot2(pv.x, pv.z);
   }
 
   // What could hit a car in the flow, and the ones it hit in the last step.
@@ -188,7 +189,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
         const cop = c?.parent();
         if (!c || !cop) continue;
         const ct = cop.translation();
-        if (Math.hypot(ct.x - a.x, -ct.z - a.y) > 8 || !touching(world, c, target)) continue;
+        if (hypot2(ct.x - a.x, -ct.z - a.y) > 8 || !touching(world, c, target)) continue;
         const v = bodies.copVel.get(h) ?? [cop.linvel().x, cop.linvel().z];
         knock(sim, bodies, rapier, a, body, ct, v, cop.mass(), cop, cop.linvel().y);
         byCop = true;
@@ -197,7 +198,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
       if (byCop) continue;
       for (const [id, loose] of bodies.loose) {
         const other = bodies.map.get(id);
-        if (!other || Math.hypot(other.translation().x - a.x, -other.translation().z - a.y) > 8 || !touching(world, other.collider(0), target)) continue;
+        if (!other || hypot2(other.translation().x - a.x, -other.translation().z - a.y) > 8 || !touching(world, other.collider(0), target)) continue;
         knock(sim, bodies, rapier, a, body, other.translation(), [loose.vx, loose.vz], other.mass(), other, other.linvel().y);
         break;
       }
@@ -217,7 +218,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
     let n = 0;
     for (const c of cops) {
       if (n >= SIRENS.most) break;
-      if (!c.lights || Math.hypot(c.x - at[0], c.y - at[1]) > SIRENS.near) continue;
+      if (!c.lights || hypot2(c.x - at[0], c.y - at[1]) > SIRENS.near) continue;
       const o = COP_OBSTACLES[n++];
       o.p[0] = c.x;
       o.p[1] = c.y;
@@ -234,7 +235,7 @@ export function stepTraffic(sim: TrafficSim, bodies: TrafficBodies, world: RAPIE
   for (const a of sim.agents) {
     alive.add(a.id);
     let body = bodies.map.get(a.id);
-    const near = Math.hypot(a.x - at[0], a.y - at[1]) < PHYSICS_RADIUS;
+    const near = hypot2(a.x - at[0], a.y - at[1]) < PHYSICS_RADIUS;
     if (!a.knocked && !near) {
       if (body) forget(bodies, world, a.id, body);
       continue;
@@ -295,7 +296,7 @@ function threatened(a: Agent, y: number): boolean {
   for (const h of HITTERS) {
     if (Math.abs(h.y - y) > 4) continue;
     const [dx, dz] = [a.x - h.x, -a.y - h.z];
-    const d = Math.hypot(dx, dz);
+    const d = hypot2(dx, dz);
     const closing = d > 0.1 ? Math.max(0, ((h.vx - vx) * dx + (h.vz - vz) * dz) / d) : 0;
     if (d < READY.near + closing * READY.ahead) return true;
   }
@@ -348,13 +349,13 @@ function knockIfHit(sim: TrafficSim, bodies: TrafficBodies, world: RAPIER.World,
   const body = bodies.map.get(id);
   if (!body) return;
   const v = body.linvel();
-  if (Math.hypot(v.x - ready.v.x, v.z - ready.v.z) < READY.pushed) return;
+  if (hypot2(v.x - ready.v.x, v.z - ready.v.z) < READY.pushed) return;
   if (!touchedBy(world, body, (h) => SEEN.has(h))) return;
   sim.knock(id);
   bodies.ready.delete(id);
   body.setGravityScale(1, true);
-  // Fast hits are swept, so it isn't knocked through a wall.
-  body.enableCcd(true);
+  // (Not swept by Rapier: a car on the new model already meets walls ahead of time, engines/rapier.ts `PREDICT`. One
+  // swept car was checked against the whole city every step, two thirds of the engine's time in a chase.)
   bodies.cars.get(id)!.start(ready.v);
   bodies.loose.set(id, { at: bodies.time, still: 0, vx: v.x, vz: v.z });
 }
@@ -374,9 +375,9 @@ function hitStep(sim: TrafficSim, bodies: TrafficBodies, world: RAPIER.World, ra
   const upY = 1 - 2 * (r.x * r.x + r.z * r.z);
   const [fx, fz] = [Math.cos(heading), -Math.sin(heading)];
   const along = v.x * fx + v.z * fz;
-  const slide = Math.hypot(v.x - along * fx, v.z - along * fz);
+  const slide = hypot2(v.x - along * fx, v.z - along * fz);
   const pt = player.translation();
-  const away = Math.hypot(t.x - pt.x, t.z - pt.z);
+  const away = hypot2(t.x - pt.x, t.z - pt.z);
   const settled = upY > KNOCKED.upright && Math.abs(w.y) < KNOCKED.turn && slide < KNOCKED.slide && Math.abs(along) < KNOCKED.roll;
   loose.still = settled ? loose.still + dt : 0;
   if (bodies.time - loose.at >= KNOCKED.after && loose.still >= KNOCKED.settle && away >= KNOCKED.clear) {
@@ -422,7 +423,7 @@ function knock(sim: TrafficSim, bodies: TrafficBodies, rapier: typeof RAPIER, a:
   const center: Vec2 = [t.x, t.z];
   const half: Vec2 = [a.len / 2, a.width / 2];
   // The solver's contact point, unless it's well off the car (then the box point nearest the hitter).
-  const point = Math.hypot(hitPoint[0] - t.x, hitPoint[1] - t.z) < a.len ? closestOnBox(center, forward, half, hitPoint) : closestOnBox(center, forward, half, [hitter.x, hitter.z]);
+  const point = hypot2(hitPoint[0] - t.x, hitPoint[1] - t.z) < a.len ? closestOnBox(center, forward, half, hitPoint) : closestOnBox(center, forward, half, [hitter.x, hitter.z]);
   const hit = impactOf({ center, forward, half, point, hitterVel, targetVel, hitterMass, targetMass: massOf(a) });
   sim.knock(a.id);
   body.setBodyType(rapier.RigidBodyType.Dynamic, true);
@@ -455,7 +456,7 @@ function looseStep(sim: TrafficSim, bodies: TrafficBodies, rapier: typeof RAPIER
   const [fx, fz] = [Math.cos(heading), -Math.sin(heading)];
   const along = v.x * fx + v.z * fz;
   const [sx, sz] = [v.x - along * fx, v.z - along * fz];
-  const slide = Math.hypot(sx, sz);
+  const slide = hypot2(sx, sz);
   // Tires: sideways speed dies fast, rolling speed slowly.
   const keepSide = slide > 1e-6 ? Math.max(0, slide - KNOCKED.grip * dt) / slide : 0;
   const keepAlong = Math.abs(along) > 1e-6 ? Math.max(0, Math.abs(along) - KNOCKED.rolling * dt) / Math.abs(along) : 0;
@@ -466,7 +467,7 @@ function looseStep(sim: TrafficSim, bodies: TrafficBodies, rapier: typeof RAPIER
   const upright = 1 - 2 * (r.x * r.x + r.z * r.z) > KNOCKED.upright;
   const settled = upright && Math.abs(body.angvel().y) < KNOCKED.turn && slide < KNOCKED.slide && Math.abs(along) < KNOCKED.roll;
   loose.still = settled ? loose.still + dt : 0;
-  if (bodies.time - loose.at < KNOCKED.after || loose.still < KNOCKED.settle || Math.hypot(a.x - player[0], a.y - player[1]) < KNOCKED.clear) return;
+  if (bodies.time - loose.at < KNOCKED.after || loose.still < KNOCKED.settle || hypot2(a.x - player[0], a.y - player[1]) < KNOCKED.clear) return;
   loose.still = 0;
   if (!sim.rejoin(a.id, t.x, -t.z, a.z, heading, Math.max(0, along))) return;
   bodies.loose.delete(a.id);

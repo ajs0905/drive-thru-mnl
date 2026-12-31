@@ -25,6 +25,7 @@
  * to the far side sent the cop away), and it brakes for the bends like a player would.
  */
 import type { DriveInput } from '../../car/controls';
+import { hypot2 } from '../../map/hypot';
 import { bendWith } from '../../car/turning';
 import type { Point } from '../../map/types';
 import { pointOnRoute, type Route } from '../../routing/route';
@@ -215,7 +216,7 @@ function turnsBack(route: Route, s: number, cop: Moving): boolean {
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const dist = (a: Point, b: Point) => hypot2(a[0] - b[0], a[1] - b[1]);
 
 /** How far along a route a point is (m), looking only from `from` to `to` m along it. */
 export function trackRoute(route: Route, p: Point, from: number, to: number): number {
@@ -227,7 +228,7 @@ export function trackRoute(route: Route, p: Point, from: number, to: number): nu
     const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
     const l2 = dx * dx + dy * dy || 1;
     const t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2, 0, 1);
-    const off = Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+    const off = hypot2(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
     if (off < best.off) best = { s: acc[i] + t * Math.sqrt(l2), off };
   }
   return best.s;
@@ -394,7 +395,7 @@ function unstick(d: Driver, cop: Moving, order: Order, steer: number, ahead: num
   // By what it was ordered, not by what the feelers leave of it: nose against a parked car they leave nothing, and it stood there for good.
   const trying = !order.set && !held && order.want > P.stuckWant;
   // Really on its way: that far from where it last was.
-  if (!trying || Math.hypot(cop.p[0] - d.from[0], cop.p[1] - d.from[1]) > P.nowhere) {
+  if (!trying || hypot2(cop.p[0] - d.from[0], cop.p[1] - d.from[1]) > P.nowhere) {
     if (trying && d.backing <= 0 && d.nowhere < P.nowhereFor) d.tries = Math.max(0, d.tries - dt * 0.2);
     d.from = [cop.p[0], cop.p[1]];
     d.nowhere = 0;

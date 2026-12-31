@@ -207,7 +207,7 @@ describe('traffic on the new car physics', () => {
     }
   });
 
-  it('is not knocked through a thin wall', () => {
+  it.each([150, 300])('is not knocked through a thin wall at %i km/h', (kmh) => {
     const { world, player, bodies, step, a, car } = hatch('thin', 0);
     const [c, s] = [Math.cos(a.heading), Math.sin(a.heading)];
     const yaw = yawForHeading(a.heading);
@@ -215,7 +215,7 @@ describe('traffic on the new car physics', () => {
     const at = a.len / 2 + 4;
     const wall = [[-15, 0], [15, 0], [15, 6], [-15, 6]].flatMap(([x, y]) => [a.x + c * at - s * x, y, -(a.y + s * at + c * x)]);
     world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(wall), new Uint32Array([0, 1, 2, 0, 2, 3])));
-    aim(player, a, -(a.len / 2 + 2.6), 0, 150 / 3.6, 0);
+    aim(player, a, -(a.len / 2 + 2.6), 0, kmh / 3.6, 0);
     player.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
     car.reset();
     const from = [a.x, a.y];

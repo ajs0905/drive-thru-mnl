@@ -33,6 +33,7 @@
  */
 import type { DriveInput } from '../../car/controls';
 import type { Point } from '../../map/types';
+import { hypot2 } from '../../map/hypot';
 import { pointOnRoute } from '../../routing/route';
 import { aheadSlot, PURSUIT, SLOT, slotOffset, slotPoint, type Fit, type Moving, type RoadSpot, type SlotName } from '../pursuit';
 import { followGap } from '../tactics';
@@ -63,7 +64,7 @@ export const PARK = { near: 32, leave: 38, after: 0.7, ring: 3, there: 1.6 };
 export const TRAILING = { grip: 9.5, brake: 6.5, corner: 22, round: 1.7, look: 6, lookPerSpeed: 0.5, lookMax: 20, slow: 6 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const dist = (a: Point, b: Point) => hypot2(a[0] - b[0], a[1] - b[1]);
 
 /**
  * Out of the way (`aside`): a cop ahead of a player going over `faster` m/s, within `wide` m of
@@ -468,7 +469,7 @@ function moving(s: Situation, dt: number) {
 export function pursue(d: Driver, cop: Moving, player: Moving, seen: boolean, top: number, dt: number, out: DriveInput, feel: Feelers = CLEAR, slot: SlotName = 'behind', fit: Fit = 'usual', tactic: Tactic = NO_TACTIC, spotAt?: RoadSpot | null, others?: readonly Neighbour[], round: Dodge | null = null): DriveInput {
   const f: Point = [Math.cos(player.heading), Math.sin(player.heading)];
   const [dx, dy] = [cop.p[0] - player.p[0], cop.p[1] - player.p[1]];
-  const gap = Math.hypot(dx, dy);
+  const gap = hypot2(dx, dy);
   const road = spotAt && aheadSlot(slot) && !tactic.ring ? spotAt : null;
   const s: Situation = { d, cop, player, seen, top, feel, slot, fit, tactic, road, on: onTrail(cop, player, tactic, gap), gap, f, along: dx * f[0] + dy * f[1], left: -dx * f[1] + dy * f[0], pace: notice(d, player.speed, tactic.level, dt), reach: withinReach(d, cop, player, seen, gap, road) || (!!tactic.charge && seen && charging(cop, player, gap)) };
   d.direct = s.reach;

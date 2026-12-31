@@ -4,6 +4,7 @@
  * the player's car and all meeting there. Kept by the director (one for the chase); each cop
  * asks how far back along it it is, and where to be. Pure.
  */
+import { hypot2 } from '../../map/hypot';
 import { bendWith } from '../../car/turning';
 import type { Point } from '../../map/types';
 
@@ -41,13 +42,13 @@ export class Trail {
   /** The player is at `p` now. */
   push(p: Point) {
     const last = this.points[this.points.length - 1];
-    const d = last ? Math.hypot(p[0] - last.p[0], p[1] - last.p[1]) : 0;
+    const d = last ? hypot2(p[0] - last.p[0], p[1] - last.p[1]) : 0;
     if (d > TRAIL.jump) this.clear();
     if (!this.points.length) this.points.push({ p: [p[0], p[1]], s: 0 });
     else if (d >= TRAIL.every) this.points.push({ p: [p[0], p[1]], s: last.s + d });
     const end = this.points[this.points.length - 1];
     this.head = [p[0], p[1]];
-    this.along = end.s + Math.hypot(p[0] - end.p[0], p[1] - end.p[1]);
+    this.along = end.s + hypot2(p[0] - end.p[0], p[1] - end.p[1]);
     while (this.points.length > 2 && this.along - this.points[1].s > TRAIL.most) this.points.shift();
   }
 
@@ -58,19 +59,31 @@ export class Trail {
 
   /** Where `p` is on it, or null when it's nowhere near. */
   find(p: Point): OnTrail | null {
-    let best: (OnTrail & { off: number }) | null = null;
+    let best: OnTrail | null = null;
+    let nearest = Infinity;
     // Newest first.
     for (let i = this.points.length - 1; i >= 0; i--) {
       const a = this.points[i];
-      const b = this.points[i + 1] ?? { p: this.head, s: this.along };
-      const [dx, dy] = [b.p[0] - a.p[0], b.p[1] - a.p[1]];
-      const l = Math.hypot(dx, dy);
+      const b = this.points[i + 1];
+      const to = b ? b.p : this.head;
+      const dx = to[0] - a.p[0];
+      const dy = to[1] - a.p[1];
+      const px = p[0] - a.p[0];
+      const py = p[1] - a.p[1];
+      const l = hypot2(dx, dy);
       if (l < 0.05) continue;
-      const t = Math.min(1, Math.max(0, ((p[0] - a.p[0]) * dx + (p[1] - a.p[1]) * dy) / (l * l)));
-      const [ox, oy] = [p[0] - a.p[0] - dx * t, p[1] - a.p[1] - dy * t];
-      const off = Math.hypot(ox, oy);
-      if (off > TRAIL.side || (best && off > best.off - (best.back + 12 < this.along - a.s ? TRAIL.newer : 0))) continue;
-      best = { off, back: this.along - (a.s + l * t), left: (-ox * dy + oy * dx) / l, heading: Math.atan2(dy, dx) };
+      const t = Math.min(1, Math.max(0, (px * dx + py * dy) / (l * l)));
+      const ox = px - dx * t;
+      const oy = py - dy * t;
+      // (Most are far off: out before the exact distance.)
+      if (ox > TRAIL.side || ox < -TRAIL.side || oy > TRAIL.side || oy < -TRAIL.side) continue;
+      const off = hypot2(ox, oy);
+      if (off > TRAIL.side || (best && off > nearest - (best.back + 12 < this.along - a.s ? TRAIL.newer : 0))) continue;
+      best ??= { back: 0, left: 0, heading: 0 };
+      nearest = off;
+      best.back = this.along - (a.s + l * t);
+      best.left = (-ox * dy + oy * dx) / l;
+      best.heading = Math.atan2(dy, dx);
     }
     return best;
   }

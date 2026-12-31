@@ -9,6 +9,7 @@
  * is smoothed out so the car's body doesn't show it (`surge`).
  * At level 5 the Heavy SUVs and the Ram Pickups are the chasers: they get the Highway Sedan's tires and steering. Pure.
  */
+import { hypot2 } from '../../map/hypot';
 import { COPS, type CopId } from '../../car/cops';
 import type { CarSpec } from '../../car/spec';
 import type { Point } from '../../map/types';
@@ -54,6 +55,8 @@ export const PACE = {
   sling: 0.85,
   slingEase: 1.4,
   strike: 0.19,
+  /** Close to the player's car, whatever is left of it fades out, so a cop arrives as a cop and not as a battering ram: all it may have from `from` m off (center to center), `left` (by alert level) where they touch (`touch` m). One on a slingshot past them keeps it. */
+  close: { from: 18, touch: 5, left: [1, 1, 1, 1, 0.25] },
   /** From this level on, the Heavy SUVs and the pickups are no slower than the rest and corner like the sedans. */
   suvsFrom: 5,
 };
@@ -63,9 +66,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** How far a cop is from where it's going round the player (m): its slot's spot (the player for `behind`). */
 export function catchUpDistance(cop: Point, player: Moving, slot: SlotName): number {
-  if (slot === 'behind') return Math.hypot(player.p[0] - cop[0], player.p[1] - cop[1]);
+  if (slot === 'behind') return hypot2(player.p[0] - cop[0], player.p[1] - cop[1]);
   const spot = slotPoint(slot, player);
-  const d = Math.hypot(spot[0] - cop[0], spot[1] - cop[1]);
+  const d = hypot2(spot[0] - cop[0], spot[1] - cop[1]);
   const along = (cop[0] - player.p[0]) * Math.cos(player.heading) + (cop[1] - player.p[1]) * Math.sin(player.heading);
   return aheadSlot(slot) && along < 0 ? d + PACE.overtake : d;
 }
@@ -76,6 +79,14 @@ export function catchUp(was: number, dist: number, seen: boolean, level: number,
   const far = clamp((dist - near) / (at(PACE.farAt, level) - near), 0, 1);
   const want = at(PACE.far, level) * (seen ? far : Math.max(PACE.unseen, far));
   return clamp(want, was - PACE.easeOff * dt, was + (seen && far >= 1 ? PACE.easeFar : PACE.ease) * dt);
+}
+
+/** At most this much of it for a cop `gap` m from the player's car (`PACE.close`). */
+export function closeUp(more: number, gap: number, level: number): number {
+  const C = PACE.close;
+  const left = at(C.left, level);
+  if (left >= 1 || gap >= C.from) return more;
+  return Math.min(more, left + (at(PACE.far, level) - left) * clamp((gap - C.touch) / (C.from - C.touch), 0, 1));
 }
 
 /** The same for a cop on a slingshot past the player. */

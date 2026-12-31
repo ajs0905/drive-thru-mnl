@@ -7,7 +7,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { WheelHit } from '../car';
 import { bodyBoxes } from '../handling';
-import type { Vec3 } from '../vec';
+import { put, putSub, spare, type Vec3 } from '../vec';
 import { boxQuat, type Body, type BoxDef, type CarBody, type CarBodyDef, type LooseDef, type PhysWorld } from '../world';
 
 type Rapier = typeof RAPIER;
@@ -109,21 +109,25 @@ export function carOnBody(R: Rapier, world: RAPIER.World, b: RAPIER.RigidBody, d
     return world.createCollider(desc, b);
   });
   const ray = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  const along = spare();
   const flags = R.QueryFilterFlags.ONLY_FIXED | R.QueryFilterFlags.EXCLUDE_SENSORS;
   return {
     colliders,
     body: {
       ...bodyOf(b),
       com: () => b.worldCom(),
-      castDown(from: Vec3, dir: Vec3, len: number): WheelHit | null {
+      castDown(from: Vec3, dir: Vec3, len: number, hit: WheelHit): WheelHit | null {
         ray.origin = from;
         ray.dir = dir;
-        const hit = world.castRayAndGetNormal(ray, len, true, flags);
-        return hit ? { distance: hit.timeOfImpact, normal: hit.normal } : null;
+        const met = world.castRayAndGetNormal(ray, len, true, flags);
+        if (!met) return null;
+        hit.distance = met.timeOfImpact;
+        put(hit.normal, met.normal.x, met.normal.y, met.normal.z);
+        return hit;
       },
       clear(from: Vec3, to: Vec3): boolean {
         ray.origin = from;
-        ray.dir = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
+        ray.dir = putSub(along, to, from);
         return world.castRay(ray, 1, true, flags) === null;
       },
     },

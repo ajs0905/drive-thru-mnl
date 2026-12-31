@@ -16,7 +16,7 @@ import { CROWD, keepClear } from './crowd';
 import { CLEAR, cornerSpeed, newDriver, planFrom, setRoute, takeRoute, type Feelers } from './driver';
 import { tacticFor } from './moves';
 import { Trail } from './trail';
-import { catchingUp, catchUp, catchUpDistance, crashedFor, PACE, pacedSpec, rushing, turnGrip } from './pace';
+import { catchingUp, catchUp, catchUpDistance, closeUp, crashedFor, PACE, pacedSpec, rushing, turnGrip } from './pace';
 
 const DT = 1 / 60;
 const TOP = 40;
@@ -91,6 +91,16 @@ describe('the pace', () => {
     expect(settle(0, 20, false, 2)).toBeCloseTo(PACE.far[1] * PACE.unseen, 6);
     expect(catchingUp(PACE.far[0])).toBe(true);
     expect(catchingUp(0)).toBe(false);
+  });
+
+  it('has little of its catching up left by the time it reaches the player in the manhunt', () => {
+    const most = PACE.far[4];
+    expect(closeUp(most, PACE.close.from + 1, 5)).toBe(most);
+    expect(closeUp(most, PACE.close.touch, 5)).toBeCloseTo(PACE.close.left[4], 6);
+    expect(closeUp(most, 10, 5)).toBeLessThan(closeUp(most, 14, 5));
+    // Never more than it had, and the other levels as they were.
+    expect(closeUp(0.1, PACE.close.touch, 5)).toBe(0.1);
+    expect(closeUp(PACE.far[3], PACE.close.touch, 4)).toBe(PACE.far[3]);
   });
 
   it('left behind, takes the bends faster, pulls harder at speed and is back sooner after a crash', () => {

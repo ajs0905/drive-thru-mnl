@@ -5,6 +5,7 @@
  * tracking where along a route the car is.
  */
 import type { Point } from '../map/types';
+import { hypot2 } from '../map/hypot';
 import { anchorPose, type Anchor, type RoadGraph } from './graph';
 import { altHeuristic, buildLandmarks, type Landmarks } from './landmarks';
 import { shortestPath } from './search';
@@ -37,7 +38,7 @@ export function routeFrom(graph: RoadGraph, from: Anchor, to: Anchor, edges: num
   const add = (pts: Point[]) => {
     for (const p of pts) {
       const last = points[points.length - 1];
-      if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 0.05) points.push(p);
+      if (!last || hypot2(p[0] - last[0], p[1] - last[1]) > 0.05) points.push(p);
     }
   };
   edges.forEach((ei, k) => {
@@ -48,7 +49,7 @@ export function routeFrom(graph: RoadGraph, from: Anchor, to: Anchor, edges: num
     add(slice(graph, ei, Math.max(0, s0), Math.max(Math.max(0, s0), s1)));
   });
   const acc = [0];
-  for (let i = 1; i < points.length; i++) acc.push(acc[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+  for (let i = 1; i < points.length; i++) acc.push(acc[i - 1] + hypot2(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
   return { points, acc, length: acc[acc.length - 1], time: cost, edges, from, to };
 }
 
@@ -79,7 +80,7 @@ export function progressOnRoute(route: Route, p: Point, hint = 0): { s: number; 
       const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
       const l2 = dx * dx + dy * dy || 1;
       const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
-      const off = Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+      const off = hypot2(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
       if (off < best.off) best = { s: acc[i] + t * Math.sqrt(l2), off };
     }
   };
