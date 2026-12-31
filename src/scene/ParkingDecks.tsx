@@ -17,6 +17,7 @@
  *   instances, one draw a part a look a building, each where the physics put it once moved.
  * - The parked cars in the stalls are drawn with the street's (ParkedCars.tsx).
  */
+import { groundTurn } from './lightMaterials';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Quaternion, Vector3, type Material } from 'three';
@@ -74,6 +75,8 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
     const materialFor = (deck: number, m: DeckMaterial): Material => (INSIDE.includes(m) ? insides[deck][m as keyof (typeof insides)[number]] : shared[m]!);
     const root = new Group();
     const casters: Mesh[] = [];
+    /** What a car's lights fall on in there. */
+    const floors: Mesh[] = [];
     const bays = decks.map(() => ({ on: [] as Mesh[], off: [] as Mesh[] }));
     const geometries: BufferGeometry[] = [];
     decks.forEach((deck, i) => {
@@ -86,6 +89,7 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
         // The lit materials take shadows; the unlit ones (inside, the lamps, the bays) can't.
         mesh.receiveShadow = material instanceof MeshLambertMaterial;
         if (m === 'glow') mesh.renderOrder = 2;
+        if (/^(floor|line|concrete)/.test(m)) floors.push(mesh);
         if (CASTS.includes(m)) casters.push(mesh);
         if (m === 'bayOn' || m === 'glow') bays[i].on.push(mesh);
         if (m === 'bayOff') bays[i].off.push(mesh);
@@ -126,7 +130,7 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
     }
     for (const parts of models.values()) for (const part of parts) geometries.push(part.geometry);
     const materials = [...Object.values(shared), ...insides.flatMap((x) => Object.values(x)), ...Object.values(loose), ...looseIn.flatMap((x) => Object.values(x))].filter((m): m is Material => m !== undefined);
-    return { root, materials, glow: shared.glow as MeshBasicMaterial, textures, lights, casters, bays, geometries, list, instances, version: -1, shown: '' };
+    return { root, materials, glow: shared.glow as MeshBasicMaterial, textures, lights, casters, floors, bays, geometries, list, instances, version: -1, shown: '' };
   }, [map]);
 
   useEffect(
@@ -146,6 +150,8 @@ export default function ParkingDecks({ map, game, props, shadows }: { map: MapDa
 
   const scratch = useMemo(() => ({ m: new Matrix4(), q: new Quaternion(), p: new Vector3(), one: new Vector3(1, 1, 1), up: new Vector3(0, 1, 0) }), []);
   useFrame(({ clock, invalidate }) => {
+    const turn = groundTurn();
+    for (const m of built.floors) m.renderOrder = turn;
     if (update(built, props, game, scratch, clock.elapsedTime)) invalidate();
   });
 

@@ -22,7 +22,7 @@ ODbL lets us use and adapt the data, including in a public project, as long as i
 | `data/raw/bgc-barriers.geojson` | Its raw export (550 KB, 1,634 features). Optional: without it the map has no walls or trees. |
 | [`data/playable-area.geojson`](../data/playable-area.geojson) | 15-point polygon around BGC, 3.51 km². Where the car can drive. Its `region` and `district` properties name the area for the full map's header (`district` in the map data). |
 | [`data/ground.json`](../data/ground.json) | The ground's height (cm, over a middle level) every 20 m, rows from south to north. Worked out once, see [Ground](#ground). |
-| `public/data/bgc.json` | The processed map the game loads (4.04 MB, 968 KB gzipped). Generated: don't edit by hand. |
+| `public/data/bgc.json` | The processed map the game loads (7.70 MB, 2.3 MB gzipped). Generated: don't edit by hand. |
 | `public/data/sample.json` | Tiny map built from the test fixture, used when `bgc.json` is missing |
 | `data/qa-baseline.json` | Accepted map QA counts; CI fails if a count goes above it |
 
@@ -214,6 +214,12 @@ Stop, one-way and speed limit signs on a 2.75 m post, as dressing, so they're dr
 - A sign slides up to 6 m further along the curb where it would stand in a road (a driveway's mouth included, 0.6 m kept), on a footpath, in a building or junction paving, against a wall, beside a crossing's band, outside the playable area, or crowd other furniture or a parked car (0.4 m kept). Placed last, so it keeps clear of everything else.
 - Result: 271 stop signs, 221 one-way signs and 60 speed limit signs (skipped: a speed limit sign already within 260 m 55, stop signs on roads too short to slide along 34, another road 31, and a few outside the playable area, in buildings, at crossings and on footpaths).
 
+### 20. Streets (`pipeline/roads/`)
+
+Inside the playable area the streets are laid by rule from the steps above, in this order: `network.ts` (ways to streets with lanes), `spread.ts` (room beside ramps), `surface.ts` (one outline of asphalt, corners, sidewalks), `marks.ts`, `gores.ts` and `rings.ts` (paint), `lay.ts` (the roads traffic drives on), `room.ts`, `clear.ts` and `stairs.ts` (what's in the way), `parks.ts`, `greens.ts` and `level.ts` (land and curbs). See [ADR 0041](decisions/0041-streets-laid-by-rule.md).
+
+`npm run roads:audit` searches the finished map for what's still wrong (about 5 minutes; `-- --quick` for shapes and paint only).
+
 ## Ground
 
 `data/ground.json` goes into the map as `hills`, the last step of the build (`pipeline/hills.ts`, rows written as changes from step to step, which pack smallest). It isn't part of the export: it was worked out once, from readings of the Copernicus elevation model.
@@ -260,16 +266,16 @@ Estimates get a fixed ±20% variation from a hash of the building id: rows of si
 | Raised scraps with a loose end | 2 | 0 |
 | Buildings poking through a flyover deck | 0 | 0 |
 | Buildings more than 1 m into a major road | 21 | 0 |
-| Buildings more than 1 m into a street or alley | 207 | 1 |
-| Buildings more than 1 m into a service road | 93 | 42 |
+| Buildings more than 1 m into a street or alley | 207 | 0 |
+| Buildings more than 1 m into a service road | 93 | 1 (scenery) |
 | Junction polygons reaching far past their roads | (new) | 0 |
 | Zebras overlapping each other or inside a junction | 76 | 0 |
-| Enclosed unpaved patches at junctions (holes, slivers) | 140 | 27 (real islands up to 60 m²) |
+| Enclosed unpaved patches at junctions (holes, slivers) | 140 | 13 (real islands up to 60 m²) |
 | Trees standing on a road | (new) 226 before moving and dropping | 0 |
 | Trees inside a building | (new) | 0 |
-| Walls, fences or hedges across a road or path | (new) | 0 |
+| Walls, fences or hedges across a road or path | (new) | 5 (a footpath under a lot's fence) |
 | Pillars or posts standing in a lane below | (new) 55 | 0 |
-| Ramps rising inside another road's lanes | (new) 9 | 3 (mapped widths overlap a road alongside) |
+| Ramps rising inside another road's lanes | (new) 9 | 1 (mapped widths overlap a road alongside) |
 | Trees with their crown in a flyover | (new) 20 | 0 |
 | Raised buildings with nothing holding them up | (new) 13 | 0 |
 | Gaps where two deck pieces meet | (new) | 0 |
@@ -277,17 +283,17 @@ Estimates get a fixed ±20% variation from a hash of the building id: rows of si
 | Parked cars in the way (junction, another road, crossing, building, wall, edge) | (new) 2 | 0 |
 | Buildings hidden inside another, or a construction outline around a finished one | (new) 6 | 0 |
 | Lot walls across a road or path (beyond their gates) | (new) 30 | 0 |
-| Solid street furniture in a road, on a path or in a building | (new) | 0 |
-| Traffic lights not facing along a road beside them (or the road they look back at across a junction), or with the mast arm not over it | (new) | 0 |
-| Traffic lights on the near side: a junction or crossing right behind them and nothing to control in front of their heads | 104 (stop-line placement) | 0 |
+| Solid street furniture in a road, on a path or in a building | (new) |10 |
+| Traffic lights not facing along a road beside them (or the road they look back at across a junction), or with the mast arm not over it | (new) |2 |
+| Traffic lights on the near side: a junction or crossing right behind them and nothing to control in front of their heads | 104 (stop-line placement) |5 |
 | Two traffic lights within 4 m | 3 | 0 |
-| Poles beside a zebra crossing's band | 85 | 0 |
+| Poles beside a zebra crossing's band | 85 |8 |
 | Poles or their arms reaching into a flyover deck or a raised building | 4 | 0 |
 | Solid furniture drawn into other solid furniture (a pole through a roof or awning) | (new) | 0 |
 | Bollards and concrete blocks in the lanes of a road they don't close | (new) 8 | 0 |
-| Drivable roads in a piece of the road network that joins no other road (away from the playable edge) | (new) 24 | 18 (crossings drawn without a shared node; roads poking past the edge and roads closed by bollards no longer count as joining) |
+| Drivable roads in a piece of the road network that joins no other road (away from the playable edge) | (new) 24 | 5 (crossings drawn without a shared node; roads poking past the edge and roads closed by bollards no longer count as joining) |
 
-The remaining service-road cases are driveways that really go into a building (parking entrances, drop-offs) and access roads hugging a mall or tower, which are left as mapped. The one street case is a road mapped straight through a building.
+The remaining service-road cases are driveways that really go into a building (parking entrances, drop-offs) and access roads hugging a mall or tower, which are left as mapped. Inside the playable area nothing stands on the streets' asphalt. The furniture in the way is mostly a planter or bin a few centimeters over the edge of a footpath, and the poles near a crossing or on the near side are traffic lights at small junctions; both wait for the next pass over the sidewalks and signals.
 
 ## Data format
 

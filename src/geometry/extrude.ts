@@ -13,7 +13,7 @@ const DOWN: Vec3 = [0, -1, 0];
  * Triangulates a polygon (outer ring + holes) with earcut and adds it as a flat,
  * upward-facing surface at height `y`. Returns the number of triangles added.
  */
-export function addFlatPolygon(mb: MeshBuilder, rings: Ring[], y: number, color: RGB, facingDown = false): number {
+export function addFlatPolygon(mb: MeshBuilder, rings: Ring[], y: number, color: RGB, facingDown = false, aux?: (p: [number, number]) => Vec4): number {
   if (rings.length === 0 || rings[0].length < 3) return 0;
   const flat: number[] = [];
   const holes: number[] = [];
@@ -32,7 +32,7 @@ export function addFlatPolygon(mb: MeshBuilder, rings: Ring[], y: number, color:
     if (cross === 0) continue; // sliver
     const up = cross > 0 !== facingDown;
     const [v1, v2] = up ? [b, c] : [c, b];
-    mb.triangle(to3(a[0], a[1], y), to3(v1[0], v1[1], y), to3(v2[0], v2[1], y), facingDown ? DOWN : UP, color);
+    mb.triangle(to3(a[0], a[1], y), to3(v1[0], v1[1], y), to3(v2[0], v2[1], y), facingDown ? DOWN : UP, color, aux && [aux(a), aux(v1), aux(v2)]);
   }
   return idx.length / 3;
 }

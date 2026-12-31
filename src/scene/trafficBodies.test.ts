@@ -25,7 +25,7 @@ const GROUND = 0.2;
  * player's car (the sedan's size and mass). Returns a traffic car on a long straight
  * stretch, moving, with the player parked well off to the side.
  */
-function setup(seed: string, old = false) {
+function setup(seed: string, old = false, light = false) {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.createCollider(RAPIER.ColliderDesc.cuboid(3000, 0.5, 3000).setTranslation(0, GROUND - 0.5, 0).setFriction(0.8));
   const player = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, GROUND + 0.1, 0).setCanSleep(false));
@@ -40,10 +40,13 @@ function setup(seed: string, old = false) {
   const spot: [number, number] = [0, 0];
   player.setTranslation({ x: spot[0], y: GROUND + 0.1, z: -spot[1] }, true);
   for (let i = 0; i < 240; i++) step();
-  const target = sim.agents.find((a) => {
+  // `light`: a small car, not a van or a pickup. Whoever comes by first.
+  const find = () => sim.agents.find((a) => {
     const e = graph.edges[a.edge];
-    return !a.knocked && a.v > 4 && !e.roundabout && a.s > 25 && e.length - a.s > 50 && Math.abs(a.steer) < 0.03 && a.z < 0.1;
+    return !a.knocked && a.v > 4 && !e.roundabout && a.s > 25 && e.length - a.s > 50 && Math.abs(a.steer) < 0.03 && a.z < 0.1 && (!light || PARKED_MODELS[a.model].mass <= 700);
   });
+  let target = find();
+  for (let i = 0; i < 60 * 30 && !target; i++) { step(); target = find(); }
   return { world, player, sim, bodies, step, target };
 }
 
@@ -120,8 +123,8 @@ describe('bumping traffic on the old physics', () => {
 });
 
 /** The Hot Hatch on the new car model, in place of the box, coasting; and one traffic car alone on its road, held at `speed` m/s. */
-function hatch(seed: string, speed: number) {
-  const s = setup(seed);
+function hatch(seed: string, speed: number, light = false) {
+  const s = setup(seed, false, light);
   const a = s.target!;
   for (let i = s.player.numColliders() - 1; i >= 0; i--) s.world.removeCollider(s.player.collider(i), false);
   s.player.enableCcd(true);
@@ -190,7 +193,7 @@ describe('traffic on the new car physics', () => {
 
   it('rocks from a hit in its side at 50 km/h, and goes over from one at 100', () => {
     for (const [kmh, over] of [[50, false], [100, true]] as const) {
-      const { player, bodies, step, a, car } = hatch('side', 0);
+      const { player, bodies, step, a, car } = hatch('side', 0, true);
       aim(player, a, 0, 3.6, 0, kmh / 3.6);
       // Facing it.
       const yaw = yawForHeading(a.heading + Math.PI / 2);

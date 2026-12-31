@@ -6,12 +6,8 @@
  * the graphics card's isn't, the picture is what's slow, and the other way round.
  */
 import { addAfterEffect, addEffect, useFrame, useThree } from '@react-three/fiber';
-import { World } from '@dimforge/rapier3d-compat';
 import { useEffect, useRef } from 'react';
-import { TrafficSim } from '../traffic/sim';
-import { CopBody } from './copBody';
 import type { DriveSession } from './driveSession';
-import { HitCar } from './hitCar';
 
 /** Seconds between new numbers. */
 const EVERY = 1;
@@ -24,6 +20,9 @@ interface TimerQuery {
 const zero = () => ({ frames: 0, all: 0, physics: 0, cops: 0, traffic: 0, engine: 0, steps: 0, render: 0, gpu: 0, gpuFrames: 0, worst: 0, calls: 0, triangles: 0, since: performance.now() });
 
 type Part = 'cops' | 'traffic' | 'engine';
+
+/** What's timed by its `step`, handed over by the drive: importing it here would split the drive's file (this one is only loaded with `?perf`). */
+export type Timed = Record<'cop' | 'traffic' | 'hit' | 'world', { prototype: object }>;
 
 /** Times every call of `name` on `proto` from now on, until the function it returns is called. */
 function time(proto: object, name: string, add: (ms: number) => void): () => void {
@@ -38,7 +37,7 @@ function time(proto: object, name: string, add: (ms: number) => void): () => voi
   return () => void (at[name] = own);
 }
 
-export default function PerfReadout({ session }: { session: DriveSession }) {
+export default function PerfReadout({ session, timed }: { session: DriveSession; timed: Timed }) {
   const { gl } = useThree();
   const sum = useRef(zero());
   const mark = useRef(0);
@@ -48,16 +47,16 @@ export default function PerfReadout({ session }: { session: DriveSession }) {
   useEffect(() => {
     const to = (part: Part) => (ms: number) => void (sum.current[part] += ms);
     const stop = [
-      time(CopBody.prototype, 'step', to('cops')),
-      time(TrafficSim.prototype, 'step', to('traffic')),
-      time(HitCar.prototype, 'step', to('traffic')),
-      time(World.prototype, 'step', (ms) => {
+      time(timed.cop.prototype, 'step', to('cops')),
+      time(timed.traffic.prototype, 'step', to('traffic')),
+      time(timed.hit.prototype, 'step', to('traffic')),
+      time(timed.world.prototype, 'step', (ms) => {
         sum.current.engine += ms;
         sum.current.steps++;
       }),
     ];
     return () => stop.forEach((f) => f());
-  }, []);
+  }, [timed]);
 
   useEffect(() => {
     const box = document.createElement('div');

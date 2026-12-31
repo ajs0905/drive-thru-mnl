@@ -29,6 +29,7 @@ import { convexHull, distanceToSegment, pointInRing, ringArea, ringBounds, simpl
 import { SegmentGrid } from '../src/geometry/spatialGrid';
 import { sidewalkBands } from '../src/map/roads';
 import { seeded } from '../src/map/hash';
+import { SITE_HEIGHT, type SiteLot } from './sites';
 import type { Area, Barrier, BarrierKind, Dressing, DressingKind, Fixture, LotStats, MapData, ParkedCar, Point, Ring, Road, Tree } from '../src/map/types';
 
 export type LotKind = 'park' | 'field' | 'yard' | 'construction' | 'vacant' | 'garden';
@@ -59,7 +60,7 @@ export const LOTS = {
   /** Walls by lot kind: barrier kind and height (m). */
   walls: { construction: ['hoarding', 2.4], vacant: ['lotwall', 2.2], garden: ['hedge', 1.1] } as Partial<Record<LotKind, [BarrierKind, number]>>,
   /** Tower cranes on the biggest construction lots (at least this big, m2), at most `max`. */
-  crane: { minArea: 12000, max: 3 },
+  crane: { minArea: 12000, max: 5 },
   /** Parking stalls (m): width, depth, the aisle's half width, the share with a car in it. */
   stall: { width: 2.6, depth: 5, aisleHalf: 3, fill: 0.5 },
   /** Lamps along the edge of an open park, every `every` m, `inset` m in; benches along its paths. */
@@ -74,11 +75,7 @@ const landuseKind = (a: Area): LotKind | undefined => {
     if (a.landuse === 'greenfield' || a.landuse === 'brownfield' || a.landuse === 'grass' || a.landuse === 'vacant') return 'vacant';
     return undefined;
   }
-  if (a.kind === 'park') {
-    if (LOTS.openParks.includes(a.id)) return undefined;
-    // Mapped grass (landuse=grass, kept as a park) is an empty lot, not a park.
-    return a.landuse === 'grass' ? 'vacant' : 'garden';
-  }
+  // A park is open: it has a curb (pipeline/roads/parks.ts), no hedge.
   return undefined;
 };
 
@@ -190,7 +187,7 @@ export interface LotsResult {
  * Lots, their walls and what's in them. `raw` is the OSM export (for the parking aisles,
  * which the map itself leaves out).
  */
-export function placeLots(map: MapData, raw?: FeatureCollection): LotsResult {
+export function placeLots(map: MapData, raw?: FeatureCollection, sites: SiteLot[] = []): LotsResult {
   const ring = map.playable ?? [];
   const inPlay = (p: Point) => ring.length < 3 || pointInRing(p, ring);
   // Ground-level road pieces only (a ramp's foot counts, the deck above doesn't).
@@ -253,6 +250,7 @@ export function placeLots(map: MapData, raw?: FeatureCollection): LotsResult {
   let cranes = 0;
   for (const { a, kind } of candidates) {
     const outer = a.rings[0];
+    const site = sites.find((s) => s.site.id === a.id);
     const b = ringBounds(outer);
     const x0 = Math.floor(b.minX) - 2;
     const y0 = Math.floor(b.minY) - 2;
@@ -268,6 +266,7 @@ export function placeLots(map: MapData, raw?: FeatureCollection): LotsResult {
     for (let i = 0; i < mask.length; i++) {
       const p = at(raster, i);
       if (!pointInRing(p, outer) || a.rings.slice(1).some((hole) => pointInRing(p, hole))) continue;
+      if (site) { mask[i] = 1; cells++; continue; }
       if (!inPlay(p) || claimed.has(cellKey(p)) || onRoad(p, inside) || inBuilding(p)) continue;
       mask[i] = 1;
       cells++;
@@ -281,7 +280,7 @@ export function placeLots(map: MapData, raw?: FeatureCollection): LotsResult {
     const area = cells * LOTS.cell * LOTS.cell;
     out.stats.byKind[kind] = (out.stats.byKind[kind] ?? 0) + 1;
     const rand = seeded(`lot:${a.id}`);
-    const outline = traceOutline(raster);
+    const outline = site ? [site.outline] : traceOutline(raster);
     const axis = mainAxis(outline);
 
     const wall = LOTS.walls[kind];
@@ -297,7 +296,17 @@ export function placeLots(map: MapData, raw?: FeatureCollection): LotsResult {
         out.barriers.push({ id, kind: barrierKind, h: height, points: points.map(([x, y]) => [round2(x), round2(y)]) });
         out.stats.wallMeters[barrierKind] = (out.stats.wallMeters[barrierKind] ?? 0) + lengthOf(points);
       };
-      for (const loop of outline) {
+      // A lot kept free: one fence all round, open only where its closed gates stand.
+      if (site) {
+        const loop = [...site.outline, site.outline[0]];
+        const total = lengthOf(loop);
+        const cuts = site.gates.flatMap(({ s, w: wide }) => [[s - wide / 2, s + wide / 2], [s - wide / 2 + total, s + wide / 2 + total], [s - wide / 2 - total, s + wide / 2 - total]]).filter(([f, t]) => t > 0 && f < total).map(([from, to]) => ({ from, to, on: 'road' as const }));
+        for (const run of cutAt(loop, cuts)) {
+          out.barriers.push({ id: `lot/${a.id}/${n++}${run.on ? '/gate' : ''}`, kind: run.on ? 'sitegate' : barrierKind, h: run.on ? SITE_HEIGHT - 0.5 : SITE_HEIGHT, points: (run.on ? [run.points[0], run.points[run.points.length - 1]] : run.points).map(([x, y]) => [round2(x), round2(y)]) });
+          out.stats.wallMeters[barrierKind] = (out.stats.wallMeters[barrierKind] ?? 0) + lengthOf(run.points);
+          if (run.on) out.stats.gates = (out.stats.gates ?? 0) + 1;
+        }
+      } else for (const loop of outline) {
         for (const piece of wallPieces(loop, (p) => inBuilding(p, LOTS.buildingRoom) || !inPlay(p))) {
           if (lengthOf(piece) < LOTS.minWall) continue;
           const on = standsOn(piece, (p) => {
@@ -309,6 +318,8 @@ export function placeLots(map: MapData, raw?: FeatureCollection): LotsResult {
           for (const c of on) if (c.on === 'road') [c.from, c.to] = [c.from - 0.3, c.to + 0.3];
           for (const run of cutAt(piece, on)) {
             if (run.on === 'path') {
+              // Away from a street nobody drives in there: the wall just goes on.
+              if (!run.points.some((p) => roads.query(p, p, 16).some((e) => distanceToSegment(p, e.a, e.b) < e.item.w / 2 + 4))) { addWall(run.points, `lot/${a.id}/${n++}`); continue; }
               out.stats.openings = (out.stats.openings ?? 0) + 1;
               for (const q of postsAlongRun(run.points, 1.3)) out.fixtures.push({ kind: 'bollard', p: [round2(q[0]), round2(q[1])], rot: 0 });
             } else if (run.on === 'road') {
@@ -345,7 +356,7 @@ export function placeLots(map: MapData, raw?: FeatureCollection): LotsResult {
       if (area >= LOTS.crane.minArea && cranes < LOTS.crane.max) {
         if (put({ k: 'crane', p: at(raster, deepest), rot: axis }, 3)) cranes++;
       }
-      fill('container', clamp(Math.round(area / 1800), 2, 9), 5);
+      fill('container', clamp(Math.round(area / 1800), 2, site ? 16 : 9), 5);
       fill('mound', clamp(Math.round(area / 4500), 1, 4), 6);
       fill('pipes', clamp(Math.round(area / 9000), 1, 3), 4);
       fill('crates', clamp(Math.round(area / 6000), 1, 4), 3);

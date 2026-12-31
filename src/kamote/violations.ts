@@ -83,7 +83,7 @@ const KMH = 3.6;
 
 /** Where the traffic stops on an edge (m along it): before the junction polygon, as traffic/sim.ts. */
 export function stopLine(e: RoadGraph['edges'][number]): number {
-  return e.length - Math.max(3, e.trimEnd + 1);
+  return e.length - Math.max(3, e.stopEnd);
 }
 
 /** A road's posted speed limit (km/h): its tag, or the speed limit signs' rule. */

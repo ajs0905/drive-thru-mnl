@@ -13,7 +13,7 @@ import { DRESSING, SIGN_PLATES, SIGN_SPEEDS } from '../geometry/dressing';
 const CELL = 128;
 const GRID = 4;
 /** Cells: the faces, the backs (one per plate shape) and a white one the posts sample. */
-const CELLS = { stop: 0, stopBack: 1, onewayRight: 2, onewayLeft: 3, rectBack: 4, white: 5, discBack: 6, speed: 7 };
+const CELLS = { stop: 0, stopBack: 1, onewayRight: 2, onewayLeft: 3, rectBack: 4, white: 5, discBack: 6, speed: 7, noseDisc: 13, nosePanel: 14 };
 const RED = '#c62828';
 const BACK = '#9aa0a5';
 const POST = [0.5, 0.52, 0.55];
@@ -34,6 +34,8 @@ export function signModels(): { material: MeshLambertMaterial; models: Map<strin
   models.set('signoneway:0', model('signoneway', oneW, oneH, CELLS.onewayRight, CELLS.rectBack, RECT));
   models.set('signoneway:1', model('signoneway', oneW, oneH, CELLS.onewayLeft, CELLS.rectBack, RECT));
   SIGN_SPEEDS.forEach((_, i) => models.set(`signspeed:${i}`, model('signspeed', speedW, speedH, CELLS.speed + i, CELLS.discBack, 1)));
+  const [discW, discH] = SIGN_PLATES.nose;
+  models.set('signnose:0', model('signnose', discW, discH, CELLS.noseDisc, CELLS.discBack, 1, true));
   return { material, models };
 }
 
@@ -47,7 +49,7 @@ function cellUv(cell: number, tall: number) {
   return { u0, u1, v0: middle - half, v1: middle + half };
 }
 
-function model(kind: 'signstop' | 'signoneway' | 'signspeed', w: number, h: number, face: number, back: number, tall: number): BufferGeometry {
+function model(kind: 'signstop' | 'signoneway' | 'signspeed' | 'signnose', w: number, h: number, face: number, back: number, tall: number, panel = false): BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const col: number[] = [];
@@ -88,6 +90,15 @@ function model(kind: 'signstop' | 'signoneway' | 'signspeed', w: number, h: numb
     quad([[-k, y, -post], [k, y, -post], [k, y, z], [-k, y, z]], [0, 1, 0], flat, POST);
   bracket(SIGN_PLATES.middle + h / 4);
   bracket(SIGN_PLATES.middle - h / 4);
+  // Under it, a tall panel with arrows pointing up.
+  if (panel) {
+    const [pw, ph] = SIGN_PLATES.panel;
+    const [px, p0, p1] = [pw / 2, SIGN_PLATES.panelFrom, SIGN_PLATES.panelFrom + ph];
+    const e = cellUv(CELLS.nosePanel, 1);
+    quad([[px, p0, z - 0.005], [-px, p0, z - 0.005], [-px, p1, z - 0.005], [px, p1, z - 0.005]], [0, 0, -1], [[e.u0, e.v0], [e.u1, e.v0], [e.u1, e.v1], [e.u0, e.v1]], [1, 1, 1]);
+    quad([[-px, p0, z + 0.005], [px, p0, z + 0.005], [px, p1, z + 0.005], [-px, p1, z + 0.005]], [0, 0, 1], flat, POST);
+    bracket((p0 + p1) / 2);
+  }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
@@ -187,6 +198,46 @@ function paint(): HTMLCanvasElement {
     disc(x, y, r);
     g.fillStyle = BACK;
     g.fill();
+  }
+  // Pass either side: a blue disc in a white ring, two white arrows down and out.
+  {
+    const [x, y] = at(CELLS.noseDisc);
+    disc(x, y, r);
+    g.fillStyle = '#ffffff';
+    g.fill();
+    disc(x, y, r - 4);
+    g.fillStyle = '#1656b0';
+    g.fill();
+    g.fillStyle = '#ffffff';
+    for (const s of [1, -1]) {
+      g.save();
+      g.translate(x + c + s * 5, y + c - 26);
+      g.rotate(s * -0.62);
+      g.beginPath();
+      for (const [a, b] of [[-6, 0], [6, 0], [6, 38], [17, 38], [0, 60], [-17, 38], [-6, 38]]) g.lineTo(a, b);
+      g.closePath();
+      g.fill();
+      g.restore();
+    }
+  }
+  // The panel under it: black and white arrows, pointing up.
+  {
+    const [x, y] = at(CELLS.nosePanel);
+    g.save();
+    g.beginPath();
+    g.rect(x, y, CELL, CELL);
+    g.clip();
+    g.fillStyle = '#f4f4f0';
+    g.fillRect(x, y, CELL, CELL);
+    g.fillStyle = '#151515';
+    for (let k = -1; k < 4; k++) {
+      const top = y + k * 42 + 6;
+      g.beginPath();
+      for (const [a, b] of [[0, 34], [c, 0], [CELL, 34], [CELL, 55], [c, 21], [0, 55]]) g.lineTo(x + a, top + b);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
   }
   // Speed limits: a white disc in a red ring, the number in black.
   SIGN_SPEEDS.forEach((kmh, i) => {

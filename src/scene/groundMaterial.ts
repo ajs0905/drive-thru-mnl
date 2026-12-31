@@ -8,6 +8,7 @@
  * puddles (streetMirror.ts; on Low the sky's colors), rings where drops land, and lane paint
  * that stays rough and readable.
  */
+import { STYLE } from './lightStyle';
 import { MIRROR, STREET } from './streetMirror';
 import { DataTexture, LinearFilter, RedFormat, Vector4, type MeshLambertMaterial, type WebGLProgramParametersWithUniforms } from 'three';
 import type { Terrain } from '../map/types';
@@ -90,6 +91,8 @@ const GROUND = /* glsl */ `
       float f = mix(0.05 + 0.55 * pow(graze, 3.8) * (1.0 - 0.6 * paint), 0.08 + 0.62 * pow(graze, 2.8), gloss) * wetness * (1.0 - 0.8 * green);
       vec3 damp = outgoingLight * mix(mix(0.74, 0.55, puddle), 0.9, max(paint, green));
       outgoingLight = mix(outgoingLight, damp, wetness) * (1.0 - f) + mix(smear, mirrored, gloss) * f;
+      // The city's own light on the wet street at night.
+      outgoingLight += lookNight * wetness * ${STYLE.ground.toFixed(1)} * vec3(0.024, 0.02, 0.024) * (0.55 + 0.9 * graze) * (0.7 + 0.6 * grain);
       if (drops > 0.0) outgoingLight += lookLight(lookSky(vec3(0.0, 0.3, 0.95)) * 0.8 + 0.12) * drops * 0.16;
     }
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Point, Road, RoadClass } from '../src/map/types';
-import { DECK_HEIGHT, elevateRoads, RAMP, RAMP_OVER } from './elevation';
+import { climb, DECK_HEIGHT, elevateRoads, RAMP, RAMP_OVER } from './elevation';
 
 let n = 0;
 const road = (points: Point[], extra: Partial<Road> = {}, cls: RoadClass = 'major'): Road => ({
@@ -53,10 +53,12 @@ describe('elevateRoads', () => {
     const [west, , east] = roads;
     const R = RAMP.drive.length;
     expect(zAtX(west, 0)).toBe(DECK_HEIGHT.drive);
-    expect(zAtX(west, -R / 2)).toBeCloseTo(DECK_HEIGHT.drive / 2, 1);
+    // Halfway up it's under half the height: the foot is softer than the top.
+    expect(zAtX(west, -R / 2)).toBeGreaterThan(DECK_HEIGHT.drive * 0.38);
+    expect(zAtX(west, -R / 2)).toBeLessThan(DECK_HEIGHT.drive * 0.5);
     expect(zAtX(west, -R)).toBe(0);
     expect(zAtX(west, -200)).toBe(0);
-    expect(zAtX(east, 300 + R / 2)).toBeCloseTo(DECK_HEIGHT.drive / 2, 1);
+    expect(zAtX(east, 300 + R / 2)).toBeCloseTo(zAtX(west, -R / 2), 1);
     expect(stats.rampsOnGround).toBe(2);
   });
 
@@ -216,7 +218,9 @@ describe('ramps stay out of other roads\' lanes', () => {
     const below = road([[-200, -50], [-200, 50]]);
     const { roads, stats } = elevateRoads([approach, ramp, frontage, deck, below]);
     const r = roads[1];
-    expect(zAtX(r, -100)).toBe(DECK_HEIGHT.drive);
+    // The last of the climb is on the bridge: at the full height, and clear, before the road under it.
+    expect(zAtX(r, -100)).toBeLessThan(DECK_HEIGHT.drive);
+    expect(zAtX(roads[3], -195)).toBeGreaterThan(5.3);
     expect(stats.goresKeptLow).toBeGreaterThanOrEqual(1);
     // Wherever the ramp's ribbon still overlaps the frontage road, it's at ground or clear overhead.
     const f = roads[2].points;
@@ -240,5 +244,27 @@ describe('ramps stay out of other roads\' lanes', () => {
     const { roads } = elevateRoads([approach, alongside, deck, cross]);
     expect(zAtX(roads[2], 20)).toBe(DECK_HEIGHT.drive); // full height over the cross street
     expect(zAtX(roads[0], -40)).toBeGreaterThan(0); // the approach is the ramp
+  });
+});
+
+describe('climb', () => {
+  it('starts and ends level and is never steeper than it has to be', () => {
+    for (const [h, length] of [[7, 130], [7, 90], [7, 45], [14, 130]]) {
+      expect(climb(0, h, length)).toBe(0);
+      expect(climb(length, h, length)).toBe(h);
+      let [last, steepest, bend] = [0, 0, 0];
+      let before = 0;
+      for (let d = 1; d <= length; d++) {
+        const g = climb(d, h, length) - climb(d - 1, h, length);
+        expect(g).toBeGreaterThanOrEqual(0);
+        steepest = Math.max(steepest, g);
+        if (d > 1) bend = Math.max(bend, Math.abs(g - before));
+        [last, before] = [climb(d, h, length), g];
+      }
+      expect(last).toBe(h);
+      expect(steepest).toBeLessThan((h / length) * 1.5);
+      expect(bend).toBeLessThan(0.03);
+    }
+    expect(climb(65, 7, 130) - climb(64, 7, 130)).toBeLessThan(0.068);
   });
 });

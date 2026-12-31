@@ -236,7 +236,7 @@ describe('parking decks: the cops roads inside', () => {
   const inside = decks.flatMap((d) => deckRoads(d, map.roads));
   const graph = buildRoadGraph({ ...map, roads: [...map.roads, ...inside] }, { againstOneWay: 1.3 });
   const router = new Router(graph);
-  const from = snap(graph, [0, 0])!;
+  const from = snap(graph, [0, 0], { reach: 200 })!;
 
   it('makes service roads both ways, at the floors heights', () => {
     for (const r of inside) {

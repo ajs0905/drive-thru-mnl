@@ -199,8 +199,23 @@ export function addEdgeFence(mb: MeshBuilder, ring: Ring, roads: Road[], buildin
   return meters;
 }
 
+/** The fence round a lot kept free for a mall and its closed gates, made like the edge's own (`kind`: its look, scene/edgeMaterial.ts). In pieces short enough to follow the hills. */
+export const SITE_FENCE = { panels: 3, gate: 4 } as const;
+export function addSiteFence(mb: MeshBuilder, points: Point[], height: number, gate: boolean) {
+  let at = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 0.02) continue;
+    const n = gate && points.length === 2 ? 2 : Math.max(1, Math.ceil(len / 7.2));
+    // A gate's two leaves are drawn from the middle out, so the seam is where they meet.
+    for (let k = 0; k < n; k++) addHoarding(mb, gate && k === 0 ? { a: b, b: a, from: len / 2, to: len, kind: SITE_FENCE.gate, at: 0 } : { a, b, from: (len * k) / n, to: (len * (k + 1)) / n, kind: gate ? SITE_FENCE.gate : SITE_FENCE.panels, at: gate ? 0 : at + (len * k) / n }, height);
+    at += len;
+  }
+}
+
 /** One stretch of hoarding: a thin box with edge data per vertex. */
-function addHoarding(mb: MeshBuilder, s: { a: Point; b: Point; from: number; to: number; kind: number; at: number }) {
+function addHoarding(mb: MeshBuilder, s: { a: Point; b: Point; from: number; to: number; kind: number; at: number }, height = EDGE_FENCE.hoarding.height) {
   const spec = EDGE_FENCE.hoarding;
   const len = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
   const [ux, uy] = [(s.b[0] - s.a[0]) / len, (s.b[1] - s.a[1]) / len];
@@ -208,7 +223,7 @@ function addHoarding(mb: MeshBuilder, s: { a: Point; b: Point; from: number; to:
   const p0: Point = [s.a[0] + ux * s.from, s.a[1] + uy * s.from];
   const p1: Point = [s.a[0] + ux * s.to, s.a[1] + uy * s.to];
   const piece = s.to - s.from;
-  const h = spec.height;
+  const h = height;
   /** A vertex at map point p, height y, `d` meters along the edge from the piece's start. */
   const v = (p: Point, side: number, y: number): Vec3 => to3(p[0] + nx * side, p[1] + ny * side, y);
   const aux = (d: number, y: number): Vec4 => [s.at + d, y, s.kind, h];

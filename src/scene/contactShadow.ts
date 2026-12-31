@@ -32,7 +32,7 @@ export const SUN_SHADOW = { height: 1.1, lowest: 0.3, cabin: { from: 0.55, size:
  */
 export const SHADOW_LIFT = { contact: 0.05, sun: 0.04 };
 
-/** The contact shadow is drawn after every light on the road (renderOrder 2): it stays dark under a car whatever shines round it. */
+/** The contact shadow is drawn after every light, on the road or in the air: it stays dark under a car whatever shines round it. */
 export const OVER_LIGHTS = 3;
 
 /** A 1 x 1 m square on the ground, facing up, cut in 3 x 3 so it bends with a slope instead of sinking into it. */

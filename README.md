@@ -117,7 +117,7 @@ What each algorithm is used for. Where they run and their numbers: [Algorithms](
 | :--- | :--- | :--- |
 | Main chunk | 459 KB gzipped | three.js, React, the menus, the city builder and the game session; budget 470 kB, checked in CI |
 | Drive chunks | 897 KB gzipped | The drive (67 KB) and the Rapier physics engine (830 KB), loaded only when you start driving |
-| Map file (`bgc.json`) | 4.04 MB, 968 KB gzipped | Rebuilt byte for byte in CI |
+| Map file (`bgc.json`) | 7.70 MB, 2.3 MB gzipped | Rebuilt byte for byte in CI |
 | First visit | About 3.5 MB compressed | Scripts, map, models, the cars' pictures and the menu picture; return visits re-download only what changed |
 | Pipeline | 19 steps, under 20 s | Node + TypeScript, run by the developer, never by players |
 
@@ -168,7 +168,7 @@ flowchart LR
     direction TB
     OSM[("OpenStreetMap<br/>exports")] --> STEPS["19 steps: heights,<br/>flyovers, junctions,<br/>parking, lights, signs"]
     STEPS --> QA["Map QA: 33 checks"]
-    QA --> MAP[("bgc.json, 968 KB<br/>committed to Git")]
+    QA --> MAP[("bgc.json, 2.3 MB<br/>committed to Git")]
   end
   subgraph HOST["2. Hosting: GitHub to Vercel"]
     direction TB

@@ -8,7 +8,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DriveInput } from '../car/controls';
 import { PLAYER_CARS } from '../car/playerCars';
-import { buildCollision } from '../geometry/collision';
+import { buildCollision, LAND_GROUPS, RAIL_FRICTION, SURFACE_FLAGS } from '../geometry/collision';
 import type { MapData } from '../map/types';
 import { COPS } from '../car/cops';
 import { pacedSpec, rushing, surge, turnGrip } from '../kamote/ai/pace';
@@ -30,6 +30,8 @@ function makeCar(speed = 0, solids?: Solids, id: keyof typeof PLAYER_CARS = 'hot
   if (solids) {
     const solid = buildCollision(solids, { surfaceY: SURFACE });
     if (solid.walls.indices.length) world.createCollider(RAPIER.ColliderDesc.trimesh(solid.walls.vertices, solid.walls.indices).setFriction(0.2).setRestitution(0.1));
+    if (solid.decks.indices.length) world.createCollider(RAPIER.ColliderDesc.trimesh(solid.decks.vertices, solid.decks.indices).setFriction(1).setRestitution(0.1).setCollisionGroups(LAND_GROUPS));
+    if (solid.rails.indices.length) world.createCollider(RAPIER.ColliderDesc.trimesh(solid.rails.vertices, solid.rails.indices, SURFACE_FLAGS).setFriction(RAIL_FRICTION).setRestitution(0.05));
     if (solid.structures.indices.length) world.createCollider(RAPIER.ColliderDesc.trimesh(solid.structures.vertices, solid.structures.indices).setFriction(1).setRestitution(0.1));
   }
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.22, 0).setCanSleep(false));

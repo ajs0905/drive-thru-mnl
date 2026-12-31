@@ -30,6 +30,8 @@ export const SIGNAL = {
   allRed: 2,
   /** A pole belongs to the nearest junction node within this far (m). */
   reach: 40,
+  /** ...counting a node where no roads meet as this much farther off. */
+  plain: 25,
 };
 
 /** One full cycle (s): both phases' green, amber and all red. */
@@ -79,15 +81,17 @@ export class Signals {
   constructor(graph: RoadGraph, pieces: { k: DressingKind; p: Point; rot: number }[], groups: Int32Array = junctionGroups(graph)) {
     this.approachJunction = new Int32Array(graph.edges.length).fill(-1);
     this.approachPhase = new Uint8Array(graph.edges.length);
-    // Each signal pole to the junction of its nearest node.
+    // Each signal pole to the junction of its nearest node: one where roads really meet, unless there's none near (a mid-block crossing). A light on the far corner stands closer to where the road beyond is only cut in two.
+    const plain = graph.nodes.map((_, ni) => new Set([...graph.out[ni], ...graph.inc[ni]].map((e) => graph.edges[e].road)).size < 3);
     const byGroup = new Map<number, number>();
     const poleGroups: { piece: number; group: number }[] = [];
     pieces.forEach((d, i) => {
       if (d.k !== 'signal' && d.k !== 'signalpole') return;
-      let [best, node] = [SIGNAL.reach, -1];
+      let [best, node] = [Infinity, -1];
       graph.nodes.forEach((n, ni) => {
-        const dist = hypot2(n[0] - d.p[0], n[1] - d.p[1]);
-        if (dist < best) [best, node] = [dist, ni];
+        const far = hypot2(n[0] - d.p[0], n[1] - d.p[1]);
+        const dist = far + (plain[ni] ? SIGNAL.plain : 0);
+        if (far < SIGNAL.reach && dist < best) [best, node] = [dist, ni];
       });
       if (node >= 0) poleGroups.push({ piece: i, group: groups[node] });
     });

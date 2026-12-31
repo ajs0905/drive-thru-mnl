@@ -57,16 +57,19 @@ export const DRESSING: Record<DressingKind, DressingSpec> = {
   signstop: { size: [0.16, 0.16, 2.75], solid: true, reach: 'mid' },
   signoneway: { size: [0.16, 0.16, 2.75], solid: true, reach: 'mid' },
   signspeed: { size: [0.16, 0.16, 2.75], solid: true, reach: 'mid' },
+  // Where a ramp leaves (pipeline/roads/gores.ts): "pass either side" on the island, and the striped concrete blocks in front of it.
+  signnose: { size: [0.16, 0.16, 2.6], solid: true, reach: 'mid' },
+  separator: { size: [1.2, 0.5, 0.82], solid: true, reach: 'mid' },
 };
 
 /** Kinds drawn from models built in code (scene/signModels.ts) rather than props.glb. */
-export const CODE_MODELS: DressingKind[] = ['signstop', 'signoneway', 'signspeed'];
+export const CODE_MODELS: DressingKind[] = ['signstop', 'signoneway', 'signspeed', 'signnose', 'separator'];
 
 /** The speed limits a speed limit sign can show (km/h); a sign's `c` indexes this. */
 export const SIGN_SPEEDS = [20, 30, 40, 50, 60, 80];
 
 /** A sign's plate: how wide and tall (m), where its middle is up the post (m), and how far in front of the post (m). */
-export const SIGN_PLATES = { stop: [0.75, 0.75], oneway: [0.9, 0.3], speed: [0.65, 0.65], middle: 2.3, front: 0.1 };
+export const SIGN_PLATES = { stop: [0.75, 0.75], oneway: [0.9, 0.3], speed: [0.65, 0.65], nose: [0.62, 0.62], panel: [0.62, 1.15], panelFrom: 0.75, middle: 2.3, front: 0.1 };
 
 /** Street and traffic light arms: how far out over the road they reach from the pole (m). */
 export const ARMS = { streetlight: 2.6, signal: 4.5, lamp: 1.3 };
@@ -134,6 +137,8 @@ export const PROP_PHYSICS: Partial<Record<DressingKind, { kind: 'knock' | 'break
   signstop: { kind: 'knock', mass: 25 },
   signoneway: { kind: 'knock', mass: 25 },
   signspeed: { kind: 'knock', mass: 25 },
+  signnose: { kind: 'knock', mass: 30 },
+  separator: { kind: 'knock', mass: 420 },
   shed: { kind: 'break', mass: 0 },
   kiosk: { kind: 'break', mass: 0 },
   booth: { kind: 'break', mass: 0 },

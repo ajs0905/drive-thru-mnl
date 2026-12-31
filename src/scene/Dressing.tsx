@@ -15,12 +15,14 @@ import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { Color, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type BufferGeometry, type Material, type Mesh, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { standing } from '../car/spawn';
 import { ARMS, CODE_MODELS, DRESSING, DRESSING_TINTS } from '../geometry/dressing';
 import { hillAt } from '../geometry/hills';
 import { pieceInFace } from './inFace';
 import type { Dressing as Piece } from '../map/types';
 import { showInstances } from './instances';
 import type { ParkedPoses } from './parkedPoses';
+import { separatorModel } from './separatorModel';
 import { signModels } from './signModels';
 
 /** How far the focus moves before the meshes are refilled (m), and how high pieces stand (m): on the sidewalks and the parking yard's asphalt. */
@@ -33,6 +35,7 @@ interface Kind {
   size: readonly [number, number, number];
   arm: number;
   reach: 'near' | 'mid' | 'far';
+  casts: boolean;
   xs: Float32Array;
   zs: Float32Array;
   matrices: Matrix4[];
@@ -62,6 +65,8 @@ export function Dressing({ pieces, near, mid, far, shadows, moved }: { pieces: P
     // The road signs, one model per face.
     const signs = signModels();
     for (const [key, geometry] of signs.models) models.set(key, { geometry, material: signs.material });
+    const separator = separatorModel();
+    models.set('separator:0', separator);
     const byKind = new Map<string, Piece[]>();
     for (const p of pieces) {
       const key = modelKey(p);
@@ -72,7 +77,6 @@ export function Dressing({ pieces, near, mid, far, shadows, moved }: { pieces: P
     const group = new Group();
     const kinds: Kind[] = [];
     const q = new Quaternion();
-    const up = new Vector3(0, 1, 0);
     const one = new Vector3(1, 1, 1);
     const white = new Color(1, 1, 1);
     const tints = DRESSING_TINTS.map((h) => new Color(h));
@@ -88,15 +92,16 @@ export function Dressing({ pieces, near, mid, far, shadows, moved }: { pieces: P
         reach: DRESSING[k].reach,
         size: DRESSING[k].size,
         arm: k in ARMS ? ARMS[k as keyof typeof ARMS] : 0,
+        casts: DRESSING[k].reach === 'far' || k === 'separator',
         xs: Float32Array.from(list, (p) => p.p[0]),
         zs: Float32Array.from(list, (p) => -p.p[1]),
-        matrices: list.map((p) => new Matrix4().compose(new Vector3(p.p[0], DRESS.base + (p.y ?? 0), -p.p[1]), q.setFromAxisAngle(up, p.rot), one)),
+        matrices: list.map((p) => new Matrix4().compose(new Vector3(p.p[0], DRESS.base + (p.y ?? 0), -p.p[1]), q.copy(standing(p.rot, k === 'separator' ? p.tilt : undefined)), one)),
         colors: list.map((p) => (p.k === 'container' && p.c !== undefined ? tints[p.c % tints.length] : white)),
         knock: Int32Array.from(list, (p) => moved?.knockOf.get(p) ?? -1),
         broke: Int32Array.from(list, (p) => moved?.breakOf.get(p) ?? -1),
       });
     }
-    return { group, kinds, material, signs };
+    return { group, kinds, material, signs, separator };
   }, [gltf, pieces, moved]);
 
   useEffect(
@@ -105,11 +110,14 @@ export function Dressing({ pieces, near, mid, far, shadows, moved }: { pieces: P
       built.material.dispose();
       built.signs.material.map?.dispose();
       built.signs.material.dispose();
+      built.separator.material.map?.dispose();
+      built.separator.material.dispose();
+      built.separator.geometry.dispose();
       built.signs.models.forEach((g) => g.dispose());
     },
     [built],
   );
-  // Landmarks cast shadows; everything takes them.
+  // Landmarks and the blocks at the ramps cast shadows; everything takes them.
   useEffect(() => setShadows(built.kinds, shadows), [built, shadows]);
 
   const state = useMemo(() => ({ at: new Vector3(Infinity, 0, 0), near: -1, mid: -1, far: -1, kinds: null as Kind[] | null, knocked: -1, broken: -1 }), []);
@@ -133,7 +141,7 @@ const modelKey = (p: Piece) => (CODE_MODELS.includes(p.k) ? `${p.k}:${p.c ?? 0}`
 
 function setShadows(kinds: Kind[], on: boolean) {
   for (const k of kinds) {
-    k.mesh.castShadow = on && k.reach === 'far';
+    k.mesh.castShadow = on && k.casts;
     k.mesh.receiveShadow = on;
   }
 }

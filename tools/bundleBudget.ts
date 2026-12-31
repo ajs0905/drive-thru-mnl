@@ -29,11 +29,15 @@ export interface Budget {
  * one who breaks out) runs with the cops' cars, on top of the car effects before it. To 80 kB on 2026-12-30 at 76.4 kB:
  * cop cars drawn in three goes (scene/copModel.ts), about 3 kB for a fifth fewer draws in a manhunt.
  *
+ * Main raised 2026-12-30 from 470 to 545 kB at 522.4 kB, Drive from 74 to 80 kB at 74.1 kB: the streets the road
+ * generator lays, and C5 rebuilt after the real one (geometry/c5Works.ts alone is 33 kB). Both are drawn behind the menu, so
+ * they're needed right away; what cars hit of them is in the drive.
+ *
  * CSS back down 2026-12-19 from 11 to 9.5 kB at 8.4 kB: the old sign-style HUD, sheets and tickets are gone, and the
  * results' styles are in their own chunk.
  */
 export const BUDGETS: Budget[] = [
-  { name: 'index', ext: 'js', kb: 470, why: 'three.js, React, React Three Fiber, drei, the menus, map building and the game session, Kamote Mode included' },
+  { name: 'index', ext: 'js', kb: 545, why: 'three.js, React, React Three Fiber, drei, the menus, map building, the streets and C5, and the game session, Kamote Mode included' },
   { name: 'Drive', ext: 'js', kb: 80, why: 'the drive: the car, traffic, props and Kamote Mode\'s scene (Rapier is its own chunk since the test track shares it)' },
   { name: 'rapier', ext: 'js', kb: 860, why: 'Rapier, loaded with the drive (its compat build packs the WebAssembly into the JavaScript); its own chunk because the test track (?lab) loads it too' },
   { name: 'index', ext: 'css', kb: 9.5, why: 'all the UI styles' },

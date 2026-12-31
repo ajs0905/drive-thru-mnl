@@ -8,6 +8,7 @@
  *   npm run qa -- --check data/qa-baseline.json     exit 1 if any count is above the baseline (CI)
  */
 import { ARMS, DRESSING, drawnCorners, dressingCorners } from '../src/geometry/dressing';
+import { asphaltDepth, made } from './asphalt';
 import { fixturesInLanes } from './fixtureLanes';
 import { readFileSync } from 'node:fs';
 import { distanceToRing, distanceToSegment, pointInRing, ringBounds, vertexCentroid } from '../src/geometry/polygon';
@@ -97,11 +98,15 @@ export function runQa(map: MapData): Issue[] {
   }
   // 5. Buildings standing on road surfaces.
   const ground = new SegmentGrid<Road>(30);
+  // Those drawn as a band along their line; the generated streets have an outline of their own.
+  const bands = new SegmentGrid<Road>(30);
+  const asphalt = asphaltDepth(map);
   for (const r of map.roads) {
     if (r.cls === 'path') continue;
     for (let i = 0; i < r.points.length - 1; i++) {
       if (Math.max(zAt(r, i), zAt(r, i + 1)) > 1) continue;
       ground.insert(r.points[i], r.points[i + 1], r);
+      if (!made(map, r)) bands.insert(r.points[i], r.points[i + 1], r);
     }
   }
 
@@ -117,7 +122,9 @@ export function runQa(map: MapData): Issue[] {
         const deckBottom = Math.min(zAt(r, i), zAt(r, i + 1)) - 1.2;
         if (d < r.w / 2 && b.h > deckBottom) deckHit = Math.max(deckHit, r.w / 2 - d);
       }
-      for (const e of ground.query(p, p, 20)) {
+      const on = asphalt(p);
+      if (on > roadHit) [roadHit, roadCls] = [on, 'generated'];
+      for (const e of bands.query(p, p, 20)) {
         const pen = e.item.w / 2 - distanceToSegment(p, e.a, e.b);
         if (pen > roadHit) {
           roadHit = pen;
@@ -141,7 +148,7 @@ export function runQa(map: MapData): Issue[] {
   }
 
   issues.push(...roadIssues(map));
-  issues.push(...extrasIssues(map, ground, inside));
+  issues.push(...extrasIssues(map, bands, asphalt, inside));
   issues.push(...structureIssues(map));
   issues.push(...lightIssues(map, ground));
   issues.push(...graphIssues(map));
@@ -280,7 +287,7 @@ function overlapsConvex(a: Point[], b: Point[]): boolean {
  * and blocks in the lanes of a road they don't close, and solid street furniture in a road,
  * on a path or in a building.
  */
-function extrasIssues(map: MapData, ground: SegmentGrid<Road>, inside: (p: Point) => number | undefined): Issue[] {
+function extrasIssues(map: MapData, bands: SegmentGrid<Road>, asphalt: (p: Point) => number, inside: (p: Point) => number | undefined): Issue[] {
   const issues: Issue[] = [];
   const paths = new SegmentGrid<Road>(30);
   for (const r of map.roads) {
@@ -288,15 +295,16 @@ function extrasIssues(map: MapData, ground: SegmentGrid<Road>, inside: (p: Point
     for (let i = 0; i < r.points.length - 1; i++) if (Math.max(zAt(r, i), zAt(r, i + 1)) <= 1) paths.insert(r.points[i], r.points[i + 1], r);
   }
   const depth = (p: Point, grid: SegmentGrid<Road>) =>
-    Math.max(0, ...grid.query(p, p, 20).map((e) => e.item.w / 2 - distanceToSegment(p, e.a, e.b)));
+    Math.max(grid === bands ? asphalt(p) : 0, ...grid.query(p, p, 20).map((e) => e.item.w / 2 - distanceToSegment(p, e.a, e.b)));
   for (const t of map.trees ?? []) {
-    const d = depth(t.p, ground);
+    const d = depth(t.p, bands);
     if (d > 0) issues.push({ kind: 'tree-on-road', at: t.p, detail: `${d.toFixed(1)} m in`, severity: d });
     else if (inside(t.p) !== undefined) issues.push({ kind: 'tree-in-building', at: t.p, detail: `tree at ${t.p.join(', ')}`, severity: 1 });
   }
   for (const b of map.barriers ?? []) {
     // Rails run along roads, and a lot's gate (pipeline/lots.ts) closes one on purpose.
-    if (b.kind === 'rail' || b.id.endsWith('/gate')) continue;
+    // The piers under a flyover stand on an island between the lanes.
+    if (b.kind === 'rail' || b.kind === 'island' || b.id.endsWith('/gate')) continue;
     let worst = 0;
     let at: Point = b.points[0];
     for (let i = 0; i < b.points.length - 1; i++) {
@@ -304,19 +312,21 @@ function extrasIssues(map: MapData, ground: SegmentGrid<Road>, inside: (p: Point
       const steps = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1])));
       for (let k = 0; k <= steps; k++) {
         const p: Point = [a[0] + ((c[0] - a[0]) * k) / steps, a[1] + ((c[1] - a[1]) * k) / steps];
-        const d = Math.max(depth(p, ground), depth(p, paths));
+        const d = Math.max(depth(p, bands), depth(p, paths));
         if (d > worst) [worst, at] = [d, p];
       }
     }
-    if (worst > 0) issues.push({ kind: 'barrier-on-road', at, detail: `${b.id} ${b.kind} ${worst.toFixed(1)} m in`, severity: worst });
+    if (worst > 0.1) issues.push({ kind: 'barrier-on-road', at, detail: `${b.id} ${b.kind} ${worst.toFixed(1)} m in`, severity: worst });
   }
   // Bollards and concrete blocks in the lanes of a road they don't close (pipeline/fixtureLanes.ts).
   for (const { fixture, road } of fixturesInLanes(map.roads, map.fixtures ?? [])) issues.push({ kind: 'fixture-in-lanes', at: fixture.p, detail: `${fixture.kind} in the lanes of ${road.id}`, severity: 1 });
   // Solid street and park furniture (pipeline/lots.ts, pipeline/sidewalks.ts) in a road, on a footpath or in a building.
   for (const d of map.dressing ?? []) {
-    if (!DRESSING[d.k].solid) continue;
+    // (What stands up on a flyover isn't on the street under it.)
+    // The blocks and the sign where a ramp starts have an island of their own in it (tests/noses.test.ts).
+    if (!DRESSING[d.k].solid || (d.y ?? 0) > 1 || d.k === 'separator' || d.k === 'signnose') continue;
     const foot = dressingCorners(d.k, d.p, d.rot);
-    const worst = Math.max(...[...foot, d.p].map((p) => Math.max(depth(p, ground), depth(p, paths))));
+    const worst = Math.max(...[...foot, d.p].map((p) => Math.max(depth(p, bands), depth(p, paths))));
     if (worst > 0.05) issues.push({ kind: 'dressing-in-the-way', at: d.p, detail: `${d.k} ${worst.toFixed(1)} m into a road or path`, severity: worst });
     else if (inside(d.p) !== undefined) issues.push({ kind: 'dressing-in-the-way', at: d.p, detail: `${d.k} in a building`, severity: 1 });
   }

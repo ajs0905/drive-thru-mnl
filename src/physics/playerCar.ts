@@ -12,6 +12,7 @@ import { hypot2 } from '../map/hypot';
 import { newDriveState, type DriveState } from '../car/vehicle';
 import { PACE } from '../kamote/ai/pace';
 import { CAR_OPTIONS, CarModel, pullPerKg, type CarOptions } from './car';
+import { CAR_GROUPS } from '../geometry/collision';
 import { carOnBody } from './engines/rapier';
 import type { CopId } from '../car/cops';
 import { COP_CHASERS, COP_HANDLING, PLAYER_HANDLING, type Handling } from './handling';
@@ -98,6 +99,9 @@ export function copPace(driven: CarSpec, own: CarSpec, player: CarSpec | null, c
   return { top, power, grip: Math.max(1, power / 1.1), turn: 1, smooth };
 }
 
+/** How far upright (1: level) a car counts as tipping over, and as back on its wheels. */
+const TIPPED = { over: 0.75, back: 0.85 };
+
 /** A wheel to draw, car frame: its center's height, spin and steer (rad). */
 export interface DrawnWheel {
   y: number;
@@ -114,6 +118,7 @@ export class GameCar {
   private readonly chassis: CarBody;
   /** Its body's colliders; the first carries the mass. */
   readonly colliders: RAPIER.Collider[];
+  private tipped = false;
   readonly body: RAPIER.RigidBody;
 
   /** `bodyShare`: the share of its mass its body is made with (a cop is made light and given the rest as added mass, for its job: `model.weight`). */
@@ -128,9 +133,14 @@ export class GameCar {
     const on = carOnBody(R, world, body, { handling: h, mass: this.model.mass * bodyShare, inertia: [ix * bodyShare, iy * bodyShare, iz * bodyShare], com: this.model.comLocal });
     this.chassis = on.body;
     this.colliders = on.colliders;
+    this.meet();
     // The model has its own drag and damping: none from the body.
     body.setLinearDamping(0);
     body.setAngularDamping(0.05);
+  }
+
+  private meet() {
+    for (const c of this.colliders) c.setCollisionGroups(this.tipped ? CAR_GROUPS.tipped : CAR_GROUPS.wheels);
   }
 
   /** One physics step: before the world steps. */
@@ -139,6 +149,12 @@ export class GameCar {
     const s = this.drive;
     const v = this.body.linvel();
     const rot = this.body.rotation();
+    // Tipping over, its body meets the sidewalks too.
+    const up = 1 - 2 * (rot.x * rot.x + rot.z * rot.z);
+    if (this.tipped ? up > TIPPED.back : up < TIPPED.over) {
+      this.tipped = !this.tipped;
+      this.meet();
+    }
     // Crashes, as car/vehicle.ts counts them: a speed change faster than any braking. A cop in a chase pulls and turns harder than that, so its own tires' part of it doesn't count.
     if (s.lastVel) {
       const own = this.model.own;

@@ -3,6 +3,7 @@
  * road width, joining segments with miters (clamped so sharp turns don't spike).
  */
 import type { Pillar, Point, Road } from '../map/types';
+import { Line } from './line';
 import { MeshBuilder, to3, type RGB, type Vec3, type Vec4 } from './meshBuilder';
 
 export const MIN_SEGMENT = 0.05; // meters; shorter steps are treated as duplicate points
@@ -17,6 +18,23 @@ export function dedupe(points: Point[]): Point[] {
   return out;
 }
 
+/** Half a road's width: the same all along, or by the spot on it. */
+export type Half = number | ((p: Point) => number);
+
+/** Half a road's width where it isn't the same all along (`Road.ws`), `more` m added. */
+export function halfOf(r: Pick<Road, 'points' | 'w' | 'ws'>, more = 0): Half {
+  if (!r.ws) return r.w / 2 + more;
+  const { ws } = r;
+  const line = new Line(r.points);
+  return (p) => {
+    const { s } = line.find(p);
+    let i = 1;
+    while (i < line.at.length - 1 && line.at[i] < s) i++;
+    const t = Math.max(0, Math.min(1, (s - line.at[i - 1]) / (line.at[i] - line.at[i - 1] || 1)));
+    return (ws[i - 1] + (ws[i] - ws[i - 1]) * t) / 2 + more;
+  };
+}
+
 /**
  * Returns the left and right edges of a ribbon around the polyline.
  * Left is to the left of the travel direction in map space (x east, y north).
@@ -24,11 +42,11 @@ export function dedupe(points: Point[]): Point[] {
  */
 export function offsetPolyline(
   input: Point[],
-  halfWidth: number,
+  half: Half,
   miterLimit = 2,
 ): { left: Point[]; right: Point[] } {
   const pts = dedupe(input);
-  if (pts.length < 2 || !(halfWidth > 0)) return { left: [], right: [] };
+  if (pts.length < 2 || (typeof half === 'number' && !(half > 0))) return { left: [], right: [] };
 
   // Left normal of each segment.
   const normals: Point[] = [];
@@ -42,6 +60,7 @@ export function offsetPolyline(
   const left: Point[] = [];
   const right: Point[] = [];
   for (let i = 0; i < pts.length; i++) {
+    const halfWidth = typeof half === 'number' ? half : half(pts[i]);
     let ox: number;
     let oy: number;
     if (i === 0 || i === pts.length - 1) {
@@ -96,19 +115,23 @@ export function dedupeWithZ(points: Point[], z?: number[]): { pts: Point[]; zs: 
 
 /**
  * Road marking styles, packed into one float per vertex for the road shader
- * (src/scene/roadMaterial.ts): mode + 4·oneway + 8·rank + 32·lanes.
+ * (src/scene/roadMaterial.ts): mode + 8·oneway + 16·rank + 64·lanes + 512·flags (`MARKS` added up).
+ * `line` is one line along a strip of its own: v is across from its middle, half is half its width,
+ * and `lanes` its dashes (1 none, 2 the lanes' own beat, 3 short ones). `box` is a yellow box's hatching, u and v in meters.
  */
-export const MARK = { plain: 0, lanes: 1, zebra: 2, sidewalk: 3 } as const;
+export const MARK = { plain: 0, lanes: 1, zebra: 2, sidewalk: 3, line: 4, /** A street's asphalt: like C5's beside it (scene/worksNear.ts). */ street: 5 } as const;
+/** No edge lines (a junction's curbs have them); lane lines without gaps on the right of the way the road runs, and on its left (up to a stop line). */
+export const MARKS = { noEdges: 1, solidRight: 2, solidLeft: 4 } as const;
 export type MarkMode = (typeof MARK)[keyof typeof MARK];
 
-export function markCode(mode: MarkMode, o: { lanes?: number; oneway?: boolean; rank?: number } = {}): number {
+export function markCode(mode: MarkMode, o: { lanes?: number; oneway?: boolean; rank?: number; flags?: number } = {}): number {
   const lanes = Math.max(1, Math.min(7, Math.round(o.lanes ?? 1)));
   const rank = Math.max(0, Math.min(3, o.rank ?? 0));
-  return mode + 4 * (o.oneway ? 1 : 0) + 8 * rank + 32 * lanes;
+  return mode + 8 * (o.oneway ? 1 : 0) + 16 * rank + 64 * lanes + 512 * (o.flags ?? 0);
 }
 
-export function decodeMark(code: number): { mode: number; oneway: boolean; rank: number; lanes: number } {
-  return { mode: code % 4, oneway: Math.floor(code / 4) % 2 === 1, rank: Math.floor(code / 8) % 4, lanes: Math.floor(code / 32) };
+export function decodeMark(code: number): { mode: number; oneway: boolean; rank: number; lanes: number; flags: number } {
+  return { mode: code % 8, oneway: Math.floor(code / 8) % 2 === 1, rank: Math.floor(code / 16) % 4, lanes: Math.floor(code / 64) % 8, flags: Math.floor(code / 512) };
 }
 
 /**
@@ -184,6 +207,12 @@ export interface RibbonOptions {
   trim?: [number, number];
   /** Marking style from markCode(); needs a MeshBuilder with aux. */
   mark?: number;
+  /** Where the dashes are in their beat at the first point (m), and whether they count up or down from there (`Road.beat`). */
+  beat?: [at: number, way: 1 | -1];
+  /** The width at the far end, where it isn't the same: it changes evenly along the way. */
+  widthTo?: number;
+  /** How much of C5's worn asphalt lies over it (0 to 1), at each point: plain asphalt only (scene/roadMaterial.ts). */
+  worn?: (p: Point, z: number) => number;
 }
 
 /**
@@ -191,7 +220,7 @@ export interface RibbonOptions {
  * Each vertex carries [u along, v across (left +), half width, mark] for the road shader.
  * Returns triangles added.
  */
-export function addRoadRibbon(mb: MeshBuilder, points: Point[], width: number, y: number, color: RGB, o: RibbonOptions = {}): number {
+export function addRoadRibbon(mb: MeshBuilder, points: Point[], width: number, y: number, color: RGB, o: RibbonOptions = {}, wide?: Half): number {
   let { pts, zs } = dedupeWithZ(points, o.z);
   let u0 = 0;
   if (o.trim && (o.trim[0] > 0 || o.trim[1] > 0)) {
@@ -201,22 +230,36 @@ export function addRoadRibbon(mb: MeshBuilder, points: Point[], width: number, y
     ({ pts, zs } = dedupeWithZ(pts, zs));
   }
   const half = width / 2;
-  const { left, right } = offsetPolyline(pts, half);
-  const mark = o.mark ?? 0;
+  const { left, right } = offsetPolyline(pts, wide ?? half);
+  const mark = o.mark ?? (o.worn ? markCode(MARK.street) : 0);
+  const [at, way] = o.beat ?? [0, 1];
+  // Narrower or wider towards the far end.
+  const halves = pts.map(() => half);
+  if (o.widthTo !== undefined && o.widthTo !== width && left.length === pts.length) {
+    const acc = [0];
+    for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    pts.forEach((p, i) => {
+      halves[i] = half + ((o.widthTo! / 2 - half) * acc[i]) / acc[acc.length - 1];
+      const k = halves[i] / half;
+      for (const side of [left, right]) side[i] = [p[0] + (side[i][0] - p[0]) * k, p[1] + (side[i][1] - p[1]) * k];
+    });
+  }
   let tris = 0;
-  let u = u0;
+  let u = at + way * u0;
   for (let i = 0; i < left.length - 1; i++) {
     const y0 = zs[i] + y;
     const y1 = zs[i + 1] + y;
-    const u1 = u + Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    const u1 = u + way * Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    const [h0, h1] = [halves[i], halves[i + 1]];
     const l0 = to3(left[i][0], left[i][1], y0);
     const r0 = to3(right[i][0], right[i][1], y0);
     const l1 = to3(left[i + 1][0], left[i + 1][1], y1);
     const r1 = to3(right[i + 1][0], right[i + 1][1], y1);
-    const al0: Vec4 = [u, half, half, mark];
-    const ar0: Vec4 = [u, -half, half, mark];
-    const al1: Vec4 = [u1, half, half, mark];
-    const ar1: Vec4 = [u1, -half, half, mark];
+    const [g0, g1] = o.worn ? [o.worn(pts[i], zs[i]), o.worn(pts[i + 1], zs[i + 1])] : [h0, h1];
+    const al0: Vec4 = [u, h0, g0, mark];
+    const ar0: Vec4 = [u, -h0, g0, mark];
+    const al1: Vec4 = [u1, h1, g1, mark];
+    const ar1: Vec4 = [u1, -h1, g1, mark];
     // Counter-clockwise seen from above (three.js +y). Slopes on ramps are gentle,
     // so an up normal is close enough for lighting.
     mb.triangle(r0, r1, l1, UP, color, [ar0, ar1, al1]);
@@ -226,6 +269,15 @@ export function addRoadRibbon(mb: MeshBuilder, points: Point[], width: number, y
   }
   return tris;
 }
+
+/** Whole stripes only, the same gap at both curbs: how many, and how much each is stretched so they come out even. */
+export function zebraStripes(half: number, margin = 0.5): { n: number; stretch: number } {
+  const long = 2 * (half - margin);
+  const n = Math.max(1, Math.round((long + ZEBRA.per - ZEBRA.on) / ZEBRA.per));
+  return { n, stretch: long / (n * ZEBRA.per - (ZEBRA.per - ZEBRA.on)) };
+}
+/** A stripe every `per` meters, `on` meters wide (as scene/roadMaterial.ts paints them). */
+const ZEBRA = { per: 1.2, on: 0.6 };
 
 /**
  * A zebra crossing: a flat band `w` wide along the road at `c`, spanning the road
@@ -239,7 +291,8 @@ export function addZebra(mb: MeshBuilder, c: Point, dir: Point, half: number, w:
   const at = (along: number, across: number) => to3(c[0] + dir[0] * along + n[0] * across, c[1] + dir[1] * along + n[1] * across, y);
   const mark = MARK.zebra;
   const h = w / 2 + 0.25; // the shader trims 0.25 off each end of the bars
-  const ax = (along: number, across: number): Vec4 => [across, along, h, mark];
+  const { stretch } = zebraStripes(half, margin);
+  const ax = (along: number, across: number): Vec4 => [(across + H) / stretch, along, h, mark];
   const [p0, p1, p2, p3] = [at(-w / 2, -H), at(w / 2, -H), at(w / 2, H), at(-w / 2, H)];
   const [a0, a1, a2, a3] = [ax(-w / 2, -H), ax(w / 2, -H), ax(w / 2, H), ax(-w / 2, H)];
   mb.triangle(p0, p1, p2, UP, color, [a0, a1, a2]);
@@ -276,6 +329,30 @@ export function addSidewalk(mb: MeshBuilder, points: Point[], roadWidth: number,
       mb.triangle(o0, o1, i1, UP, color, [ao0, ao1, ai1]);
       mb.triangle(o0, i1, i0, UP, color, [ao0, ai1, ai0]);
     }
+    u = u1;
+  }
+  return (pts.length - 1) * 2;
+}
+
+/**
+ * One painted line along a way, `off` m to the left of it: a strip a little wider than the line, on the road's
+ * own color, so the shader can keep its edges smooth. `dash`: 1 none, 2 lane dashes, 3 short ones.
+ */
+export function addLine(mb: MeshBuilder, points: Point[], off: number, width: number, y: number, color: RGB, dash: 1 | 2 | 3 = 1): number {
+  const pts = dedupe(points);
+  const half = width / 2 + 0.1;
+  const [a, b] = [offsetPolyline(pts, Math.abs(off - half) || 1e-3), offsetPolyline(pts, Math.abs(off + half) || 1e-3)];
+  if (a.left.length !== pts.length || b.left.length !== pts.length) return 0;
+  const right = off - half >= 0 ? a.left : a.right;
+  const left = off + half >= 0 ? b.left : b.right;
+  const mark = markCode(MARK.line, { lanes: dash });
+  let u = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const u1 = u + Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    const [r0, l0, r1, l1] = [right[i], left[i], right[i + 1], left[i + 1]].map(([x, z]) => to3(x, z, y));
+    const at = (w: number, v: number): Vec4 => [w, v, width / 2, mark];
+    mb.triangle(r0, r1, l1, UP, color, [at(u, -half), at(u1, -half), at(u1, half)]);
+    mb.triangle(r0, l1, l0, UP, color, [at(u, -half), at(u1, half), at(u, half)]);
     u = u1;
   }
   return (pts.length - 1) * 2;
@@ -436,16 +513,47 @@ function wall(mb: MeshBuilder, a: Point, b: Point, topA: number, topB: number, b
  */
 export const DECK_SIDES_FROM = 0.3;
 /**
- * Barriers on decks and ramps: they start where a ramp is `DECK_RAIL_FROM` up and grow to
- * full height by `DECK_RAIL_FULL`, so a barrier never starts as a blunt end a car can hit
- * head-on, and a car half on a ramp's edge is still held on, not rolled off.
+ * Barriers on decks and ramps: they start where a ramp is `DECK_RAIL_FROM` up, with an end
+ * block of `DECK_RAIL_END` of their height, and are whole by `DECK_RAIL_FULL`. For a car the
+ * end is a wedge, pointed at the traffic, so it glances off.
  */
-export const DECK_RAIL_FROM = 1;
-export const DECK_RAIL_FULL = 1.5;
+export const DECK_RAIL_FROM = 0.4;
+export const DECK_RAIL_FULL = 0.52;
+export const DECK_RAIL_END = 0.6;
+
+/** The curb along the foot of a barrier, on the road's side: its width, height, how far its face leans back, and the length it grows in over where the barrier starts (m). */
+export const DECK_CURB = { wide: 0.24, high: 0.13, slant: 0.07, grow: 2.4 };
+/** How much of that curb there is at each point of a way (0 to 1), given with `withRailEnds`. */
+export function curbGrowth(pts: Point[], zs: number[]): number[] {
+  const at = [0];
+  for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const starts = at.filter((_, i) => Math.abs(zs[i] - DECK_RAIL_FROM) < 1e-3);
+  return at.map((s, i) => (zs[i] < DECK_RAIL_FROM - 1e-3 ? 0 : Math.min(1, ...starts.map((e) => Math.abs(e - s) / DECK_CURB.grow))));
+}
 
 /** Barrier height on a deck at height z (m), for a full barrier `barrier` tall. */
 export function railHeight(z: number, barrier: number): number {
   return barrier * Math.max(0, Math.min(1, (z - DECK_RAIL_FROM) / (DECK_RAIL_FULL - DECK_RAIL_FROM)));
+}
+
+/** The way with a point more where a barrier starts, and where it's whole. */
+export function withRailEnds(pts: Point[], zs: number[]): { pts: Point[]; zs: number[] } {
+  const out = { pts: [pts[0]], zs: [zs[0]] };
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b, za, zb] = [pts[i - 1], pts[i], zs[i - 1], zs[i]];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const cuts = [DECK_RAIL_FROM, DECK_RAIL_FULL].filter((h) => (h - za) * (h - zb) < 0).map((h) => ({ h, t: (h - za) / (zb - za) })).sort((x, y) => x.t - y.t);
+    for (const { h, t } of cuts) {
+      // Close to a point there is, that one does: a centimeter up or down.
+      if (t * l < 0.25 && Math.abs(out.zs[out.zs.length - 1] - h) < 0.03) out.zs[out.zs.length - 1] = h;
+      else if ((1 - t) * l >= 0.25) { out.pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); out.zs.push(h); }
+      else if (Math.abs(zb - h) < 0.03) zs = zs.with(i, h);
+      else { out.pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); out.zs.push(h); }
+    }
+    out.pts.push(b);
+    out.zs.push(zs[i]);
+  }
+  return out;
 }
 
 /** The points just past each end of a deck piece, on the piece it continues into. */
@@ -491,7 +599,7 @@ export function deckJoins(roads: Road[]): Map<string, DeckJoin> {
 }
 
 /** Left and right edges of a deck piece, mitred at its ends to match the pieces it joins. */
-export function deckEdges(pts: Point[], halfWidth: number, join?: DeckJoin): { left: Point[]; right: Point[] } {
+export function deckEdges(pts: Point[], halfWidth: Half, join?: DeckJoin): { left: Point[]; right: Point[] } {
   const ext = [...(join?.before ? [join.before] : []), ...pts, ...(join?.after ? [join.after] : [])];
   const { left, right } = offsetPolyline(ext, halfWidth);
   if (left.length !== ext.length) return offsetPolyline(pts, halfWidth); // something deduped: no mitre

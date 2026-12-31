@@ -8,8 +8,10 @@ import { hexToRgb, srgbToLinear, type RGB } from './meshBuilder';
 
 export type P3 = [number, number, number];
 export type P2 = [number, number];
-export type Solid = 'road' | 'wall' | 'post';
+export type Solid = 'road' | 'curb' | 'wall' | 'rail' | 'post';
 interface Buf { p: number[]; n: number[]; uv: number[]; c: number[]; soil: number[] }
+/** Which picture a road of this width gets: by its lanes. */
+const roadMat = (w: number): Mat => (w > 17 ? 'r5' : w > 11 ? 'r3' : w > 5.5 ? 'r2' : 'r1');
 const cache = new Map<string, RGB>();
 export const rgb = (hex: string): RGB => { let c = cache.get(hex); if (!c) cache.set(hex, (c = srgbToLinear(hexToRgb(hex)))); return c; };
 const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -40,8 +42,8 @@ export class Civil {
   triangles = 0;
   /** How far (m) a swept path may cut its bends. */
   tolerance = 0.03;
-  /** What a car meets, three.js space, nine numbers a triangle: `road` to drive on, `wall` to scrape along, `post` the rest (columns, a roof from below). */
-  solids: Record<Solid, number[]> = { road: [], wall: [], post: [] };
+  /** What a car meets, three.js space, nine numbers a triangle: `road` to drive on, `curb` what lies a curb higher (curbs, sidewalks, islands), `wall` to scrape along, `rail` the same for a parapet's side along a road, that only stops what comes from its front, `post` the rest (columns, a roof from below). */
+  solids: Record<Solid, number[]> = { road: [], curb: [], wall: [], rail: [], post: [] };
   private into: { kind: Solid; lift: number; only: boolean } | null = null;
   /** Everything `f` draws is solid too, `lift` m lower than it's drawn (layers of paint and asphalt are one road to a wheel); `only`: and not drawn. */
   solid(kind: Solid, f: () => void, lift = 0, only = false) { const was = this.into; this.into = { kind, lift, only }; f(); this.into = was; }
@@ -56,11 +58,15 @@ export class Civil {
     }
     if (this.into) {
       const list = this.solids[this.into.kind];
-      for (const q of p) list.push(q[0], q[2] - this.into.lift, -q[1]);
+      let s = p;
+      if (this.into.kind === 'rail' && n) { const f = cross(sub(p[1], p[0]), sub(p[2], p[0])); if (f[0] * n[0][0] + f[1] * n[0][1] + f[2] * n[0][2] < 0) s = [p[0], p[2], p[1]]; }
+      for (const q of s) list.push(q[0], q[2] - this.into.lift, -q[1]);
       if (this.into.only) return;
     }
     const f = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
     if (!Number.isFinite(f[0])) return;
+    // Grass lies the same way everywhere, so one piece runs on into the next and nothing gets stretched along a bend.
+    if (m === 'grass' && Math.abs(f[2]) > 0.5) uv = p.map((q): P2 => [q[0], q[1]]) as [P2, P2, P2];
     // Materials show both sides, and turn the normal on the back one: the corners must go round the way the normals point.
     if (n && f[0] * (n[0][0] + n[1][0] + n[2][0]) + f[1] * (n[0][1] + n[1][1] + n[2][1]) + f[2] * (n[0][2] + n[1][2] + n[2][2]) < 0) {
       p = [p[0], p[2], p[1]]; uv = [uv[0], uv[2], uv[1]]; n = [n[0], n[2], n[1]]; soil = [soil[0], soil[2], soil[1]];
@@ -152,16 +158,19 @@ export class Civil {
       u += l;
     }
   }
-  /** A road: the texture's v runs from the left edge to the right one. */
-  road(m: Mat, path: P3[], width: number, crown = 0.06, from = 0) {
-    const { at, right } = Civil.frame(path);
-    const cols = [0, 0.5, 1];
-    for (let i = 0; i + 1 < path.length; i++) for (let k = 0; k < 2; k++) {
-      const p = (j: number, t: number): P3 => [path[j][0] + right[j][0] * (t - 0.5) * width, path[j][1] + right[j][1] * (t - 0.5) * width, path[j][2] + (t === 0.5 ? crown : 0)];
-      const [a, b] = [cols[k], cols[k + 1]];
-      // v: canvas top is the left edge.
-      const w = (t: number) => (1 - t) * TILE[m][1];
-      this.quad(m, p(i, b), p(i + 1, b), p(i + 1, a), p(i, a), [[from + at[i], w(b)], [from + at[i + 1], w(b)], [from + at[i + 1], w(a)], [from + at[i], w(a)]]);
+  /**
+   * A road from rows across it: the middle, the way to its right, how wide. The picture's v runs from the left edge
+   * to the right one (`bare`: the plain asphalt instead).
+   */
+  roadway(row: { p: P3; n: P2; w: number; d: number; room?: number }[], from = 0, crown = 0.015, bare = false) {
+    for (let i = 0; i + 1 < row.length; i++) for (const k of [0, 1]) {
+      const [a, b] = [row[i], row[i + 1]];
+      // One picture over a stretch where the width changes, the wider one's: its wheel tracks run together with the lanes.
+      const m = bare ? 'tar' : roadMat(Math.max(a.w, b.w, row[i - 1]?.w ?? 0, row[i + 2]?.w ?? 0));
+      const at = (r: (typeof row)[number], t: number): P3 => { const w = r.w + 2 * (r.room ?? 0); return [r.p[0] + r.n[0] * (t - 0.5) * w, r.p[1] + r.n[1] * (t - 0.5) * w, r.p[2] + (t === 0.5 ? crown : 0)]; };
+      const v = (r: (typeof row)[number], t: number) => (m === 'tar' ? 6 - (t - 0.5) * r.w : (1 - t) * TILE[m][1]);
+      const [s, t] = [k / 2, (k + 1) / 2];
+      this.quad(m, at(a, t), at(b, t), at(b, s), at(a, s), [[from + a.d, v(a, t)], [from + b.d, v(b, t)], [from + b.d, v(b, s)], [from + a.d, v(a, s)]]);
     }
   }
   box(m: Mat, x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, color = '#ffffff', bevel = 0.02) {

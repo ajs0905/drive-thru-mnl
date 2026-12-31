@@ -7,6 +7,7 @@
  * toward the sunset and a cool one away from it, each with a horizon (the haze, which the
  * city fades into) and a color over it, up to one zenith.
  */
+import { STYLE } from './lightStyle';
 import type { TimeBlend, TimeOfDay } from './timeOfDay';
 
 /** A light in the sky: its compass bearing and height (degrees), color, strength, and whether it throws shadows. */
@@ -160,7 +161,8 @@ export function rained(l: LiveLook, cloud: number, heavy: number): LiveLook {
   const dark = l.night;
   // The sunset keeps some of its color through the clouds.
   const warm = Math.min(1, l.lamps / 0.6);
-  const cover = l.rainCloud.map((v) => v * (1 - 0.12 * heavy)) as Rgb;
+  // The city's own light in the wet air at night.
+  const cover = l.rainCloud.map((v, i) => v * (1 - 0.12 * heavy) + STYLE.haze * dark * [0.075, 0.05, 0.03][i]) as Rgb;
   const soft = (c: Rgb, k: number) => mix(c, cover, k * cloud);
   const to = (a: number, b: number) => lerp(a, b, cloud);
   return {
@@ -170,7 +172,7 @@ export function rained(l: LiveLook, cloud: number, heavy: number): LiveLook {
     zenith: soft(l.zenith, 0.75), cloudLit: soft(l.cloudLit, 0.8), cloudDark: soft(l.cloudDark, 0.8),
     haze: to(l.haze, l.haze * lerp(0.52, 0.34, heavy)), hazePower: to(l.hazePower, 1.1),
     light: { ...l.light, strength: l.light.strength * lerp(1, 0.1, cloud) },
-    fill: l.fill * lerp(1, lerp(1.05, 0.95, dark) * (1 - 0.1 * heavy), cloud), fillSky: soft(l.fillSky, 0.45), fillGround: soft(l.fillGround, 0.5),
+    fill: l.fill * lerp(1, lerp(1.05, 0.95, dark) * (1 - 0.1 * heavy) * lerp(1, STYLE.fill, dark), cloud), fillSky: soft(l.fillSky, 0.45), fillGround: soft(l.fillGround, 0.5),
     windows: to(l.windows, Math.max(l.windows, 0.3)), windowLight: to(l.windowLight, Math.max(l.windowLight, 0.6)), shops: to(l.shops, Math.max(l.shops, 0.55)),
     lamps: to(l.lamps, Math.max(l.lamps, 0.5)), sheen: l.sheen * (1 - cloud), sunPatch: l.sunPatch * (1 - cloud),
     saturation: l.saturation * lerp(1, 0.94, cloud), vignette: l.vignette + 0.04 * cloud,

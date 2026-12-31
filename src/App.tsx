@@ -709,7 +709,7 @@ export default function App() {
   const world = useMemo(
     () => (
       <>
-        {map && buildNow && <City map={map} onBuilt={onBuilt} propsDistance={settings.propsDistance} treeDistance={settings.treeDistance} treeModels={settings.treeModels} detail={settings.works} showEdgeOutline={mapView} />}
+        {map && buildNow && <City map={map} onBuilt={onBuilt} propsDistance={settings.propsDistance} treeDistance={settings.treeDistance} treeModels={settings.treeModels} streetsNear={settings.streetsNear} detail={settings.works} showEdgeOutline={mapView} />}
         {map?.terrain && buildNow && (
           <Suspense fallback={null}>
             <C5Works map={map} detail={settings.works} />

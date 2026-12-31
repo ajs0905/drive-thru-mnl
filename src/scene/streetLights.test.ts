@@ -1,7 +1,8 @@
 /** The street lights' places, and light on the road: over the asphalt, and none by day. */
 import { describe, expect, it } from 'vitest';
 import { groundNoiseData, tiledNoise } from './groundNoise';
-import { CAR_LIGHT_LIFT, lampsOn, ROAD_LIGHT_Y } from './lightMaterials';
+import { OVER_LIGHTS } from './contactShadow';
+import { beamMaterial, CAR_LIGHT_LIFT, GROUND_TURN, lampsOn, poolMaterial, ROAD_LIGHT_Y } from './lightMaterials';
 import { setLook } from './look';
 import { mixLooks } from './looks';
 import { PATROL, mostCops, UNITS } from '../kamote/units';
@@ -23,6 +24,13 @@ describe('street lights', () => {
 });
 
 describe('light on the road', () => {
+  it('is drawn after the ground and before what stands on it, and a car\'s shadow after it', () => {
+    expect(GROUND_TURN.ground).toBeLessThan(GROUND_TURN.light);
+    expect(GROUND_TURN.light).toBeLessThan(0);
+    for (const m of [poolMaterial(), beamMaterial()]) expect(m.transparent).toBe(false); // its turn is among the solid things
+    expect(OVER_LIGHTS).toBeGreaterThan(0);
+  });
+
   it('lies over the highest asphalt', () => {
     const highest = Math.max(CROSSING_Y, ROAD_Y.major + 3 * ROAD_LIFT);
     expect(ROAD_LIGHT_Y).toBeGreaterThan(highest);

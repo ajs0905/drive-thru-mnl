@@ -9,7 +9,7 @@ import type { Mat } from '../geometry/civilTiles';
 import { hill, HILLS } from '../geometry/hills';
 import { civilMaterials, type WorksDetail } from './civilMaterials';
 import { laid, LAID_DEPTH } from './hillShader';
-import { lampsOn, lightQuad, poolMaterial, ROAD_LIGHT_Y } from './lightMaterials';
+import { GROUND_TURN, groundTurn, lampsOn, lightQuad, poolMaterial, ROAD_LIGHT_Y } from './lightMaterials';
 import { LOOK_UNIFORM } from './look';
 
 const FONT = '"Overpass Variable", "Overpass", sans-serif';
@@ -85,10 +85,11 @@ function build(map: MapData, anisotropy: number, detail: WorksDetail) {
   const group = new Group();
   const near = new Group();
   const pools = new Group();
+  const ground: Mesh[] = [];
   const middle = new Vector3();
   group.add(near, pools);
   const made = c5Works(map, detail === 'plain');
-  if (!made) return { group, near, pools, middle, reach: 0 };
+  if (!made) return { group, near, pools, ground, middle, reach: 0 };
   const materials = civilMaterials(anisotropy, detail);
   const bounds = new Box3();
   const size = CELL[detail];
@@ -111,7 +112,8 @@ function build(map: MapData, anisotropy: number, detail: WorksDetail) {
       m.castShadow = detail !== 'plain' && ['cast', 'plaster', 'wall', ...(detail === 'full' ? ['paint'] : [])].includes(name);
       m.receiveShadow = true;
       m.name = name;
-      (name === 'paint' && detail !== 'plain' ? near : group).add(m);
+      ground.push(m);
+      ((name === 'paint' || name === 'line') && detail !== 'plain' ? near : group).add(m);
     }
   }
   for (const key of ['arrow', 'guide'] as const) {
@@ -128,20 +130,22 @@ function build(map: MapData, anisotropy: number, detail: WorksDetail) {
     group.add(new Mesh(quads(made.glows), new MeshBasicMaterial({ color: '#fff0cf', side: 2 })));
     // The covered lane's lights on its road, at night.
     const pool = new InstancedMesh(lightQuad(4), poolMaterial(), made.glows.length);
-    pool.renderOrder = 2;
+    pool.renderOrder = GROUND_TURN.light;
     pool.frustumCulled = false;
     made.glows.forEach(([a, , c], i) => pool.setMatrixAt(i, new Matrix4().compose(new Vector3((a[0] + c[0]) / 2, a[2] + 1.24 - LANE_DEEP + ROAD_LIGHT_Y, -(a[1] + c[1]) / 2), new Quaternion(), new Vector3(11, 1, 11))));
     pools.add(pool);
   }
   if (made.tufts.length) near.add(tufts(detail === 'full' ? made.tufts : made.tufts.filter((_, i) => i % 2 === 0)));
   bounds.getCenter(middle);
-  return { group, near, pools, middle, reach: bounds.getSize(new Vector3()).length() / 2 };
+  return { group, near, pools, ground, middle, reach: bounds.getSize(new Vector3()).length() / 2 };
 }
 /** Rails, grass and the lane's lights only from close by. */
 function show(b: ReturnType<typeof build>, camera: Vector3) {
   const far = camera.distanceTo(b.middle) - b.reach;
   b.near.visible = far < NEAR;
   b.pools.visible = far < NEAR && lampsOn();
+  const turn = groundTurn();
+  for (const m of b.ground) m.renderOrder = turn;
 }
 
 /** The lane under the roof lies this far below the street over it, less the road's own height over its level (m). */

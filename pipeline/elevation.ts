@@ -11,9 +11,11 @@
  *     another road. Small bridges over creeks stay at ground level.
  *  3. Raised decks sit at layer x 7 m (drivable) or layer x 6 m (footbridges).
  *  4. Where a deck meets a ground road ("attachment"), the ground road becomes the
- *     ramp: it climbs from 0 to deck height over up to 90 m, stopping early at the
- *     first junction so side streets aren't lifted. For footbridges only stairs can
- *     be the ramp; a sidewalk never rises to meet a footbridge.
+ *     ramp: it climbs from 0 to deck height over up to 130 m, stopping early at the
+ *     first junction so side streets aren't lifted. Where that leaves it too short, the
+ *     last of the climb goes onto the bridge, as far as it still clears what's under it.
+ *     For footbridges only stairs can be the ramp; a sidewalk never rises to meet a
+ *     footbridge.
  *  5. A ramp never rises inside another road's lanes: wherever its surface overlaps a
  *     ground road (a gore where it splits from a frontage road, a main road running
  *     close alongside, a street passing under), it's either still at ground level or
@@ -22,8 +24,9 @@
  *  6. If there's no room for a ramp on the ground side (a junction right at the foot
  *     of the bridge, or a long gore), the bridge itself slopes down instead.
  *
- * Ramp heights follow a smoothstep curve, and extra points are inserted along ramps so
- * the slope isn't one long straight line.
+ * A road ramp climbs evenly between a long soft bottom and a round top (`climb`): only a
+ * fast car leaves the ground there, a little. Points every few meters keep it a curve.
+ * Stairs and footbridges follow a smoothstep.
  */
 import type { Point, Road } from '../src/map/types';
 import { distanceToSegment } from '../src/geometry/polygon';
@@ -31,15 +34,19 @@ import { SegmentGrid, segmentsCross } from '../src/geometry/spatialGrid';
 
 export const DECK_HEIGHT = { drive: 7, walk: 6 } as const;
 /**
- * Ramp lengths (m): up to `length`; at least `min` (steepest point about 23% for a 7 m
- * deck), or `hardMin` when the bridge can't take the slope either.
+ * Ramp lengths (m): up to `length`; at least `min`, or `hardMin` when the bridge can't
+ * take the slope either. `onBridge`: the most of a climb that goes onto the bridge.
  */
 export const RAMP = {
-  drive: { length: 90, min: 45, hardMin: 25 },
-  walk: { length: 20, min: 3, hardMin: 3 },
+  drive: { length: 130, min: 45, hardMin: 25, onBridge: 70 },
+  walk: { length: 20, min: 3, hardMin: 3, onBridge: 0 },
 } as const;
 /** Height (m) at which a ramp clears a road it overlaps: deck underside about 2.8 m up (rule 5). */
 export const RAMP_OVER = 4;
+/** The same for a climb that goes on over the bridge: a truck still fits under it. */
+const BRIDGE_OVER = 5.4;
+/** The soft bottom of a road ramp (m, or this share of a short one), the radius (m) of its round top, and a point every so many meters. */
+const CURVE = { foot: 32, share: 0.35, top: 110, step: 6 } as const;
 /** Ribbons closer than this (m) don't count as overlapping (edges just touching). */
 const OVERLAP_SLACK = 0.3;
 /** Longest stretch (m) a sloping bridge stays at ground level before climbing (rule 5). */
@@ -54,6 +61,21 @@ const smooth = (x: number) => {
   const t = Math.max(0, Math.min(1, x));
   return t * t * (3 - 2 * t);
 };
+/** How high (m) a road ramp is `d` meters up its climb of `h` over `length` m: soft at the foot, even, round at the top. */
+export function climb(d: number, h: number, length: number): number {
+  if (d <= 0) return 0;
+  if (d >= length) return h;
+  const foot = Math.min(CURVE.foot, length * CURVE.share);
+  let slope = h / (length - foot / 2);
+  let top = 0;
+  for (let i = 0; i < 6; i++) {
+    top = Math.min(CURVE.top * slope, length * 0.3);
+    slope = h / (length - foot / 2 - top / 2);
+  }
+  if (d < foot) return (slope * d * d) / (2 * foot);
+  if (d > length - top) return h - (slope * (length - d) ** 2) / (2 * top);
+  return slope * (d - foot / 2);
+}
 const dist = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -256,7 +278,11 @@ export function elevateRoads(input: Road[]): { roads: Road[]; stats: ElevationSt
 
   // --- 4 & 5. Ramps at each attachment ---------------------------------------------------
   for (const net of ['drive', 'walk'] as Net[]) {
-    const { length: R, min: MIN, hardMin: HARD_MIN } = RAMP[net];
+    const { length: R, min: MIN, hardMin: HARD_MIN, onBridge: ON_BRIDGE } = RAMP[net];
+    /** Height `d` meters up a climb of `h` over `L` meters. */
+    const up = (d: number, h: number, L: number) => (net === 'drive' ? climb(d, h, L) : h * smooth(d / L));
+    /** Where points go along a climb of `L` meters. */
+    const stops = (L: number) => (net === 'drive' ? Array.from({ length: Math.ceil(L / CURVE.step) }, (_, i, n = Math.ceil(L / CURVE.step)) => (L * (i + 1)) / n) : [L / 4, L / 2, (3 * L) / 4, L]);
     for (const [k, list] of at[net]) {
       const zk = `${net}:${k}`;
       if (!raisedNode.has(zk)) continue;
@@ -285,7 +311,7 @@ export function elevateRoads(input: Road[]): { roads: Road[]; stats: ElevationSt
         let L = w.length ? Math.min(w[w.length - 1].d1, R) : 0;
         if (net !== 'drive') return L;
         const over = overlaps(w);
-        while (L >= HARD_MIN && over.some(({ d }) => d < L && h * smooth(1 - d / L) < RAMP_OVER)) L -= 1;
+        while (L >= HARD_MIN && over.some(({ d }) => d < L && up(L - d, h, L) < RAMP_OVER)) L -= 1;
         return L;
       };
       const room = groundWalks.length ? Math.min(...groundWalks.map(shortRoom)) : 0;
@@ -299,7 +325,7 @@ export function elevateRoads(input: Road[]): { roads: Road[]; stats: ElevationSt
         return dirs.map((dir) => {
           const steps = walk(net, ri, pi, dir, R + MAX_FLAT, true);
           const over = net === 'drive' ? overlaps(steps) : [];
-          const zFrom = (g: number) => (d: number) => round2(h * smooth((d - g) / R));
+          const zFrom = (g: number) => (d: number) => round2(up(d - g, h, R));
           // Roads alongside: at ground or clear overhead. Roads it crosses: always clear
           // overhead (staying flat across them would turn the flyover into a crossing).
           const clear = (g: number) => !over.some(({ d, crossing }) => (crossing || d > g) && zFrom(g)(d) < RAMP_OVER);
@@ -327,13 +353,34 @@ export function elevateRoads(input: Road[]): { roads: Road[]; stats: ElevationSt
         const L = plan.ground;
         if (L < fullRoom) stats.goresKeptLow++;
         if (L === fullRoom && room < HARD_MIN) stats.overlapsLeft++;
-        const zAt = (d: number) => round2(h * smooth(1 - d / L));
+        // Too short to be gentle: the last of the climb goes onto the bridge.
+        let on = 0;
+        const [bridge] = bridgeSlopes;
+        if (net === 'drive' && L < R && bridgeSlopes.length === 1) {
+          const { steps } = bridge;
+          on = Math.min(ON_BRIDGE, R - L, 0.45 * (steps.length ? steps[steps.length - 1].d1 : 0));
+          // Only what passes under it counts: a street alongside ends at the ramp's wall (roads/surface.ts).
+          const under = overlaps(steps).filter((o) => o.crossing);
+          const fits = (b: number) => !under.some(({ d }) => d < b && climb(L + d, h, L + b) < BRIDGE_OVER);
+          while (on > 0 && !fits(on)) on -= 1;
+          on = Math.max(0, on);
+          if (on > 0) {
+            const zOn = (d: number) => round2(climb(L + d, h, L + on));
+            nodeCap.set(zk, Math.min(nodeCap.get(zk) ?? Infinity, zOn(0)));
+            for (const s of steps) {
+              const pk = zKey(net, roads[s.road].points[s.to]);
+              nodeCap.set(pk, Math.min(nodeCap.get(pk) ?? Infinity, zOn(s.d1)));
+            }
+            sample(steps, stops(on), zOn);
+          }
+        }
+        const zAt = (d: number) => round2(up(L - d, h, L + on));
         for (const steps of groundWalks) {
           for (const s of steps) {
             const pk = zKey(net, roads[s.road].points[s.to]);
             nodeZ.set(pk, Math.max(nodeZ.get(pk) ?? 0, zAt(s.d1)));
           }
-          sample(steps, [L / 4, L / 2, (3 * L) / 4, L], zAt);
+          sample(steps, stops(L), zAt);
         }
         stats.rampsOnGround++;
       } else {
@@ -342,12 +389,12 @@ export function elevateRoads(input: Road[]): { roads: Road[]; stats: ElevationSt
         for (const b of bridgeSlopes) {
           const g = bridgeOk ? b.g : 0;
           if (g > 0) stats.goresKeptLow++;
-          const zAt = (d: number) => round2(h * smooth((d - g) / R));
+          const zAt = (d: number) => round2(up(d - g, h, R));
           for (const s of b.steps) {
             const pk = zKey(net, roads[s.road].points[s.to]);
             nodeCap.set(pk, Math.min(nodeCap.get(pk) ?? Infinity, zAt(s.d1)));
           }
-          sample(b.steps, [g, g + R / 4, g + R / 2, g + (3 * R) / 4, g + R], zAt);
+          sample(b.steps, [g, ...stops(R).map((d) => g + d)], zAt);
         }
         stats.rampsOnBridge++;
       }

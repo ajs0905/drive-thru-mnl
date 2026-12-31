@@ -4,6 +4,7 @@
  * (c5Works.ts) and the outline of the lower ground (pipeline/levels.ts) are all built from
  * these, so they follow the real roads.
  */
+import { drawnRoads, laneChains, onLane, type Lane } from './c5Lanes';
 import type { C5Part, MapData, Point, Ring, Road } from '../map/types';
 
 export interface Span {
@@ -23,10 +24,12 @@ export interface Station {
   n: Point;
   /** Every one of these roads crossed here, left to right. */
   spans: Span[];
+  /** The covered lane runs on under a lid of level ground here, past where the road over it has turned off (`lids`). */
+  lid?: true;
 }
 
 /** Meters between stations, and how far to both sides they look. */
-export const FRAME = { every: 4, reach: 82, /** How fast a road's edge moves out to a wider piece (m per m). */ taper: 0.14 };
+export const FRAME = { every: 4, reach: 82 };
 
 /** Roads of one part as one line, in the order they connect. */
 export function partLine(roads: Road[], part: C5Part): Point[] {
@@ -41,8 +44,9 @@ export function partLine(roads: Road[], part: C5Part): Point[] {
 }
 
 export function c5Stations(map: Pick<MapData, 'roads'>): Station[] {
-  const axis = partLine(map.roads, 'nb');
-  const works = map.roads.filter((r) => r.part && r.part !== 'bridge');
+  const { roads } = drawnRoads(map);
+  const axis = partLine(roads, 'nb');
+  const works = roads.filter((r) => r.part && r.part !== 'bridge' && r.part !== 'lower');
   if (axis.length < 2) return [];
   const acc = [0];
   for (let i = 1; i < axis.length; i++) acc.push(acc[i - 1] + Math.hypot(axis[i][0] - axis[i - 1][0], axis[i][1] - axis[i - 1][1]));
@@ -54,6 +58,10 @@ export function c5Stations(map: Pick<MapData, 'roads'>): Station[] {
     const t = (q - acc[i - 1]) / (acc[i] - acc[i - 1] || 1);
     return [axis[i - 1][0] + (axis[i][0] - axis[i - 1][0]) * t, axis[i - 1][1] + (axis[i][1] - axis[i - 1][1]) * t];
   };
+  // As wide as each road is drawn there: where it gets a lane more or less that's over a stretch, and its walls and curbs go along.
+  const wide = new Map<Road, { lane: Lane; from: number; at: number[] }>();
+  for (const lane of laneChains(works, roads)) lane.roads.forEach((r, i) => { const at = [0]; for (let e = 1; e < r.points.length; e++) at.push(at[e - 1] + Math.hypot(r.points[e][0] - r.points[e - 1][0], r.points[e][1] - r.points[e - 1][1])); wide.set(r, { lane, from: lane.from[i], at }); });
+  const halfAt = (r: Road, i: number, t: number) => { const o = wide.get(r); return o ? onLane(o.lane, o.from + o.at[i] + (o.at[i + 1] - o.at[i]) * t).half : r.w / 2; };
   const out: Station[] = [];
   for (let k = 0; k <= Math.floor(total / FRAME.every); k++) {
     const s = k * FRAME.every;
@@ -73,7 +81,7 @@ export function c5Stations(map: Pick<MapData, 'roads'>): Station[] {
       const o = (a[0] + (b[0] - a[0]) * t - p[0]) * n[0] + (a[1] + (b[1] - a[1]) * t - p[1]) * n[1];
       if (Math.abs(o) > FRAME.reach) continue;
       // A road crossing at an angle is wider along the station.
-      const w = r.w / 2 / Math.max(0.5, Math.abs((b[0] - a[0]) * u[0] + (b[1] - a[1]) * u[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1));
+      const w = halfAt(r, i, t) / Math.max(0.5, Math.abs((b[0] - a[0]) * u[0] + (b[1] - a[1]) * u[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1));
       const z = r.z ? r.z[i] + (r.z[i + 1] - r.z[i]) * t : 0;
       if (spans.some((q) => q.part === r.part && Math.abs((q.a + q.b) / 2 - o) < 1)) continue;
       spans.push({ part: r.part!, a: o - w, b: o + w, z, road: r });
@@ -83,23 +91,32 @@ export function c5Stations(map: Pick<MapData, 'roads'>): Station[] {
     spans.sort((x, y) => x.a + x.b - y.a - y.b);
     out.push({ s, p, n, spans });
   }
-  // Where the service road gets a lane more or less, its edges run out to the wider piece bit by bit, not in one step.
-  const was = out.map((q) => q.spans.find((x) => x.part === 'service')).map((x) => x && { a: x.a, b: x.b });
-  out.forEach((q, i) => {
-    const x = q.spans.find((e) => e.part === 'service');
-    if (!x) return;
-    for (let k = -8; k <= 8; k++) { const o = was[i + k]; if (o) { x.a = Math.min(x.a, Math.max(o.a + Math.abs(k) * FRAME.every * FRAME.taper, x.a - 4)); x.b = Math.max(x.b, Math.min(o.b - Math.abs(k) * FRAME.every * FRAME.taper, x.b + 4)); } }
-  });
+  lids(out);
   return out;
 }
+
+/**
+ * The covered lane stays covered from where the road over it turns off onto 26th Street, under that street, up to
+ * where it comes up itself: one tunnel with one clean mouth, no slots between the roads up there. A flyover that
+ * goes up over it stands on the lid.
+ */
+function lids(out: Station[]) {
+  const last = out.findLastIndex((q) => covered(q));
+  if (last < 0) return;
+  const level = (q: Station) => { const l = spanOf(q, 'lane'); return !!l && l.z < LID && q.spans.every((x) => !['ramp', 'upper'].includes(x.part) || Math.abs(x.z) < 0.12); };
+  for (let i = last + 1; i < out.length && level(out[i]); i++) out[i].lid = true;
+}
+
+/** The lane is at least this deep under its lid (m): room for a truck under the beams. */
+const LID = -5.6;
 
 export const across = (q: Station, o: number): Point => [q.p[0] + q.n[0] * o, q.p[1] + q.n[1] * o];
 export const spanOf = (q: Station, part: C5Part) => q.spans.find((x) => x.part === part);
 
 /** From the wall under a street's edge to that road (m). */
 export const WALL_ROOM = 0.95;
-/** Is the covered lane under the upper road here? */
-export const covered = (q: Station) => { const u = spanOf(q, 'upper'); const l = spanOf(q, 'lane'); return !!u && !!l && l.z < -6 && u.z > -0.75; };
+/** Is the lane covered here, by the upper road or the lid after it? */
+export const covered = (q: Station) => { if (q.lid) return true; const u = spanOf(q, 'upper'); const l = spanOf(q, 'lane'); return !!u && !!l && l.z < -6 && u.z > -0.75; };
 /** Does this road lie on the ground (or on fill between walls) here, rather than over another road? */
 export function grounded(q: Station, x: Span): boolean {
   if (x.part === 'upper') return !covered(q);

@@ -34,7 +34,8 @@ function junctionIndex(junctions: Junction[], cell = 50) {
 
 export function roadIssues(map: MapData): Issue[] {
   const issues: Issue[] = [];
-  const junctions = map.junctions ?? [];
+  // (The generated streets' own outline covers theirs: those aren't drawn.)
+  const junctions = (map.junctions ?? []).filter((j) => !j.covered);
   const near = junctionIndex(junctions);
   const covered = (p: Point) => near(p).some((j) => pointInRing(p, j.ring));
 

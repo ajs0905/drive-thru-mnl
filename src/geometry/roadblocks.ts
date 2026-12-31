@@ -25,6 +25,7 @@ import { seeded } from '../map/hash';
 import { buildingTests, EDGE_KIND, edgeStretches } from './edgeFence';
 import { distanceToRing, distanceToSegment, pointInRing, withWinding } from './polygon';
 import { SegmentGrid } from './spatialGrid';
+import { groundAt } from './terrain';
 
 export type RoadblockKind = 'concrete' | 'barricade' | 'drum' | 'cone' | 'sign' | 'plastic';
 export type LooseKind = Exclude<RoadblockKind, 'concrete'>;
@@ -142,9 +143,13 @@ export function edgeRoadblocks(map: { playable?: Ring; roads: Road[]; buildings:
   const all = roadblockLayout(map.playable ?? [], map.roads, map.buildings, surfaceY);
   const low = map.terrain?.outline;
   if (!low?.length) return all;
-  const streets = map.roads.filter((r) => !r.part && r.cls !== 'path');
+  const streets = map.roads.filter((r) => (!r.part || r.part === 'lower') && r.cls !== 'path');
   const onStreet = (p: Point) => streets.some((r) => r.points.some((q, i) => i > 0 && distanceToSegment(p, r.points[i - 1], q) < r.w / 2 + 1.2));
-  return all.filter((p) => !(pointInRing(p.p, low) || distanceToRing(p.p, low) < 1.5) || onStreet(p.p));
+  const kept = all.filter((p) => !(pointInRing(p.p, low) || distanceToRing(p.p, low) < 1.5) || onStreet(p.p));
+  // Down there they stand on the lower ground, or on the street that leads down to it.
+  const down = map.roads.filter((r) => r.part === 'lower' && r.z);
+  const road = (p: Point): number | null => { let [d, z]: [number, number | null] = [Infinity, null]; for (const r of down) r.points.forEach((q, i) => { const a = r.points[i - 1]; if (!a) return; const e = distanceToSegment(p, a, q); if (e > r.w / 2 + 2.4 || e >= d) return; const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (q[0] - a[0]) + (p[1] - a[1]) * (q[1] - a[1])) / ((q[0] - a[0]) ** 2 + (q[1] - a[1]) ** 2 || 1))); [d, z] = [e, r.z![i - 1] + (r.z![i] - r.z![i - 1]) * t]; }); return z; };
+  return kept.map((p) => { const z = pointInRing(p.p, low) ? road(p.p) ?? groundAt(map.terrain, p.p) : 0; return z < -0.02 ? { ...p, y: round2(z + surfaceY.minor) } : p; });
 }
 
 /** The map's roadblocks, and the loose ones on their own (the physics and the renderer index them the same way). */

@@ -118,10 +118,10 @@ export function lines(m: Merge, roads: Road[] = []): { main: Line; from: number;
 }
 
 /** New lines for the three roads of a merge, or null where it's fine or can't be done. */
-export function easeMerge(m: Merge, roads: Road[] = [], share = MERGE.share): Map<Road, Point[]> | null {
+export function easeMerge(m: Merge, roads: Road[] = [], share = MERGE.share, quick?: number): Map<Road, Point[]> | null {
   const { main, from, branch, one } = lines(m, roads);
   const clear = (one.w + m.branch.w) / 2 + MERGE.nose + 0.6;
-  const run = m.branch.cls === 'major' && one.cls === 'major' ? MERGE.run.major : MERGE.run.minor;
+  const run = quick ? quick : m.branch.cls === 'major' && one.cls === 'major' ? MERGE.run.major : MERGE.run.minor;
   const room = Math.max(0, Math.min(MERGE.slide, from * share, from - 8));
   // Along the branch: how far it is from the main road. It joins its own line again where the curve can meet it gently.
   type Spot = { d: number; u: number; o: number; m: number; back: number };

@@ -7,7 +7,7 @@
  * `PROP_POOL.max` bodies at once.
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { yawForHeading } from '../car/spawn';
+import { standing, yawForHeading } from '../car/spawn';
 import { DRESSING, PROP_PHYSICS } from '../geometry/dressing';
 import type { DressingKind, Point } from '../map/types';
 import type { PoolOptions } from './parkedPool';
@@ -17,10 +17,13 @@ export interface PropItem {
   k: DressingKind;
   p: Point;
   rot: number;
+  tilt?: Point;
 }
 
 /** Props stand on the physics ground's top (the sidewalks are drawn a little lower). */
 export const PROP_Y = 0.2;
+/** Those placed on the asphalt itself stand right where they're drawn. */
+const ON_ROAD = { y: 0.1, kinds: ['signnose', 'separator'] as DressingKind[] };
 
 export const PROP_POOL: PoolOptions<PropItem> = {
   radius: 35,
@@ -31,7 +34,7 @@ export const PROP_POOL: PoolOptions<PropItem> = {
 };
 
 /** The pool's view of a dressing piece. */
-export const propItem = (d: { k: DressingKind; p: Point; rot: number; y?: number }): PropItem => ({ k: d.k, p: d.p, rot: d.rot - Math.PI / 2, ...(d.y && { y: PROP_Y + d.y }) });
+export const propItem = (d: { k: DressingKind; p: Point; rot: number; y?: number; tilt?: Point }): PropItem => ({ k: d.k, p: d.p, rot: d.rot - Math.PI / 2, ...(d.y && { y: (ON_ROAD.kinds.includes(d.k) ? ON_ROAD.y : PROP_Y) + d.y }), ...(d.tilt && d.k === 'separator' && { tilt: d.tilt }) });
 
 export function createPropBody(rapier: typeof RAPIER, world: RAPIER.World, item: PropItem, groundY: number): RAPIER.RigidBody {
   const [l, w, h] = DRESSING[item.k].size;
@@ -40,7 +43,7 @@ export function createPropBody(rapier: typeof RAPIER, world: RAPIER.World, item:
   const body = world.createRigidBody(
     rapier.RigidBodyDesc.dynamic()
       .setTranslation(item.p[0], groundY, -item.p[1])
-      .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
+      .setRotation(standing(yaw, item.tilt))
       .setLinearDamping(0.3)
       .setAngularDamping(0.5)
       .setCanSleep(true),

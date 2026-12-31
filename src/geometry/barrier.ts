@@ -9,7 +9,7 @@ import { withWinding } from './polygon';
 import { offsetPolyline } from './road';
 
 /** Thickness in meters. Fences are drawn solid but thin. */
-export const BARRIER_THICKNESS: Record<BarrierKind, number> = { wall: 0.25, fence: 0.08, hedge: 0.9, rail: 0.4, hoarding: 0.12, lotwall: 0.2 };
+export const BARRIER_THICKNESS: Record<BarrierKind, number> = { wall: 0.25, fence: 0.08, hedge: 0.9, rail: 0.4, hoarding: 0.12, lotwall: 0.2, island: 1.9, sitegate: 0.12 };
 
 /**
  * Posts along a barrier (m): construction hoarding's steel posts and a lot wall's pillars,
@@ -17,6 +17,8 @@ export const BARRIER_THICKNESS: Record<BarrierKind, number> = { wall: 0.25, fenc
  */
 export const BARRIER_POSTS: Partial<Record<BarrierKind, { every: number; size: number; rise: number }>> = {
   hoarding: { every: 2.4, size: 0.16, rise: 0 },
+  // One at each side of a gate.
+  sitegate: { every: 1000, size: 0.26, rise: 0.45 },
   lotwall: { every: 4, size: 0.4, rise: 0.15 },
 };
 

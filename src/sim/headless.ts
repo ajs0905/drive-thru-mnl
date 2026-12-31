@@ -10,9 +10,10 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { inputFromKeys, NO_KEYS, type DriveKeys } from '../car/controls';
 import { PLAYER_CARS } from '../car/playerCars';
+import { standing } from '../car/spawn';
 import { restLift, type CarSpec } from '../car/spec';
 import { chassisCollider, newDriveState, resetOnGround, setupWheels, stepVehicle, type DriveState, type VehicleController } from '../car/vehicle';
-import { buildCollision, SURFACE_FLAGS } from '../geometry/collision';
+import { buildCollision, LAND_GROUPS, RAIL_FRICTION, SURFACE_FLAGS } from '../geometry/collision';
 import { setHills } from '../geometry/hills';
 import { GameCar, NEW_LIFT, playerHandling } from '../physics/playerCar';
 import { decodeKeys, keysOf, type Replay } from './replay';
@@ -34,6 +35,7 @@ export interface SimCar {
   /** The map's walls and structures (null: none). */
   walls: RAPIER.Collider | null;
   structures: RAPIER.Collider | null;
+  decks: RAPIER.Collider | null;
   state: DriveState;
   spec: CarSpec;
   time: number;
@@ -58,7 +60,10 @@ export function createSim(rapier: Rapier, map: Parameters<typeof buildCollision>
   for (const [x, z, hx, hz] of solid.ground) world.createCollider(rapier.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(x, GROUND_Y - 0.5, z).setFriction(1));
   const walls = solid.walls.indices.length ? world.createCollider(rapier.ColliderDesc.trimesh(solid.walls.vertices, solid.walls.indices).setFriction(0.2).setRestitution(0.1)) : null;
   if (solid.surface.indices.length) world.createCollider(rapier.ColliderDesc.trimesh(solid.surface.vertices, solid.surface.indices, SURFACE_FLAGS).setFriction(1).setRestitution(0.1));
+  if (solid.land.indices.length) world.createCollider(rapier.ColliderDesc.trimesh(solid.land.vertices, solid.land.indices, SURFACE_FLAGS).setFriction(1).setRestitution(0.1).setCollisionGroups(LAND_GROUPS));
   const structures = solid.structures.indices.length ? world.createCollider(rapier.ColliderDesc.trimesh(solid.structures.vertices, solid.structures.indices).setFriction(1).setRestitution(0.1)) : null;
+  if (solid.rails.indices.length) world.createCollider(rapier.ColliderDesc.trimesh(solid.rails.vertices, solid.rails.indices, SURFACE_FLAGS).setFriction(RAIL_FRICTION).setRestitution(0.05));
+  for (const [x, y, z, hx, hy, hz, yaw] of solid.ends) world.createCollider(rapier.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation(standing(yaw)).setFriction(RAIL_FRICTION).setRestitution(0.05));
   const t = spec.tuning;
   const body = world.createRigidBody(
     rapier.RigidBodyDesc.dynamic()
@@ -77,7 +82,8 @@ export function createSim(rapier: Rapier, map: Parameters<typeof buildCollision>
     vc = world.createVehicleController(body);
     setupWheels(vc, spec);
   }
-  const car: SimCar = { world, body, car: model, vc, walls, structures, state: model?.drive ?? newDriveState(), spec, time: 0, stuck: 0, x: 0, y: 0, height: 0, heading: 0, speed: 0 };
+  const decks = solid.decks.indices.length ? world.createCollider(rapier.ColliderDesc.trimesh(solid.decks.vertices, solid.decks.indices).setFriction(1).setRestitution(0.1).setCollisionGroups(LAND_GROUPS)) : null;
+  const car: SimCar = { world, body, car: model, vc, walls, structures, decks, state: model?.drive ?? newDriveState(), spec, time: 0, stuck: 0, x: 0, y: 0, height: 0, heading: 0, speed: 0 };
   read(car);
   return car;
 }

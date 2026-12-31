@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { STOPPING, type DriveInput } from './controls';
 import { GRAVITY, restLift, SEDAN } from './spec';
 import { createParkedBody, PARKED } from './parked';
-import { buildCollision } from '../geometry/collision';
+import { buildCollision, LAND_GROUPS, RAIL_FRICTION, SURFACE_FLAGS } from '../geometry/collision';
 import type { MapData, Point } from '../map/types';
 import bgc from '../../public/data/bgc.json?raw';
 import { chassisCollider, chassisInertia, downforce, LOST_AT, newDriveState, poseLost, resetOnGround, setupWheels, stepVehicle } from './vehicle';
@@ -28,6 +28,8 @@ function makeCar(speed = 0, solids?: Solids, at = { x: 0, z: 0, yaw: 0 }) {
   if (solids) {
     const solid = buildCollision(solids, { surfaceY: SURFACE }); // the same static meshes Drive.tsx builds from the map
     if (solid.walls.indices.length) world.createCollider(RAPIER.ColliderDesc.trimesh(solid.walls.vertices, solid.walls.indices).setFriction(0.2).setRestitution(0.1));
+    if (solid.decks.indices.length) world.createCollider(RAPIER.ColliderDesc.trimesh(solid.decks.vertices, solid.decks.indices).setFriction(1).setRestitution(0.1).setCollisionGroups(LAND_GROUPS));
+    if (solid.rails.indices.length) world.createCollider(RAPIER.ColliderDesc.trimesh(solid.rails.vertices, solid.rails.indices, SURFACE_FLAGS).setFriction(RAIL_FRICTION).setRestitution(0.05));
     if (solid.structures.indices.length) {
       world.createCollider(RAPIER.ColliderDesc.trimesh(solid.structures.vertices, solid.structures.indices).setFriction(1).setRestitution(0.1));
     }
@@ -458,7 +460,7 @@ describe('the Sedan on the real map', () => {
   // into the ramp road (way/23240433) on the left and a frontage road on the right. The
   // ramp road stays at ground level through the gore; the bridge (way/671962733) climbs after.
   const map = JSON.parse(bgc) as MapData;
-  const way = (id: string) => map.roads.find((r) => r.id === id)!.points;
+  const way = (id: string) => map.roads.filter((r) => r.id === id || r.id.startsWith(`${id}/`)).flatMap((r, i) => (i ? r.points.slice(1) : r.points));
   // Spots measured at true size, stretched by the map's scale.
   const k = map.scale ?? 1;
   const start: Point = [-530 * k, 496.4 * k];
@@ -500,7 +502,7 @@ describe('the Sedan on the real map', () => {
 
   it('can take the frontage road at the gore instead, at ground level, without catching the ramp', () => {
     const car = makeCar(0, map, at);
-    follow(car, dense([start, ...way('way/744999969').slice(-2), ...way('way/1279593466/0').slice(1)]), 4.5);
+    follow(car, dense([start, ...way('way/744999969').slice(-2), ...way('way/1279593466').slice(1)]), 4.5);
     expect(car.body.translation().y).toBeLessThan(1);
     expect(car.state.impacts).toBe(0);
     expect(car.maxTilt).toBeLessThan(10);
