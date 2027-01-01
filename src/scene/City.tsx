@@ -68,6 +68,17 @@ function Streets({ meshes, materials, distance }: { meshes: CityMeshes; material
   return <>{cells.flatMap(({ near, far }, i) => [<primitive key={`n${i}`} object={near} />, ...(far ? [<primitive key={`f${i}`} object={far} />] : [])])}</>;
 }
 
+/** Bars, posts and pillars along the blocks' edges, only drawn within `distance` m of the camera: further off they're thinner than a pixel. */
+function EdgeParts({ chunks, material, distance }: { chunks: LayerChunk[]; material: Material; distance: number }) {
+  const meshes = useMemo(() => chunks.map((c) => { const m = new Mesh(toGeometry(c.arrays), material); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = LAID_DEPTH; return m; }), [chunks, material]);
+  useEffect(() => () => meshes.forEach((m) => m.geometry.dispose()), [meshes]);
+  useFrame(({ camera }) => {
+    const eye = flatten(camera.position);
+    for (const m of meshes) { const { center, radius } = m.geometry.boundingSphere!; m.visible = center.distanceTo(eye) - radius < distance; }
+  });
+  return <>{meshes.map((m, i) => <primitive key={i} object={m} />)}</>;
+}
+
 /** The playable edge: the fence on the ground, and the see-through outline for the map view (fades out up close). */
 function Edge({ outline, fence, showOutline }: { outline: LayerArrays; fence: LayerArrays; showOutline: boolean }) {
   const geometries = useMemo(() => ({ outline: toGeometry(outline), fence: toGeometry(fence, 'edgeAux') }), [outline, fence]);
@@ -143,7 +154,9 @@ export function City({
       {meshes.structures.map((c) => (
         <ChunkMesh key={`t${c.key}`} arrays={c.arrays} material={materials.structures} cast />
       ))}
+      <EdgeParts chunks={meshes.edgeParts} material={materials.structures} distance={streetsNear * 0.4} />
       <Props cells={meshes.props} maxDistance={propsDistance} />
+      <Props cells={meshes.posts} maxDistance={streetsNear} />
       <Props cells={treeModels ? meshes.trees : meshes.simpleTrees} maxDistance={treeDistance} />
       <Edge outline={meshes.edge} fence={meshes.fence} showOutline={showEdgeOutline} />
     </group>

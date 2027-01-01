@@ -20,11 +20,14 @@
  * edge, so it's the same on every load and the renderer, the collisions and the physics
  * all use the same list.
  */
-import type { Building, Point, Ring, Road, RoadClass, Roadwork, Terrain } from '../map/types';
+import type { Barrier, Building, Pillar, Point, Ring, Road, RoadClass, Roadwork, Streets, Terrain } from '../map/types';
+import { unpack } from '../map/streets';
 import { seeded } from '../map/hash';
+import { BARRIER_THICKNESS } from './barrier';
 import { buildingTests, EDGE_KIND, edgeStretches } from './edgeFence';
-import { distanceToRing, distanceToSegment, pointInRing, withWinding } from './polygon';
+import { distanceToRing, distanceToSegment, pointInRing, ringBounds, withWinding } from './polygon';
 import { SegmentGrid } from './spatialGrid';
+import { STREET_Y } from './streets';
 import { groundAt } from './terrain';
 
 export type RoadblockKind = 'concrete' | 'barricade' | 'drum' | 'cone' | 'sign' | 'plastic';
@@ -127,7 +130,7 @@ export function roadblockCorners(p: Point, rot: number, length: number, depth: n
 export const CONCRETE_SIZE: [number, number, number] = [2 * ROADBLOCK.scale, 0.6 * ROADBLOCK.scale, 0.8 * ROADBLOCK.scale];
 
 /** Footprint of a piece as drawn: length along its row and depth (m). */
-function footprint(kind: RoadblockKind): [number, number] {
+export function footprint(kind: RoadblockKind): [number, number] {
   const k = ROADBLOCK.scale;
   if (kind === 'concrete') return [CONCRETE_SIZE[0], CONCRETE_SIZE[1]];
   const h = ROADBLOCK_BODIES[kind].half;
@@ -139,8 +142,19 @@ function footprint(kind: RoadblockKind): [number, number] {
  * The roadblocks along a map's edge. Where C5's service road runs on its wall, the wall's
  * parapet is the edge (c5Works.ts): only the streets that lead down from there keep theirs.
  */
-export function edgeRoadblocks(map: { playable?: Ring; roads: Road[]; buildings: Building[]; terrain?: Terrain }, surfaceY: SurfaceY = FLAT_SURFACE): RoadblockProp[] {
-  const all = roadblockLayout(map.playable ?? [], map.roads, map.buildings, surfaceY);
+export function edgeRoadblocks(map: { playable?: Ring; roads: Road[]; buildings: Building[]; terrain?: Terrain; streets?: Streets; pillars?: Pillar[]; barriers?: Barrier[] }, surfaceY: SurfaceY = FLAT_SURFACE): RoadblockProp[] {
+  const walls = (map.barriers ?? []).filter((b) => b.id.startsWith('close/'));
+  const inWall = (p: Point) => walls.some((b) => b.points.some((q, i) => i > 0 && Math.abs(q[0] - p[0]) < 60 && distanceToSegment(p, b.points[i - 1], q) < 0.75));
+  // Nor any on the island round a flyover's pier.
+  const isles = (map.barriers ?? []).filter((b) => b.kind === 'island');
+  const onIsle = (p: RoadblockProp) => isles.some((b) => b.points.some((q, i) => i > 0 && distanceToSegment(p.p, b.points[i - 1], q) < BARRIER_THICKNESS.island / 2 + Math.min(...footprint(p.kind)) / 2 + 0.05));
+  const up = map.streets && raisedLand(map.streets);
+  const all = roadblockLayout(map.playable ?? [], map.roads, map.buildings, surfaceY)
+    // None of the loose ones in a flyover's pillar, or in the edge of a block (pipeline/closeOff.ts).
+    .filter((p) => p.kind === 'concrete' || p.y !== undefined || !inWall(p.p) && !(map.pillars ?? []).some((q) => Math.hypot(q.p[0] - p.p[0], q.p[1] - p.p[1]) < q.size * 0.6 + 0.6))
+    .filter((p) => p.y !== undefined || !onIsle(p))
+    // On a sidewalk or a median they stand that much higher.
+    .map((p) => (p.y === undefined && up?.(p.p) ? { ...p, y: STREET_Y.walk } : p));
   const low = map.terrain?.outline;
   if (!low?.length) return all;
   const streets = map.roads.filter((r) => (!r.part || r.part === 'lower') && r.cls !== 'path');
@@ -153,10 +167,21 @@ export function edgeRoadblocks(map: { playable?: Ring; roads: Road[]; buildings:
 }
 
 /** The map's roadblocks, and the loose ones on their own (the physics and the renderer index them the same way). */
-export function roadblocksFor(map: { playable?: Ring; roads: Road[]; buildings: Building[]; roadworks?: Roadwork[]; terrain?: Terrain }, surfaceY: SurfaceY = FLAT_SURFACE): { props: RoadblockProp[]; loose: (RoadblockProp & { kind: LooseKind })[] } {
+export function roadblocksFor(map: { playable?: Ring; roads: Road[]; buildings: Building[]; roadworks?: Roadwork[]; terrain?: Terrain; streets?: Streets; pillars?: Pillar[]; barriers?: Barrier[] }, surfaceY: SurfaceY = FLAT_SURFACE): { props: RoadblockProp[]; loose: (RoadblockProp & { kind: LooseKind })[] } {
   // Along the edge, and where the map has a road dug up (pipeline/levels.ts).
   const props = [...edgeRoadblocks(map, surfaceY), ...(map.roadworks ?? [])];
   return { props, loose: props.filter((p): p is RoadblockProp & { kind: LooseKind } => p.kind !== 'concrete') };
+}
+
+/** Is a spot on the raised land: a sidewalk, a median, a block's ground? */
+const raisedCache = new WeakMap<Streets, (p: Point) => boolean>();
+function raisedLand(s: Streets): (p: Point) => boolean {
+  const known = raisedCache.get(s);
+  if (known) return known;
+  const rings = [s.walk, s.ground, s.green ?? []].flatMap((l) => l.map((q) => unpack(q[0]))).map((ring) => ({ ring, box: ringBounds(ring) }));
+  const has = (p: Point) => rings.some(({ ring, box }) => p[0] > box.minX && p[0] < box.maxX && p[1] > box.minY && p[1] < box.maxY && pointInRing(p, ring));
+  raisedCache.set(s, has);
+  return has;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -334,12 +359,18 @@ export function roadblockLayout(ring: Ring, roads: Road[], buildings: Building[]
   const k = ROADBLOCK.scale;
   const out: RoadblockProp[] = [];
   const looseFeet: Point[][] = [];
+  const concrete: Point[][] = [];
   /** Adds a piece unless it would stand in a building (or, loose ones, on another loose piece). Pieces on a deck are above the buildings' reach. */
   const place = (prop: RoadblockProp) => {
     const [l, d] = footprint(prop.kind);
     const foot = roadblockCorners(prop.p, prop.rot, l, d);
     if (prop.y === undefined && touches(foot)) return;
-    if (prop.kind !== 'concrete') {
+    if (prop.kind === 'concrete') {
+      // Two roads' rows that cross: one of the two is enough.
+      const mid = roadblockCorners(prop.p, prop.rot, l * 0.8, d * 0.8);
+      if (concrete.some((f) => overlaps(f, mid))) return;
+      concrete.push(foot);
+    } else {
       if (looseFeet.some((f) => overlaps(f, foot))) return;
       looseFeet.push(foot);
     }

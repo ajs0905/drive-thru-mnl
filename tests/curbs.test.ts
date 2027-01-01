@@ -164,7 +164,7 @@ describe('curbs', () => {
     const car = createSim(RAPIER, map, startAt([0, 0], 0));
     car.world.step();
     let lay = 0;
-    for (const { p, along } of spots(car, 8, 12)) {
+    for (const { p, along } of spots(car, 20, 12)) {
       const h = along - Math.PI / 2;
       put(car, [p[0] + Math.cos(h) * 6, p[1] + Math.sin(h) * 6], h, 0);
       const t = car.body.translation();

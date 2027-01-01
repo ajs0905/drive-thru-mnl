@@ -91,7 +91,7 @@ export const COLLISION = {
 };
 
 /** Props from trees and fixtures that are solid (the rest, like crowns and boom arms, aren't). */
-const SOLID_PROPS = new Set<PropKind>(['trunk', 'palmTrunk', 'pillar', 'post', 'bollard', 'block']);
+const SOLID_PROPS = new Set<PropKind>(['trunk', 'palmTrunk', 'pillar', 'post', 'bollard', 'block', 'pier']);
 
 export interface TriMesh {
   /** xyz per vertex, three.js space. */
@@ -204,7 +204,7 @@ class Builder {
 
 /** Footprint corners (map points) of a prop drawn as a box or a round post. */
 export function propFootprint(p: Prop): Point[] {
-  const round = PROP_SHAPE[p.kind] === 'cylinder';
+  const round = PROP_SHAPE[p.kind] === 'cylinder' || p.kind === 'bollard';
   // Props turn by `rot` around three.js +y, which is counter-clockwise seen from above in map space too.
   const [c, s] = [Math.cos(p.rot), Math.sin(p.rot)];
   const local: Point[] = round
@@ -378,7 +378,7 @@ export function buildCollision(map: CollisionInput, opts: CollisionOptions): Col
 
   for (const bar of map.barriers ?? []) {
     if (bar.scenery || bar.points.length < 2) continue;
-    walls.walls(bar.points, 0, bar.h, false);
+    walls.walls(bar.points, 0, (bar.y ?? 0) + bar.h, false);
     counts.barriers++;
   }
 

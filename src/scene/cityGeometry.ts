@@ -18,7 +18,7 @@ import { roofProps } from '../geometry/roofProps';
 import type { Prop, PropKind } from '../geometry/props';
 import { fixtureProps, treeModelProps, treeProps } from '../geometry/streetProps';
 import { treeTint, type TreeModel } from '../geometry/treeShapes';
-import { addBarrier, addBarrierBand, BARRIER_POSTS, BARRIER_THICKNESS, postsAlong } from '../geometry/barrier';
+import { addBarrier, addBarrierBand, BARRIER_POSTS, BARRIER_THICKNESS, postsAlong, addPost, addRailing, addRailingBars } from '../geometry/barrier';
 import { distanceToRing, pointInRing, polygonArea, ringBounds, vertexCentroid, withWinding } from '../geometry/polygon';
 import { decksOf } from '../geometry/parkingDecks';
 import { groundAt } from '../geometry/terrain';
@@ -73,8 +73,12 @@ export const PROP_COLORS: Record<PropKind, string[]> = {
   pillar: ['#d8d2c4', '#c2b8a6', '#e6e1d6'],
   post: ['#5a5e63'],
   boom: ['#f2c230', '#e9e6dc'],
-  bollard: ['#3d4145', '#e3b52c', '#b9bdc1'],
+  /** Its bands of black and yellow are in its shape (Props.tsx). */
+  bollard: ['#ffffff'],
   block: ['#c9c4b8'],
+  /** The stone piers of a railing, and their caps: like its base. */
+  pier: ['#b9b4a8'],
+  pierCap: ['#d3cec2'],
   trunk: ['#6b5038', '#5e4632'],
   palmTrunk: ['#8f8270', '#9a8d79'],
   canopy: ['#5f8f3f', '#4f7d36', '#6e9b46', '#577f3b', '#66923f'],
@@ -114,10 +118,15 @@ export const BARRIER_COLORS: Record<BarrierKind, { side: string; top: string }> 
   lotwall: { side: '#ddd6c6', top: '#c3bba9' },
   island: { side: '#dedbd0', top: '#c9c5b9' },
   sitegate: { side: '#59636a', top: '#59636a' },
+  // A steel railing on a low concrete base, and a house's sheet steel gate.
+  railing: { side: '#3e4a52', top: '#46535c' },
+  steelgate: { side: '#5b6b62', top: '#4c5a52' },
 };
 
 /** Post colors along hoarding and lot walls (BARRIER_POSTS), and the hoarding's dark top band. */
-const POST_COLORS: Partial<Record<BarrierKind, string>> = { hoarding: '#3b3f42', lotwall: '#cec6b4', sitegate: '#3b3f42' };
+const POST_COLORS: Partial<Record<BarrierKind, string>> = { hoarding: '#3b3f42', lotwall: '#cec6b4', sitegate: '#3b3f42', steelgate: '#cec6b4', railing: '#3e4a52' };
+/** Fixtures along the blocks' edges, drawn on their own (`posts`). */
+const EDGE_POSTS = new Set(['bollard', 'pier']);
 const HOARDING_BAND = { height: 0.35, color: '#2c4f40' };
 
 // Small steps up so overlapping layers don't flicker. Major roads sit on top where
@@ -133,6 +142,8 @@ export const CROSSING_Y = 0.235;
 export const ROAD_LIFT = 0.006;
 /** With generated streets the city is cut in squares this big (m): small enough to skip most of what's off screen, few enough draw calls. */
 const CITY_CELL = 300;
+/** And of what's only drawn close by along the blocks' edges. */
+const EDGE_CELL = 150;
 /** The blocks' ground stands higher than plain ground, level with the sidewalks (geometry/streets.ts). */
 export const BLOCK_RISE = 0.24;
 /** Land level with the sidewalks: a hair apart by kind. */
@@ -247,12 +258,16 @@ export interface CityMeshes {
   base: LayerChunk[];
   /** Concrete for flyovers and footbridges (deck edges, barriers, pillars), plus walls, fences and hedges. */
   structures: LayerChunk[];
+  /** Small parts of railings and lot walls (bars, posts, pillars) in small squares, only drawn close by. */
+  edgeParts: LayerChunk[];
   /** See-through outline along the playable edge, for the map view (the car's wall is invisible, in collision.ts). */
   edge: LayerArrays;
   /** Hoarding and road barriers along the playable edge, with edge data per vertex (edgeMaterial.ts). */
   fence: LayerArrays;
   /** Rooftop details and street fixtures, drawn as instances, grouped by the same grid cells. */
   props: Chunk<Prop[]>[];
+  /** Bollards and the stone piers of railings: thousands of them, so in small squares and only drawn near. */
+  posts: Chunk<Prop[]>[];
   /** Trees as tree models (Medium and High), drawn as instances like props but kept visible farther away. */
   trees: Chunk<Prop[]>[];
   /** The same trees as a trunk plus one crown each (Low). */
@@ -280,6 +295,9 @@ export function buildCity(map: MapData, detail: keyof typeof COARSE = 'full'): C
   const edge = new MeshBuilder({ hills: 0.1 });
   const fence = new MeshBuilder({ aux: true, hills: 0.03 });
   const structures = new ChunkedBuilder({ hills: 0.02 * k, near }, map.streets ? CITY_CELL : CHUNK_SIZE);
+  // Loosely over the hills: a railing's foot is well in the ground.
+  const edges = new ChunkedBuilder({ hills: 0.05 * k, near }, map.streets ? CITY_CELL : CHUNK_SIZE);
+  const edgeParts = new ChunkedBuilder({ hills: 0.05 * k, near }, EDGE_CELL);
   // The blocks' own ground, between the sidewalks and whatever lies on it.
   const blocks = new ChunkedBuilder({ hills: 0.035 * k, near }, size);
   // Sidewalks and curbs stand clear of the asphalt, so they may stray more than paint may.
@@ -338,24 +356,31 @@ export function buildCity(map: MapData, detail: keyof typeof COARSE = 'full'): C
 
   for (const b of map.barriers ?? []) {
     const c = BARRIER_COLORS[b.kind];
-    const mb = structures.at(b.points[Math.floor(b.points.length / 2)]);
+    const mid = b.points[Math.floor(b.points.length / 2)];
+    const closing = b.id.startsWith('close/');
+    const mb = (closing ? edges : structures).at(mid);
     // The lots kept free have the edge's own ribbed sheets.
     const site = b.id.startsWith('lot/site/');
     if (site) addSiteFence(fence, b.points, b.h, b.kind === 'sitegate');
-    else addBarrier(mb, b.points, BARRIER_THICKNESS[b.kind], b.h, col(c.side), col(c.top));
-    if (b.kind === 'hoarding' && !site) addBarrierBand(mb, b.points, BARRIER_THICKNESS.hoarding + 0.02, b.h - HOARDING_BAND.height, b.h, col(HOARDING_BAND.color));
+    else if (b.kind === 'railing') { addRailing(mb, b.points, b.h, { base: col('#b9b4a8'), top: col('#cbc6ba'), steel: col(c.side) }, b.y); addRailingBars(edgeParts.at(mid), b.points, col(c.side), b.y); }
+    else addBarrier(mb, b.points, BARRIER_THICKNESS[b.kind], (b.y ?? 0) + b.h, col(c.side), col(c.top));
+    if (b.kind === 'hoarding' && !site) addBarrierBand(mb, b.points, BARRIER_THICKNESS.hoarding + 0.02, (b.y ?? 0) + b.h - HOARDING_BAND.height, (b.y ?? 0) + b.h, col(HOARDING_BAND.color));
     const posts = BARRIER_POSTS[b.kind];
     if (posts && !(site && b.kind === 'hoarding')) {
       const pc = col(POST_COLORS[b.kind] ?? c.side);
-      for (const { p, dir } of postsAlong(b.points, posts.every)) {
+      const all = postsAlong(b.points, posts.every);
+      for (const [i, { p, dir }] of all.entries()) {
+        if (posts.inner && (i === 0 || i === all.length - 1)) continue;
+        if (closing) { const thin = b.kind === 'railing'; addPost(edgeParts.at(mid), p, dir, posts.size, thin ? (b.y ?? 0) + 0.2 : 0, (b.y ?? 0) + b.h + posts.rise, pc, !thin); continue; }
         const half = posts.size / 2;
-        addBarrier(mb, [[p[0] - dir[0] * half, p[1] - dir[1] * half], [p[0] + dir[0] * half, p[1] + dir[1] * half]], posts.size, b.h + posts.rise, pc);
+        addBarrier(mb, [[p[0] - dir[0] * half, p[1] - dir[1] * half], [p[0] + dir[0] * half, p[1] + dir[1] * half]], posts.size, (b.y ?? 0) + b.h + posts.rise, pc);
       }
     }
   }
 
   const out = {
-    props: propCells([...drawn.flatMap(onRoof), ...(map.fixtures ?? []).flatMap(fixtureProps)]),
+    props: propCells([...drawn.flatMap(onRoof), ...(map.fixtures ?? []).filter((f) => !EDGE_POSTS.has(f.kind)).flatMap(fixtureProps)]),
+    posts: propCells((map.fixtures ?? []).filter((f) => EDGE_POSTS.has(f.kind)).flatMap(fixtureProps), EDGE_CELL),
     /** Tree models (Medium and High). */
     trees: propCells((map.trees ?? []).flatMap(treeModelProps)),
     /** Trunk plus one crown per tree (Low). */
@@ -367,7 +392,8 @@ export function buildCity(map: MapData, detail: keyof typeof COARSE = 'full'): C
     farRoads: farRoads.build(),
     farGround: farGround.build(),
     base: base.build(),
-    structures: structures.build(),
+    structures: joined([structures.build(), edges.build()]),
+    edgeParts: edgeParts.build(),
     edge: edge.build(),
     fence: fence.build(),
   };
@@ -375,7 +401,7 @@ export function buildCity(map: MapData, detail: keyof typeof COARSE = 'full'): C
     ...out,
     triangles:
       buildings.triangleCount + scenery.triangleCount + roads.triangleCount + ground.triangleCount + base.triangleCount + blocks.triangleCount + walks.triangleCount +
-      structures.triangleCount + edge.triangleCount + fence.triangleCount,
+      structures.triangleCount + edges.triangleCount + edgeParts.triangleCount + edge.triangleCount + fence.triangleCount,
     ms: performance.now() - t0,
   };
 }
@@ -440,10 +466,10 @@ function joined(layers: LayerChunk[][]): LayerChunk[] {
 }
 
 /** Groups props by grid cell (the cell of each prop's own position), in a stable order. */
-export function propCells(props: Prop[]): Chunk<Prop[]>[] {
+export function propCells(props: Prop[], size = CHUNK_SIZE): Chunk<Prop[]>[] {
   const cells = new Map<string, Prop[]>();
   for (const p of props) {
-    const key = chunkKey([p.x, p.y]);
+    const key = chunkKey([p.x, p.y], size);
     const list = cells.get(key);
     if (list) list.push(p);
     else cells.set(key, [p]);

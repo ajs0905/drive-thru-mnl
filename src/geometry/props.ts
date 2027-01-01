@@ -8,15 +8,15 @@ import type { TreeModel } from './treeShapes';
 
 export type PropKind =
   | 'housing' | 'ac' | 'tank'
-  | 'pillar' | 'post' | 'boom' | 'bollard' | 'block'
+  | 'pillar' | 'post' | 'boom' | 'bollard' | 'block' | 'pier' | 'pierCap'
   | 'trunk' | 'palmTrunk' | 'canopy' | 'crown'
   | TreeModel;
 
-export type PropShape = 'box' | 'cylinder' | 'blob' | TreeModel;
+export type PropShape = 'box' | 'cylinder' | 'blob' | 'bollard' | TreeModel;
 
 export const PROP_SHAPE: Record<PropKind, PropShape> = {
   housing: 'box', ac: 'box', tank: 'cylinder',
-  pillar: 'box', post: 'box', boom: 'box', bollard: 'cylinder', block: 'box',
+  pillar: 'box', post: 'box', boom: 'box', bollard: 'bollard', block: 'box', pier: 'box', pierCap: 'box',
   trunk: 'cylinder', palmTrunk: 'cylinder', canopy: 'blob', crown: 'blob',
   treeRound: 'treeRound', treeWide: 'treeWide', treeTall: 'treeTall', palm: 'palm',
 };

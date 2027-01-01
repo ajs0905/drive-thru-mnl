@@ -41,7 +41,7 @@ flowchart LR
   RAW2 --> PIPE
   PA[data/playable-area.geojson<br/>drawn in geojson.io] --> PIPE
   RAW --> PIPE[Offline pipeline<br/>pipeline/*.ts, Node]
-  PIPE --> OUT[public/data/bgc.json<br/>7.70 MB, 2.3 MB gzipped]
+  PIPE --> OUT[public/data/bgc.json<br/>8.84 MB, 2.5 MB gzipped]
   PIPE --> QA[npm run qa<br/>map problem counts]
   OUT --> CDN[Vercel static hosting]
   CDN --> RT[Browser runtime<br/>React Three Fiber]
@@ -175,6 +175,7 @@ flowchart TD
 | `barriers.ts` | Walls, fences, trees and street fixtures from the second export: clip, cut barriers open where roads pass, move curbside trees off the road and away from flyovers, turn gates and booms across their road | Arc-length sampling against road surfaces via spatial grid, interval merging, polyline slicing, point-to-segment projection, seeded variation |
 | `structures.ts` | Place deck pillars clear of the lanes below (sliding, medians, outrigger piers) and posts under raised buildings; curbs around deck pillars where they stay out of the lanes | Arc-length search along the deck, line-segment intersection for medians, spatial grid, inward normals from ring orientation |
 | `lots.ts` | Close most empty land (construction sites, vacant lots, gardens) with hoarding, lot walls or hedges at the back of the sidewalk; open three zones (a park, a sports field, a surface parking yard with stalls and cars); fill construction yards and dress the open park | Rasterization, breadth-first distance transform, contour tracing through cell-side midpoints, Ramer-Douglas-Peucker simplification, arc-length sampling against roads and paths with interval merging, separating axis test for placements, convex hull, seeded variation |
+| `closeOff.ts` | Close the open ground between streets and buildings, last of all: bollards, railings with stone piers, lot walls or hoarding along every block, two shortcuts left open, and a check that stops the build if a piece touches anything ([ADR 0042](decisions/0042-open-ground-closed-by-rule.md)) | Polygon clipping and offsetting, outlines cut at solid things with a segment grid, one look per block from its own and its neighbors' share of fronts, arc-length placement |
 | `fixtureLanes.ts` | Move bollards and concrete blocks OSM left in the lanes of a road they don't close to just past its curb (or drop them if there's no room), after the lots add theirs | Segment grid, point-to-segment projection, the same closed-road test as the routing (`src/routing/closures.ts`) |
 | `parking.ts` | Park cars along the curbs of minor streets wide enough to still drive past, clear of junctions, crossings, driveways, trees and walls | Arc-length slots, seeded weighted picks, rectangle footprints, separating axis test, segment-to-polygon distance via spatial grid |
 | `lights.ts` | Traffic lights for every road arriving at an intersection with a mapped signal, on the far side (the far right-hand corner past the far crosswalk, arm over the lanes ahead, heads facing back at the traffic; a post on the far curb across a T; one per corner), street lights along avenues and wider streets (nudged along the curb for room); poles keep clear of drawn roofs and awnings, parked cars, crossings, junction paving and anything overhead | Point-to-polygon distance to find signalized junctions, a graph walk grouping junctions joined by median links into intersections and following each approach straight through, arc-length placement and projection, a slide-on and nudge search for room, separating axis tests, the shared obstacle checks |
@@ -207,9 +208,9 @@ Details of each step and the data sources: [DATA.md](DATA.md).
 | `streets` | What the road generator lays, in whole centimeters, each point relative to the one before (`map/streets.ts` `unpack`): asphalt (`main`, `side`), `walk`, `ground`, `green`, curbs and their ramps, lines, arrows, crossings, yellow boxes, painted wedges, islands. |
 | `buildings[]` | `rings` (outer + holes), `h` (top), optional `minH` (bottom, for canopies), `hSrc` (tag/levels/estimate), `type`, `scenery`. |
 | `areas[]` | Parks, water, plazas, land use and the open parking yard as polygons. |
-| `barriers[]` | Walls, fences, hedges, rails, and the lots' hoarding and lot walls: `kind`, `h`, `points`, `scenery`. Already cut open where roads pass; a lot wall piece whose id ends in `/gate` closes a driveway on purpose. Optional (second export). |
+| `barriers[]` | Walls, fences, hedges, rails, and the lots' hoarding and lot walls: `kind`, `h`, `points`, `scenery`. Already cut open where roads pass; a lot wall piece whose id ends in `/gate` closes a driveway on purpose. The edges round the blocks have ids starting with `close/` and a foot height `y`. Optional (second export). |
 | `trees[]` | `p`, `shape` (broad/palm), `s` (size factor). Optional. |
-| `fixtures[]` | Gates, booms, bollards, blocks: `kind`, `p`, `rot` (direction they span), `span` (opening width). Optional. |
+| `fixtures[]` | Gates, booms, bollards, blocks and the stone piers of railings: `kind`, `p`, `rot` (direction they span), `span` (opening width), `y` (foot height, only for a block's own edge). Optional. |
 | `pillars[]` | Pillars under decks and posts under raised buildings: `p`, `top`, `size`, `rot`, and `cap` (the point under the deck an outrigger pillar's cap beam reaches to). Drawn and made solid as given. |
 | `parked[]` | Parked cars: `p` (center on the ground), `rot` (heading), `v` (model, index into `PARKED_MODELS` in `src/car/parked.ts`), `c` (paint, index into `PARKED_PAINTS`). Optional. |
 | `dressing[]` | Street and lot furniture, street lights, traffic lights and road signs: `k` (kind, sized in `src/geometry/dressing.ts`), `p` (for poles, the pole), `rot` (direction of its length; for poles, of the arm; signs face (-sin, cos) of it), `c` (paint for containers; for signs which face: the speed, an index into `SIGN_SPEEDS`, or a one-way arrow's side). Optional. |
@@ -463,6 +464,7 @@ One page each in [decisions/](decisions/):
 | [0039](decisions/0039-hills-under-a-flat-world.md) | Hills under a flat world: drawn over the real ground, felt as forces | Accepted |
 | [0040](decisions/0040-a-handbrake-that-drags.md) | A handbrake that drags the tires instead of locking them | Accepted |
 | [0041](decisions/0041-streets-laid-by-rule.md) | Streets laid by rule in the pipeline: one outline, its paint, real curbs, C5 and the flyovers in one design | Accepted |
+| [0042](decisions/0042-open-ground-closed-by-rule.md) | Open ground closed by rule: bollards, railings or lot walls round every block, two shortcuts left open | Accepted |
 
 ## 12. Roadmap through the architecture
 

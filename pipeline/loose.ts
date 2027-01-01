@@ -123,9 +123,9 @@ export function listLoose(map: MapData, doors: Point[], stations: Set<string>, k
   const is = judge(map, doors);
   const where = (p: Point) => `at ${p.map(Math.round).join(', ')}`;
   return [
-    ...(map.fixtures ?? []).filter((f) => is.inPlay(f.p) && (f.kind === 'bollard' ? !is.bollard(f.p) : f.kind === 'gate' || f.kind === 'boom' ? !is.gate(f) : false)).map((f) => `${f.kind} ${where(f.p)}`),
+    ...(map.fixtures ?? []).filter((f) => is.inPlay(f.p) && f.y === undefined && (f.kind === 'bollard' ? !is.bollard(f.p) : f.kind === 'gate' || f.kind === 'boom' ? !is.gate(f) : false)).map((f) => `${f.kind} ${where(f.p)}`),
     ...[...(map.fixtures ?? []), ...(map.trees ?? []).map((t) => ({ ...t, kind: 'tree' })), ...(map.pillars ?? []).map((t) => ({ ...t, kind: 'post' }))].filter((f) => is.inWay(f.p)).map((f) => `${f.kind} in a park's way ${where(f.p)}`),
-    ...(map.barriers ?? []).filter((b) => !b.scenery && is.stub(b)).map((b) => `wall piece ${b.id} ${where(b.points[0])}`),
+    ...(map.barriers ?? []).filter((b) => !b.scenery && b.y === undefined && is.stub(b)).map((b) => `wall piece ${b.id} ${where(b.points[0])}`),
     ...map.buildings.filter((b) => !b.scenery && !keep.has(b.id) && ((!(b.minH ?? 0) && ringArea(b.rings[0]) < LOOSE.tiny) || (onPosts(b) && !hasReason(b, map.roads, stations)))).map((b) => `${b.minH ? 'roof' : 'tiny building'} ${b.id} ${where(b.rings[0][0])}`),
   ];
 }

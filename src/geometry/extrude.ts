@@ -2,7 +2,7 @@
  * Polygon -> low-poly 3D: building prisms (walls + flat roof) and flat ground shapes.
  */
 import earcut from 'earcut';
-import type { Ring } from '../map/types';
+import type { Point, Ring } from '../map/types';
 import { MeshBuilder, to3, type RGB, type Vec3, type Vec4 } from './meshBuilder';
 import { withWinding } from './polygon';
 
@@ -87,6 +87,17 @@ export function addWalls(mb: MeshBuilder, ring: Ring, base: number, top: number,
     mb.triangle(a0, b0, b1, n, color, [u0, u1, v1]);
     mb.triangle(a0, b1, a1, n, color, [u0, v1, v0]);
   }
+}
+
+/** One plain wall from `a` to `b`, facing right of that direction. */
+export function addWall(mb: MeshBuilder, a: Point, b: Point, base: number, top: number, color: RGB) {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return;
+  const n: Vec3 = [dy / len, 0, dx / len];
+  const [a0, b0, a1, b1] = [to3(a[0], a[1], base), to3(b[0], b[1], base), to3(a[0], a[1], top), to3(b[0], b[1], top)];
+  mb.triangle(a0, b0, b1, n, color);
+  mb.triangle(a0, b1, a1, n, color);
 }
 
 export interface ExtrudeColors {

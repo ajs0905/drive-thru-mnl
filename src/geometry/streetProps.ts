@@ -74,7 +74,15 @@ export function fixtureProps(f: Fixture): Prop[] {
       ];
     }
     case 'bollard':
-      return [{ kind: 'bollard', x, y, base: 0, size: [0.22, 0.9, 0.22], rot: 0, tone }];
+      return [{ kind: 'bollard', x, y, base: f.y ?? 0, size: [0.24, 0.95, 0.24], rot: 0, tone }];
+    case 'pier': {
+      const base = f.y ?? 0;
+      // Down into the ground a little, for a slope.
+      return [
+        { kind: 'pier', x, y, base: base - 0.15, size: [0.42, 1.57, 0.42], rot: f.rot, tone },
+        { kind: 'pierCap', x, y, base: base + 1.42, size: [0.52, 0.1, 0.52], rot: f.rot, tone },
+      ];
+    }
     case 'block':
       return [{ kind: 'block', x, y, base: 0, size: [1.5, 0.8, 0.6], rot: f.rot, tone }];
   }

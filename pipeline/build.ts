@@ -5,6 +5,7 @@
  * barriers and trees from data/raw/bgc-barriers.geojson when it exists.
  */
 import { clearSites, siteLots } from './sites';
+import { clashes, closeOff } from './closeOff';
 import { landStairs } from './roads/stairs';
 import { standBack } from './roads/standBack';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -531,6 +532,17 @@ const onward = (l: Point[]): Point[] => { const on = (p: Point, q: Point): Point
     dressing: map.dressing?.map((d) => { const y = d.y ? 0 : rise(d.p); return y ? { ...d, y } : d; }),
     parked: map.parked?.map((c) => { const y = rise(c.p); return y ? { ...c, y: Math.round((STREET_Y.road + y) * 1000) / 1000 } : c; }),
   };
+}
+// Everything stands: what a car could still leave the streets onto is closed off.
+if (map.streets && map.playable?.length) {
+  const closed = closeOff(map);
+  // Nothing of it may stand in anything: better no map than one that clips.
+  const { bad } = clashes(map, closed.map);
+  if (bad.length) throw new Error(`the closed-off ground clips in ${bad.length} places: ${bad.slice(0, 12).map((b) => `${b.what} at ${b.at.map((v) => v.toFixed(1)).join(', ')}`).join('; ')}`);
+  map = closed.map;
+  const { meters, bollards, gates, cuts } = closed.stats;
+  console.log(`  closed off: ${(closed.stats.closed / 1e4).toFixed(0)} ha, ${Object.entries(meters).map(([k, v]) => `${k} ${v} m`).join(', ')}, ${bollards} bollards, ${gates} gates; ${cuts.length} shortcuts left (${cuts.map((c) => c.at.join(', ')).join('; ')})`);
+  tick('open ground');
 }
 // The hills go in last: every other height is over them.
 if (playablePath && existsSync('data/ground.json')) map = { ...map, hills: hillGrid(levelHills(readJson<GroundFile>('data/ground.json'), map)) };

@@ -13,12 +13,15 @@ import {
   BoxGeometry,
   Color,
   CylinderGeometry,
+  DataTexture,
   DoubleSide,
   IcosahedronGeometry,
   InstancedMesh,
+  LinearMipmapLinearFilter,
   Matrix4,
   MeshLambertMaterial,
   Quaternion,
+  SRGBColorSpace,
   Vector3,
   type BufferGeometry,
 } from 'three';
@@ -55,9 +58,29 @@ function makeInstances(props: Prop[], geometry: BufferGeometry, material: MeshLa
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.computeBoundingSphere();
-  mesh.castShadow = true;
+  // A row of bollards has thousands: their thin shadows aren't worth drawing them twice.
+  mesh.castShadow = props[0]?.kind !== 'bollard';
   mesh.receiveShadow = true;
   return mesh;
+}
+
+/** A steel post, black with two yellow bands: the bands are a tiny picture (`bollardBands`), so it takes 24 triangles. */
+function bollardShape(): BufferGeometry {
+  const side = new CylinderGeometry(0.5, 0.5, 1, 8, 1);
+  const uv = side.attributes.uv;
+  // The top takes the picture's last bit, black.
+  for (let i = 18; i < uv.count; i++) uv.setY(i, 0.99);
+  return dropGroup(side, 2).translate(0, 0.5, 0);
+}
+/** Black and yellow from the ground up, a sixteenth of the height each. */
+function bollardBands(): DataTexture {
+  const bands = [...'kkkkkkyykkyykkkk'].flatMap((c) => (c === 'y' ? [242, 178, 24, 255] : [30, 32, 34, 255]));
+  const t = new DataTexture(new Uint8Array(bands), 1, 16);
+  t.colorSpace = SRGBColorSpace;
+  t.generateMipmaps = true;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.needsUpdate = true;
+  return t;
 }
 
 /** Unit shapes standing on y = 0. Bottoms are never seen, so they're dropped (box group 3 = -y, cylinder group 2 = bottom cap). */
@@ -65,6 +88,7 @@ function unitShapes(): Record<PropShape, BufferGeometry> {
   return {
     box: dropGroup(new BoxGeometry(1, 1, 1), 3).translate(0, 0.5, 0),
     cylinder: dropGroup(new CylinderGeometry(0.5, 0.5, 1, 6), 2).translate(0, 0.5, 0),
+    bollard: bollardShape(),
     // 20 flat-shaded faces: a low-poly tree crown.
     blob: new IcosahedronGeometry(0.5, 0).translate(0, 0.5, 0),
     treeRound: geometryFromArrays(treeMesh('treeRound')),
@@ -74,15 +98,16 @@ function unitShapes(): Record<PropShape, BufferGeometry> {
   };
 }
 
-const SHAPES: PropShape[] = ['box', 'cylinder', 'blob', ...TREE_MODELS];
+const SHAPES: PropShape[] = ['box', 'cylinder', 'blob', 'bollard', ...TREE_MODELS];
 
 /** Plain shapes, tree models (vertex colors), and palms (vertex colors, fronds seen from both sides). */
 function materialsFor() {
   const plain = new MeshLambertMaterial();
   const tree = new MeshLambertMaterial({ vertexColors: true });
   const palm = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
-  const of = (shape: PropShape) => (shape === 'palm' ? palm : (TREE_MODELS as string[]).includes(shape) ? tree : plain);
-  return { all: [plain, tree, palm], of };
+  const bollard = new MeshLambertMaterial({ map: bollardBands() });
+  const of = (shape: PropShape) => (shape === 'palm' ? palm : shape === 'bollard' ? bollard : (TREE_MODELS as string[]).includes(shape) ? tree : plain);
+  return { all: [plain, tree, palm, bollard], of };
 }
 
 export function Props({ cells, maxDistance }: { cells: Chunk<Prop[]>[]; maxDistance: number }) {
@@ -108,7 +133,7 @@ export function Props({ cells, maxDistance }: { cells: Chunk<Prop[]>[]; maxDista
     () => () => {
       for (const m of props.meshes) m.dispose();
       for (const g of Object.values(props.shapes)) g.dispose();
-      for (const m of props.materials) m.dispose();
+      for (const m of props.materials) { m.map?.dispose(); m.dispose(); }
     },
     [props],
   );

@@ -128,7 +128,8 @@ export function parkingBlockers(map: MapData): { blocked: (road: Road | undefine
   });
   const points = new SegmentGrid<{ kind: 'tree' | 'fixture'; p: Point }>(30);
   for (const t of map.trees ?? []) points.insert(t.p, t.p, { kind: 'tree', p: t.p });
-  for (const f of map.fixtures ?? []) points.insert(f.p, f.p, { kind: 'fixture', p: f.p });
+  // A bollard at a driveway needs room, one along a block's edge (pipeline/closeOff.ts) doesn't.
+  for (const f of map.fixtures ?? []) if (f.y === undefined) points.insert(f.p, f.p, { kind: 'fixture', p: f.p });
   const pillars = new SegmentGrid<Point[]>(30);
   for (const p of map.pillars ?? []) pillars.insert(p.p, p.p, pillarCorners(p));
   const zebras = new SegmentGrid<Point[]>(30);

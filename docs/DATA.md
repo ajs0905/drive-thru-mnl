@@ -22,7 +22,7 @@ ODbL lets us use and adapt the data, including in a public project, as long as i
 | `data/raw/bgc-barriers.geojson` | Its raw export (550 KB, 1,634 features). Optional: without it the map has no walls or trees. |
 | [`data/playable-area.geojson`](../data/playable-area.geojson) | 15-point polygon around BGC, 3.51 km². Where the car can drive. Its `region` and `district` properties name the area for the full map's header (`district` in the map data). |
 | [`data/ground.json`](../data/ground.json) | The ground's height (cm, over a middle level) every 20 m, rows from south to north. Worked out once, see [Ground](#ground). |
-| `public/data/bgc.json` | The processed map the game loads (7.70 MB, 2.3 MB gzipped). Generated: don't edit by hand. |
+| `public/data/bgc.json` | The processed map the game loads (8.84 MB, 2.5 MB gzipped). Generated: don't edit by hand. |
 | `public/data/sample.json` | Tiny map built from the test fixture, used when `bgc.json` is missing |
 | `data/qa-baseline.json` | Accepted map QA counts; CI fails if a count goes above it |
 
@@ -219,6 +219,10 @@ Stop, one-way and speed limit signs on a 2.75 m post, as dressing, so they're dr
 Inside the playable area the streets are laid by rule from the steps above, in this order: `network.ts` (ways to streets with lanes), `spread.ts` (room beside ramps), `surface.ts` (one outline of asphalt, corners, sidewalks), `marks.ts`, `gores.ts` and `rings.ts` (paint), `lay.ts` (the roads traffic drives on), `room.ts`, `clear.ts` and `stairs.ts` (what's in the way), `parks.ts`, `greens.ts` and `level.ts` (land and curbs). See [ADR 0041](decisions/0041-streets-laid-by-rule.md).
 
 `npm run roads:audit` searches the finished map for what's still wrong (about 5 minutes; `-- --quick` for shapes and paint only).
+
+### 21. Open ground (`pipeline/closeOff.ts`)
+
+Runs last, on the finished map. What's left of the land between streets, sidewalks, parks and buildings gets an edge: bollards or a railing per city block, lot walls round small houses, hoarding round big empty lots. The numbers that steer it are in `CLOSE`. The build stops if a piece touches anything. Result: 7,724 bollards, 20.8 km of railing with 1,630 stone piers, 17.9 km of lot wall with 1,283 gates, 4.1 km of hoarding, two shortcuts. Why and what it costs: [ADR 0042](decisions/0042-open-ground-closed-by-rule.md).
 
 ## Ground
 

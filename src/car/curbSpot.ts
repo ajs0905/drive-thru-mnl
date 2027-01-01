@@ -85,14 +85,16 @@ export function curbFinder(map: Pick<MapData, 'roads'> & Partial<Pick<MapData, '
   }
   for (const d of map.dressing ?? []) if (DRESSING[d.k].solid) block(dressingCorners(d.k, d.p, d.rot));
   for (const f of map.fixtures ?? []) {
-    const r = Math.max(1.5, (f.span ?? 0) / 2);
+    // A block's own edge behind the sidewalk (pipeline/closeOff.ts) is no driveway.
+    const r = f.y !== undefined ? 0.3 : Math.max(1.5, (f.span ?? 0) / 2);
     block([[f.p[0] - r, f.p[1] - r], [f.p[0] + r, f.p[1] - r], [f.p[0] + r, f.p[1] + r], [f.p[0] - r, f.p[1] + r]]);
   }
   for (const q of map.pillars ?? []) block(pillarCorners(q));
   for (const q of loose) block([[q[0] - 1, q[1] - 1], [q[0] + 1, q[1] - 1], [q[0] + 1, q[1] + 1], [q[0] - 1, q[1] + 1]]);
   // Walls, and ramps and decks too low to drive under (their sides reach the ground): kept `wallRoom` away.
-  const walls = new SegmentGrid<true>(30);
-  for (const w of map.barriers ?? []) if (!w.scenery) for (let i = 0; i + 1 < w.points.length; i++) walls.insert(w.points[i], w.points[i + 1], true);
+  // A block's own edge behind the sidewalk only has to leave the car its room.
+  const walls = new SegmentGrid<number>(30);
+  for (const w of map.barriers ?? []) if (!w.scenery) for (let i = 0; i + 1 < w.points.length; i++) walls.insert(w.points[i], w.points[i + 1], w.id.startsWith('close/') ? 0.1 : CURB.wallRoom);
   const decks = new SegmentGrid<number>(30);
   for (const r of map.roads) {
     if (!r.z || r.cls === 'path') continue;
@@ -147,7 +149,7 @@ export function curbFinder(map: Pick<MapData, 'roads'> & Partial<Pick<MapData, '
     ];
     const reach = Math.max(front, back) + 2;
     if (blockers.query([p[0] - reach, p[1] - reach], [p[0] + reach, p[1] + reach]).some((e) => footprintsOverlap(lane, e.item))) return null;
-    if (walls.query(lo, hi).some((e) => segmentDistanceToRing(e.a, e.b, foot) < CURB.wallRoom)) return null;
+    if (walls.query(lo, hi).some((e) => segmentDistanceToRing(e.a, e.b, foot) < e.item)) return null;
     if (decks.query(lo, hi, 15).some((e) => foot.some((c) => distanceToSegment(c, e.a, e.b) < e.item + CURB.wallRoom))) return null;
     return { p, heading: Math.atan2(Math.sin(h), Math.cos(h)), cls: road.cls };
   };

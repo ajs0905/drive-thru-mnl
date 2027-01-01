@@ -304,7 +304,8 @@ function extrasIssues(map: MapData, bands: SegmentGrid<Road>, asphalt: (p: Point
   for (const b of map.barriers ?? []) {
     // Rails run along roads, and a lot's gate (pipeline/lots.ts) closes one on purpose.
     // The piers under a flyover stand on an island between the lanes.
-    if (b.kind === 'rail' || b.kind === 'island' || b.id.endsWith('/gate')) continue;
+    // The edges that close off open ground have a stricter check of their own, against the streets as drawn (pipeline/closeOff.ts `clashes`).
+    if (b.kind === 'rail' || b.kind === 'island' || b.id.endsWith('/gate') || b.id.startsWith('close/')) continue;
     let worst = 0;
     let at: Point = b.points[0];
     for (let i = 0; i < b.points.length - 1; i++) {

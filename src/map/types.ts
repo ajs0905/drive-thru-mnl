@@ -192,13 +192,15 @@ export interface Area {
  * two kinds pipeline/lots.ts puts around empty lots: construction hoarding (ribbed metal)
  * and a plastered lot wall with pillars.
  */
-export type BarrierKind = 'wall' | 'fence' | 'hedge' | 'rail' | 'hoarding' | 'lotwall' | 'island' | 'sitegate';
+export type BarrierKind = 'wall' | 'fence' | 'hedge' | 'rail' | 'hoarding' | 'lotwall' | 'island' | 'sitegate' | 'railing' | 'steelgate';
 
 export interface Barrier {
   id: string;
   kind: BarrierKind;
   /** Height in meters (tagged, or a default per kind). */
   h: number;
+  /** What it stands on (m, three.js y), where that isn't the street: it's `h` high from there. */
+  y?: number;
   /** Outside the playable area: rendered, but never collidable. */
   scenery?: true;
   /** Cut open where roads and paths pass through, so it never blocks a street. */
@@ -215,8 +217,8 @@ export interface Tree {
   s: number;
 }
 
-/** Small things on the street: gate posts, parking booms, bollards, concrete blocks. */
-export type FixtureKind = 'gate' | 'boom' | 'bollard' | 'block';
+/** Small things on the street: gate posts, parking booms, bollards, concrete blocks, the stone piers of a railing. */
+export type FixtureKind = 'gate' | 'boom' | 'bollard' | 'block' | 'pier';
 
 export interface Fixture {
   kind: FixtureKind;
@@ -226,6 +228,8 @@ export interface Fixture {
    * for gates and booms (or along the wall for a gate in a wall), along the road for blocks.
    */
   rot: number;
+  /** What it stands on (m, three.js y), where that isn't the street. */
+  y?: number;
   /** Gates and booms: the opening they span, in meters. */
   span?: number;
 }
